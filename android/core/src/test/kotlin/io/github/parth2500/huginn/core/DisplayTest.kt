@@ -135,4 +135,17 @@ class DisplayTest {
         assertEquals(null, undoOf(ChatChange.Mute(null), timed, now))
         assertEquals(null, undoOf(ChatChange.Delete, plain, now))
     }
+
+    @Test fun theSelectionRefusesWhatTheServerWould() {
+        val pinned = ChatState(pinnedAt = "2026-12-14T09:00:00Z")
+        val five = (1L..5L).map { listed(it, me = pinned) }
+        val more = listed(6)
+        val notes = listed(7, kind = "self")
+        assertEquals(true, pinBlocked(five + more, listOf(more)))
+        assertEquals(false, pinBlocked(five + notes, listOf(notes)))
+        assertEquals(false, pinBlocked(five + more, listOf(five[0])))
+        assertEquals(false, pinBlocked(five.drop(1) + more, listOf(more)))
+        assertEquals(true, deleteBlocked(listOf(listed(8), listed(9, kind = "group"))))
+        assertEquals(false, deleteBlocked(listOf(listed(9, kind = "group", me = ChatState(status = "left")))))
+    }
 }

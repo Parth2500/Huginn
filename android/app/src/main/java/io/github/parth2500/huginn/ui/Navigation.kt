@@ -35,6 +35,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -64,6 +65,7 @@ fun Navigation(app: HuginnApp, session: Session, engine: SyncEngine) {
     val filter = rememberSaveable { mutableStateOf(ChatFilter.ALL) }
     val archived = rememberSaveable { mutableStateOf(false) }
     val query = rememberSaveable { mutableStateOf("") }
+    val actions = rememberCoroutineScope()
 
     val context = LocalContext.current
     AskForNotifications(app)
@@ -100,6 +102,7 @@ fun Navigation(app: HuginnApp, session: Session, engine: SyncEngine) {
                     if (tab == 0) {
                         ChatsScreen(
                             app.store, engine, app.auth, session, filter, archived, query,
+                            actions,
                             onNewChat = { writeTo = null; newChat = true },
                             onWrite = { writeTo = it; newChat = true },
                         ) { openChat = it }

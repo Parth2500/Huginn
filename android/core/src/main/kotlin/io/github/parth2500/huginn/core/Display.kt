@@ -227,3 +227,14 @@ fun undoOf(change: ChatChange, before: Chat, now: java.time.Instant = java.time.
     }
     else -> null
 }
+
+private const val PIN_LIMIT = 5
+
+/** Pinning these would pass the limit. Notes to self doesn't count (product-spec.md §1.2). */
+fun pinBlocked(all: List<Chat>, picked: List<Chat>): Boolean {
+    val adding = picked.count { it.me.pinnedAt == null && it.kind != "self" }
+    return adding > 0 && adding + all.count { it.me.pinnedAt != null && it.kind != "self" } > PIN_LIMIT
+}
+
+/** A group you're still in has to be left before it can be deleted. */
+fun deleteBlocked(picked: List<Chat>) = picked.any { it.kind == "group" && it.me.status == "active" }

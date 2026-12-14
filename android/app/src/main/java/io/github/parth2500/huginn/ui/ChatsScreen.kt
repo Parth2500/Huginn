@@ -3,13 +3,11 @@ package io.github.parth2500.huginn.ui
 import androidx.compose.material3.IconButton
 import com.yogesharc.thinkingorbs.Orb
 import com.yogesharc.thinkingorbs.OrbState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -27,12 +25,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.parth2500.huginn.R
 import io.github.parth2500.huginn.core.Chat
@@ -41,12 +37,6 @@ import io.github.parth2500.huginn.core.Session
 import io.github.parth2500.huginn.core.pictureUrl
 import io.github.parth2500.huginn.core.Status
 import io.github.parth2500.huginn.core.SyncEngine
-import io.github.parth2500.huginn.core.Tick
-import io.github.parth2500.huginn.core.chatTitle
-import io.github.parth2500.huginn.core.isMuted
-import io.github.parth2500.huginn.core.listTime
-import io.github.parth2500.huginn.core.previewText
-import io.github.parth2500.huginn.core.tick
 import io.github.parth2500.huginn.core.visibleChats
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.PaddingValues
@@ -76,13 +66,22 @@ import io.github.parth2500.huginn.core.filterChats
 import io.github.parth2500.huginn.core.isUnread
 import io.github.parth2500.huginn.core.personName
 import kotlinx.coroutines.delay
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import io.github.parth2500.huginn.core.ChatChange
+import io.github.parth2500.huginn.core.undoOf
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 @Composable
 fun ChatsScreen(
     store: ChatStore, engine: SyncEngine, auth: AuthClient, session: Session,
     filter: MutableState<ChatFilter>, archived: MutableState<Boolean>, query: MutableState<String>,
-    onNewChat: () -> Unit, onWrite: (User) -> Unit, onOpen: (Long) -> Unit,
+    actions: CoroutineScope, onNewChat: () -> Unit, onWrite: (User) -> Unit, onOpen: (Long) -> Unit,
 ) {
     val all by remember(store) { store.chats() }.collectAsState(null)
     val status by engine.status.collectAsState()
@@ -91,15 +90,67 @@ fun ChatsScreen(
     val meId = session.userId
     val term = query.value.trim()
     val inArchive = archived.value
+    val snackbar = remember { SnackbarHostState() }
+    val ui = rememberCoroutineScope()
+    // Null when not selecting; empty right after "Select chats".
+    var picked by remember { mutableStateOf<Set<Long>?>(null) }
+    val selecting = picked != null && term.isEmpty()
+    var confirming by remember { mutableStateOf<Pair<List<Chat>, ChatChange>?>(null) }
 
-    BackHandler(term.isNotEmpty() || inArchive) {
-        if (query.value.isNotEmpty()) query.value = "" else archived.value = false
+    val main = remember(all) { visibleChats(all.orEmpty()) }
+    val away = remember(all) { visibleChats(all.orEmpty(), archived = true) }
+    val shown = if (inArchive) away else filterChats(main, filter.value, meId)
+    // Read back from what's on screen, so a chat that has gone is no longer selected.
+    val chosen = shown.filter { picked?.contains(it.id) == true }
+    fun toggle(id: Long) {
+        val now = picked.orEmpty()
+        picked = (if (id in now) now - id else now + id).ifEmpty { null }
+    }
+
+    fun tell(text: String) {
+        ui.launch { snackbar.showSnackbar(text) }
+    }
+
+    // Sent on the outer scope: opening a chat takes this screen away, and mustn't cancel it.
+    fun change(targets: List<Chat>, change: ChatChange, done: String? = null) {
+        picked = null
+        val back = targets.groupBy({ undoOf(change, it) }, { it.id })
+        actions.launch {
+            val error = engine.changeState(targets.map { it.id }, change)
+            ui.launch {
+                if (error != null) {
+                    snackbar.showSnackbar(error)
+                } else if (done != null) {
+                    val undoable = null !in back.keys
+                    val pressed = snackbar.showSnackbar(
+                        done, if (undoable) "Undo" else null,
+                        duration = if (undoable) SnackbarDuration.Long else SnackbarDuration.Short,
+                    )
+                    if (pressed == SnackbarResult.ActionPerformed) {
+                        actions.launch {
+                            back.forEach { (inverse, ids) ->
+                                inverse?.let { engine.changeState(ids, it) }?.let(::tell)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    BackHandler(selecting || term.isNotEmpty() || inArchive) {
+        when {
+            selecting -> picked = null
+            query.value.isNotEmpty() -> query.value = ""
+            else -> archived.value = false
+        }
     }
 
     Scaffold(
         containerColor = Color.Transparent, contentColor = colors.onBackground, contentWindowInsets = WindowInsets(0),
+        snackbarHost = { SnackbarHost(snackbar) },
         floatingActionButton = {
-            if (!inArchive && term.isEmpty()) {
+            if (!inArchive && term.isEmpty() && !selecting) {
                 FloatingActionButton(onClick = onNewChat, containerColor = IndigoBadge, contentColor = Color.White) {
                     Icon(painterResource(R.drawable.ic_new_chat), "New chat")
                 }
@@ -107,16 +158,23 @@ fun ChatsScreen(
         },
     ) { inside ->
         Column(Modifier.fillMaxSize().padding(inside)) {
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = if (inArchive) 4.dp else 16.dp, end = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (inArchive) {
-                    IconButton(onClick = { archived.value = false }) { Icon(painterResource(R.drawable.ic_back), "Back to chats") }
-                }
-                Text(
-                    if (inArchive) "Archived" else "Huginn", Modifier.weight(1f).semantics { heading() },
-                    style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
+            if (selecting) {
+                SelectionBar(
+                    chosen, all.orEmpty(), shown, inArchive, canMove = !inArchive && filter.value == ChatFilter.ALL,
+                    onClose = { picked = null },
+                    onSelectAll = { picked = shown.map { it.id }.toSet() },
+                    onChange = ::change,
+                    onConfirm = { targets, what -> confirming = targets to what },
+                    onMove = { order ->
+                        picked = null
+                        actions.launch { engine.orderPins(order)?.let(::tell) }
+                    },
+                    onRefused = ::tell,
+                )
+            } else {
+                ListHeader(
+                    inArchive, onBack = { archived.value = false },
+                    onSelect = if (term.isEmpty() && shown.isNotEmpty()) { { picked = emptySet() } } else null,
                 )
             }
             StatusStrip(status)
@@ -132,9 +190,6 @@ fun ChatsScreen(
                     }
                 term.isNotEmpty() -> SearchResults(list, term, engine, auth, session, online, onWrite, onOpen)
                 else -> {
-                    val main = visibleChats(list)
-                    val away = visibleChats(list, archived = true)
-                    val shown = if (inArchive) away else filterChats(main, filter.value, meId)
                     val empty = when {
                         inArchive -> if (away.isEmpty()) "No archived chats" to "Archive a chat to keep your list tidy without leaving it." else null
                         list.isEmpty() ->
@@ -150,7 +205,12 @@ fun ChatsScreen(
                         // Room for the floating button under the last row.
                         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
                             if (!inArchive && filter.value == ChatFilter.ALL && away.isNotEmpty()) {
-                                item("archived") { ArchivedRow(away.size, away.count(::isUnread)) { archived.value = true } }
+                                item("archived") {
+                                    ArchivedRow(away.size, away.count(::isUnread)) {
+                                        picked = null
+                                        archived.value = true
+                                    }
+                                }
                             }
                             if (inArchive) {
                                 item("note") {
@@ -161,11 +221,56 @@ fun ChatsScreen(
                                 }
                             }
                             items(shown, key = { it.id }) {
-                                Box(Modifier.animateItem()) { ChatRow(it, session, online) { onOpen(it.id) } }
+                                Box(Modifier.animateItem()) {
+                                    ChatRow(
+                                        it, session, online, picked = if (selecting) it.id in picked.orEmpty() else null,
+                                        onPick = { toggle(it.id) },
+                                        onClick = { if (selecting) toggle(it.id) else onOpen(it.id) },
+                                    )
+                                }
                             }
                             if (empty != null) item("empty") { EmptyNote(empty.first, empty.second) }
                         }
                     }
+                }
+            }
+        }
+    }
+    confirming?.let { (targets, what) ->
+        ConfirmChange(targets, what, meId, onDismiss = { confirming = null }) {
+            confirming = null
+            val count = targets.size
+            change(
+                targets, what,
+                when {
+                    what == ChatChange.Clear -> "Chat cleared."
+                    count == 1 -> "Chat deleted."
+                    else -> "$count chats deleted."
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ListHeader(inArchive: Boolean, onBack: () -> Unit, onSelect: (() -> Unit)?) {
+    var menu by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = if (inArchive) 4.dp else 16.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (inArchive) {
+            IconButton(onClick = onBack) { Icon(painterResource(R.drawable.ic_back), "Back to chats") }
+        }
+        Text(
+            if (inArchive) "Archived" else "Huginn", Modifier.weight(1f).semantics { heading() },
+            style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
+        )
+        if (onSelect != null) {
+            Box {
+                IconButton(onClick = { menu = true }) { Icon(painterResource(R.drawable.ic_more), "More options") }
+                DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text("Select chats") }, onClick = { menu = false; onSelect() })
                 }
             }
         }
@@ -266,7 +371,7 @@ private fun SearchResults(
 
     LazyColumn(Modifier.fillMaxSize()) {
         if (chats.isNotEmpty()) item("chats") { Section("Chats") }
-        items(chats, key = { it.id }) { ChatRow(it, session, online) { onOpen(it.id) } }
+        items(chats, key = { it.id }) { ChatRow(it, session, online, onClick = { onOpen(it.id) }) }
         if (people.isNotEmpty()) item("people") { Section("People") }
         items(people, key = { "user ${it.id}" }) { user ->
             ListItem(
@@ -309,78 +414,4 @@ private fun Section(name: String) {
         name, Modifier.padding(horizontal = 16.dp, vertical = 8.dp).semantics { heading() },
         style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
     )
-}
-
-@Composable
-private fun ChatRow(chat: Chat, session: Session, online: Set<Long>, onClick: () -> Unit) {
-    val meId = session.userId
-    val colors = MaterialTheme.colorScheme
-    val title = chatTitle(chat, meId)
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (chat.kind == "self") {
-            NotesAvatar()
-        } else {
-            val partner = chat.members.find { it.id != meId }?.takeIf { chat.kind == "direct" }
-            Box {
-                Avatar(
-                    title, partner?.id ?: chat.id,
-                    picture = partner?.let { pictureUrl(session.server, it.id, it.avatarUrl) },
-                )
-                if (partner != null && partner.id in online) {
-                    Box(
-                        Modifier.align(Alignment.BottomEnd).size(14.dp).background(colors.background, CircleShape)
-                            .padding(2.dp).background(OnlineGreen, CircleShape)
-                            .semantics { contentDescription = "Online" },
-                    )
-                }
-            }
-        }
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                Text(listTime(chat.lastActivityAt), style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val last = chat.lastMessage
-                if (chat.kind == "direct" && last?.sender?.id == meId && !last.deleted) {
-                    val state = tick(last.id, chat.receipts)
-                    Icon(
-                        painterResource(if (state == Tick.SENT) R.drawable.ic_tick else R.drawable.ic_ticks),
-                        state.name.lowercase().replaceFirstChar { it.uppercase() },
-                        Modifier.size(18.dp),
-                        tint = if (state == Tick.READ) readTick() else colors.onSurfaceVariant,
-                    )
-                }
-                Text(
-                    previewText(chat, meId), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
-                    color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                if (chat.me.pinnedAt != null) {
-                    Icon(painterResource(R.drawable.ic_pin), "Pinned", Modifier.size(16.dp), tint = colors.onSurfaceVariant)
-                }
-                if (isMuted(chat)) {
-                    Icon(painterResource(R.drawable.ic_muted), "Muted", Modifier.size(16.dp), tint = colors.onSurfaceVariant)
-                }
-                if (chat.unreadCount > 0 || chat.me.markedUnread) {
-                    val count = if (chat.unreadCount > 0) "${chat.unreadCount}" else ""
-                    Text(
-                        count,
-                        Modifier.background(IndigoBadge, CircleShape).defaultMinSize(minWidth = 24.dp, minHeight = 24.dp)
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                            .semantics { contentDescription = if (count.isEmpty()) "Marked unread" else "$count unread" },
-                        color = Color.White,
-                        style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center,
-                    )
-                }
-            }
-        }
-    }
 }
