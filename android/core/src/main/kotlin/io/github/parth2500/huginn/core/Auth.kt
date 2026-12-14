@@ -25,7 +25,7 @@ fun serverUrl(input: String): HttpUrl? {
 }
 
 @Serializable
-data class Session(val server: String, val cookie: String, val userId: Long, val name: String)
+data class Session(val server: String, val cookie: String, val userId: Long, val name: String, val username: String = "")
 
 sealed interface SignInResult {
     data class Ok(val session: Session) : SignInResult
@@ -57,7 +57,7 @@ class AuthClient(private val http: OkHttpClient) {
                     if (cookie == null || user == null) {
                         SignInResult.Refused("That doesn't look like a Huginn server.")
                     } else {
-                        SignInResult.Ok(Session(server.toString(), cookie, user.id, personName(user)))
+                        SignInResult.Ok(Session(server.toString(), cookie, user.id, personName(user), user.username))
                     }
                 }
             } catch (_: IOException) {

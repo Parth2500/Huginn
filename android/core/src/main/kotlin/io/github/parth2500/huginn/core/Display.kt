@@ -1,6 +1,11 @@
 package io.github.parth2500.huginn.core
 
 import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import java.util.Locale
+import kotlin.math.abs
 
 // Mirrors web/src/app/private/helpers/chat-display.ts.
 
@@ -68,3 +73,45 @@ fun visibleChats(all: List<Chat>): List<Chat> = all
             .thenByDescending { Instant.parse(it.lastActivityAt) }
             .thenByDescending { it.id },
     )
+
+/** Muted right now: a mute ends on its own when its time runs out. */
+fun isMuted(chat: Chat, now: Instant = Instant.now()): Boolean =
+    chat.me.mutedUntil?.let { Instant.parse(it) > now } == true
+
+/** The list's one-line preview. Groups name the sender. */
+fun previewText(chat: Chat, meId: Long): String {
+    val last = chat.lastMessage ?: return ""
+    if (last.kind == "system") return systemText(last.system, meId, chat.members)
+    if (last.deleted) return "This message was deleted"
+    val text = last.text.orEmpty()
+    if (chat.kind != "group") return text
+    val who = if (last.sender?.id == meId) "You" else personName(last.sender).substringBefore(' ')
+    return "$who: $text"
+}
+
+fun listTime(iso: String, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String {
+    val at = Instant.parse(iso).atZone(zone)
+    val today = now.atZone(zone).toLocalDate()
+    val days = ChronoUnit.DAYS.between(at.toLocalDate(), today)
+    val pattern = when {
+        days <= 0 -> "HH:mm"
+        days == 1L -> return "Yesterday"
+        days < 7 -> "EEE"
+        at.year == today.year -> "d MMM"
+        else -> "d/M/yy"
+    }
+    return at.format(DateTimeFormatter.ofPattern(pattern, Locale.ENGLISH))
+}
+
+/** As the web's initials pipe: letters only, two of them. */
+fun initials(name: String): String {
+    val parts = name.split(Regex("[^\\p{L}]+")).filter { it.isNotEmpty() }
+    return when (parts.size) {
+        0 -> name.trim().take(2).uppercase().ifEmpty { "?" }
+        1 -> parts[0].take(2).uppercase()
+        else -> "${parts[0][0]}${parts[1][0]}".uppercase()
+    }
+}
+
+/** Which of the web's eight member colours: the same person, the same colour everywhere. */
+fun tone(id: Long): Int = (abs(id) % 8).toInt()

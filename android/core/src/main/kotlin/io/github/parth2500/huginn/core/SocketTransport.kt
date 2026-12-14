@@ -1,0 +1,92 @@
+package io.github.parth2500.huginn.core
+
+import io.socket.client.Ack
+import io.socket.client.IO
+import io.socket.client.Socket
+import io.socket.engineio.client.transports.Polling
+import io.socket.engineio.client.transports.WebSocket
+import kotlin.coroutines.resume
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+import org.json.JSONObject
+
+private const val ACK_TIMEOUT_MS = 10_000L
+
+/** The app sends the session cookie and no Origin, which the server accepts from non-browsers. */
+private fun socketOptions(session: Session) = IO.Options().apply {
+    path = "/socket.io"
+    transports = arrayOf(WebSocket.NAME, Polling.NAME)
+    extraHeaders = mapOf("Cookie" to listOf(session.cookie))
+    forceNew = true
+}
+
+class SocketTransport(private val session: Session) : Transport {
+    private val channel = Channel<ServerEvent>(Channel.UNLIMITED)
+    override val events: Flow<ServerEvent> = channel.receiveAsFlow()
+    private var socket: Socket? = null
+
+    override fun connect() {
+        disconnect()
+        socket = IO.socket(session.server, socketOptions(session)).apply {
+            on("hello") { args ->
+                read(args)?.let {
+                    emitEvent(ServerEvent.Hello(it.getValue("protocol").jsonPrimitive.long.toInt(), it.getValue("seq").jsonPrimitive.long))
+                }
+            }
+            on("update") { args ->
+                read(args)?.let { data ->
+                    runCatching { HuginnJson.decodeFromJsonElement(Update.serializer(), data) }
+                        .onSuccess { emitEvent(ServerEvent.Live(it)) }
+                }
+            }
+            on("unauthorized") { emitEvent(ServerEvent.Unauthorized) }
+            on(Socket.EVENT_DISCONNECT) { emitEvent(ServerEvent.Disconnected) }
+            on(Socket.EVENT_CONNECT_ERROR) { emitEvent(ServerEvent.Disconnected) }
+            connect()
+        }
+    }
+
+    /** Also drops what hasn't been read, so nothing from the old connection is handled later. */
+    override fun disconnect() {
+        socket?.off()
+        socket?.disconnect()
+        socket = null
+        while (channel.tryReceive().isSuccess) Unit
+    }
+
+    override suspend fun request(event: String, data: JsonObject): Result<JsonObject> {
+        // Refused rather than buffered: Socket.IO would send it on reconnect, after we gave up.
+        val live = socket?.takeIf { it.connected() } ?: return failure("Not connected")
+        return withTimeoutOrNull(ACK_TIMEOUT_MS) {
+            suspendCancellableCoroutine { waiting ->
+                live.emit(event, arrayOf<Any>(JSONObject(data.toString())), Ack { args ->
+                    val reply = read(args)
+                    waiting.resume(
+                        when {
+                            reply == null -> failure("Bad reply")
+                            reply["ok"]?.jsonPrimitive?.boolean == true -> Result.success(reply)
+                            else -> failure(reply["error"]?.jsonPrimitive?.content ?: "Refused")
+                        },
+                    )
+                })
+            }
+        } ?: failure("Timed out")
+    }
+
+    private fun emitEvent(event: ServerEvent) {
+        channel.trySend(event)
+    }
+
+    private fun failure(message: String) = Result.failure<JsonObject>(Exception(message))
+
+    private fun read(args: Array<out Any?>): JsonObject? =
+        runCatching { HuginnJson.parseToJsonElement(args[0].toString()).jsonObject }.getOrNull()
+}

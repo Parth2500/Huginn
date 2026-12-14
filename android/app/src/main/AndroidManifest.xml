@@ -4,6 +4,7 @@
 
     <!-- No backup: messages stay on this phone, and the sign-in key never leaves it. -->
     <application
+        android:name=".HuginnApp"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"

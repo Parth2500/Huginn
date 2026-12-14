@@ -18,6 +18,9 @@ import io.github.parth2500.huginn.R
 // The tokens of web/src/styles.scss.
 private val Accent = Color(0xFF4F46E5)
 
+/** Filled indigo in both themes, as the mockups' buttons and badges. */
+val IndigoBadge = Accent
+
 private val Light = lightColorScheme(
     primary = Accent, onPrimary = Color.White,
     primaryContainer = Color(0xFFEEF2FF), onPrimaryContainer = Color(0xFF3730A3),
