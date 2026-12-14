@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import { DeviceSender } from '../src/notifications/device-sender';
 import {
   PushOutcome,
   PushSender,
@@ -29,6 +30,21 @@ class FakePushSender extends PushSender {
   }
 }
 
+/** The same for Android devices, through FCM. */
+class FakeDeviceSender extends DeviceSender {
+  sent: { token: string; data: Record<string, string> }[] = [];
+  gone = new Set<string>();
+  get enabled() {
+    return true;
+  }
+  send(token: string, data: Record<string, string>): Promise<PushOutcome> {
+    this.sent.push({ token, data });
+    return Promise.resolve(this.gone.has(token) ? 'gone' : 'sent');
+  }
+}
+
+const deviceToken = (id: string) => `fcm-token-${id}-0123456789`;
+
 const subscription = (id: string) => ({
   endpoint: `https://fcm.googleapis.com/fcm/send/${id}`,
   keys: {
@@ -42,6 +58,7 @@ const subscription = (id: string) => ({
 describe('notifications', () => {
   let t: TestApp;
   const push = new FakePushSender();
+  const devices = new FakeDeviceSender();
   let ana: Account;
   let ben: Account;
   let cy: Account;
@@ -70,7 +87,11 @@ describe('notifications', () => {
 
   beforeAll(async () => {
     t = await startApp((builder) =>
-      builder.overrideProvider(PushSender).useValue(push),
+      builder
+        .overrideProvider(PushSender)
+        .useValue(push)
+        .overrideProvider(DeviceSender)
+        .useValue(devices),
     );
     ana = await register(t.base, 'ana.notify');
     ben = await register(t.base, 'ben.notify');
@@ -91,6 +112,7 @@ describe('notifications', () => {
       client.events.length = 0;
     }
     push.sent = [];
+    devices.sent = [];
   });
 
   it('tells the recipient, with the sender and a preview, and never the sender', async () => {
@@ -360,6 +382,103 @@ describe('notifications', () => {
         },
       );
       expect(removed.status).toBe(204);
+    });
+  });
+
+  describe('Android devices', () => {
+    const put = (cookie: string, token: unknown, method = 'PUT') =>
+      api(t.base, cookie, '/notifications/device', {
+        method,
+        body: JSON.stringify({ token }),
+      });
+
+    it('pushes to a phone whose app is closed, and stops at sign-out', async () => {
+      const phone = await signIn(t.base, 'bennotify@e2e.test');
+      expect((await put(phone.cookie, deviceToken('ben'))).status).toBe(204);
+      // The tab Ben has open hears through its socket, not through a push.
+      await put(ben.cookie, deviceToken('ben-open'));
+
+      const sent = await say(a, { chatId: directChat }, 'on your phone?');
+      await settle();
+      expect(devices.sent).toEqual([
+        {
+          token: deviceToken('ben'),
+          data: {
+            chatId: `${directChat}`,
+            messageId: `${sent.message.id}`,
+            title: 'ana.notify',
+            body: 'on your phone?',
+            sound: 'true',
+          },
+        },
+      ]);
+
+      await ask(b.socket, 'settings.update', { notifyPreviews: false });
+      devices.sent = [];
+      await say(a, { chatId: directChat }, 'quietly');
+      await settle();
+      expect(Object.keys(devices.sent[0].data).sort()).toEqual([
+        'chatId',
+        'messageId',
+        'sound',
+      ]);
+      await ask(b.socket, 'settings.update', { notifyPreviews: true });
+
+      await ask(b.socket, 'chat.state', {
+        chatIds: [directChat],
+        mute: 'always',
+      });
+      devices.sent = [];
+      await say(a, { chatId: directChat }, 'muted');
+      await settle();
+      expect(devices.sent).toEqual([]);
+      await ask(b.socket, 'chat.state', { chatIds: [directChat], mute: null });
+
+      await fetch(`${t.base}/api/auth/logout`, {
+        method: 'POST',
+        headers: { cookie: phone.cookie },
+      });
+      await say(a, { chatId: directChat }, 'signed out');
+      await settle();
+      expect(devices.sent).toEqual([]);
+    });
+
+    it('forgets a gone token, removes on request, and works with Web Push off', async () => {
+      const phone = await signIn(t.base, 'ananotify@e2e.test');
+      await put(phone.cookie, deviceToken('ana'));
+      a.socket.disconnect();
+      const vapid = vi.spyOn(push, 'publicKey', 'get').mockReturnValue(null);
+      await say(b, { chatId: directChat }, 'one');
+      await settle();
+      expect(devices.sent).toHaveLength(1);
+
+      devices.gone.add(deviceToken('ana'));
+      await say(b, { chatId: directChat }, 'two');
+      await settle();
+      devices.sent = [];
+      await say(b, { chatId: directChat }, 'three');
+      await settle();
+      expect(devices.sent).toEqual([]);
+
+      await put(phone.cookie, deviceToken('ana2'));
+      const removed = await put(phone.cookie, deviceToken('ana2'), 'DELETE');
+      expect(removed.status).toBe(204);
+      await say(b, { chatId: directChat }, 'four');
+      await settle();
+      expect(devices.sent).toEqual([]);
+      vapid.mockRestore();
+    });
+
+    it('refuses something that is not a token', async () => {
+      for (const token of [
+        undefined,
+        5,
+        'short',
+        'x'.repeat(5000),
+        'has spaces in it here',
+      ]) {
+        expect((await put(cy.cookie, token)).status).toBe(400);
+      }
     });
   });
 });

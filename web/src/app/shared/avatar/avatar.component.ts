@@ -11,8 +11,8 @@ const initials = new InitialsPipe();
 @Component({
     selector: 'app-avatar',
     template: `
-    @if (user?.avatarUrl && !broken) {
-      <img [src]="user!.avatarUrl" alt=""
+    @if (picture && !broken) {
+      <img [src]="picture" alt=""
         loading="lazy" decoding="async" (error)="broken = true" />
     } @else {
       {{ letters }}
@@ -24,10 +24,11 @@ const initials = new InitialsPipe();
 export class AvatarComponent {
   private _user: IUser | null | undefined;
   @Input() set user(value: IUser | null | undefined) {
-    if (value?.avatarUrl !== this._user?.avatarUrl) {
+    const before = this.picture;
+    this._user = value;
+    if (this.picture !== before) {
       this.broken = false;
     }
-    this._user = value;
   }
   get user(): IUser | null | undefined {
     return this._user;
@@ -43,6 +44,12 @@ export class AvatarComponent {
   }
 
   @HostBinding('attr.aria-hidden') readonly hidden = 'true';
+
+  /** Their photo, else the one the server draws for them; initials if neither loads. */
+  get picture(): string | null {
+    const id = this.user?.Id;
+    return this.user?.avatarUrl || (id === undefined ? null : `/api/avatars/${id}.svg`);
+  }
 
   get letters(): string {
     return initials.transform(this.user?.displayName || this.user?.username);

@@ -1,0 +1,147 @@
+package io.github.parth2500.huginn.core
+
+import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+
+/** The server's address from what was typed: HTTPS only, any path dropped. */
+fun serverUrl(input: String): HttpUrl? {
+    val typed = input.trim()
+    val url = (if ("://" in typed) typed else "https://$typed").toHttpUrlOrNull() ?: return null
+    if (!url.isHttps) return null
+    return url.newBuilder().encodedPath("/").query(null).fragment(null).build()
+}
+
+@Serializable
+data class Session(val server: String, val cookie: String, val userId: Long, val name: String, val username: String = "", val avatarUrl: String? = null)
+
+sealed interface SignInResult {
+    data class Ok(val session: Session) : SignInResult
+    data class Refused(val message: String) : SignInResult
+    data object Unreachable : SignInResult
+}
+
+class AuthClient(private val http: OkHttpClient) {
+    suspend fun signIn(server: HttpUrl, email: String, password: String): SignInResult =
+        withContext(Dispatchers.IO) {
+            val credentials = buildJsonObject {
+                put("email", email.trim())
+                put("password", password)
+            }
+            val request = Request.Builder()
+                .url(server.resolve("api/auth/login")!!)
+                .post(credentials.toString().toRequestBody("application/json".toMediaType()))
+                .build()
+            try {
+                http.newCall(request).execute().use { response ->
+                    val body = response.body.string()
+                    if (!response.isSuccessful) {
+                        return@use SignInResult.Refused(serverMessage(body) ?: "The server had a problem (${response.code}). Try again.")
+                    }
+                    val cookie = response.headers("Set-Cookie")
+                        .map { it.substringBefore(';') }
+                        .find { it.substringBefore('=').endsWith("huginn_session") }
+                    val user = runCatching { HuginnJson.decodeFromString<User>(body) }.getOrNull()
+                    if (cookie == null || user == null) {
+                        SignInResult.Refused("That doesn't look like a Huginn server.")
+                    } else {
+                        SignInResult.Ok(Session(server.toString(), cookie, user.id, personName(user), user.username, user.avatarUrl))
+                    }
+                }
+            } catch (_: IOException) {
+                SignInResult.Unreachable
+            }
+        }
+
+    /** Puts [jpeg] (under 512 KB, the server's limit) on a group. */
+    suspend fun uploadGroupPhoto(session: Session, chatId: Long, jpeg: ByteArray): Boolean = withContext(Dispatchers.IO) {
+        val url = session.server.toHttpUrlOrNull()?.resolve("api/chats/$chatId/photo") ?: return@withContext false
+        val body = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("avatar", "photo.jpg", jpeg.toRequestBody("image/jpeg".toMediaType()))
+            .build()
+        val request = Request.Builder().url(url).header("Cookie", session.cookie).post(body).build()
+        try {
+            http.newCall(request).execute().use { it.isSuccessful }
+        } catch (_: IOException) {
+            false
+        }
+    }
+
+    suspend fun removeGroupPhoto(session: Session, chatId: Long): Boolean = withContext(Dispatchers.IO) {
+        val url = session.server.toHttpUrlOrNull()?.resolve("api/chats/$chatId/photo") ?: return@withContext false
+        try {
+            http.newCall(Request.Builder().url(url).header("Cookie", session.cookie).delete().build()).execute().use { it.isSuccessful }
+        } catch (_: IOException) {
+            false
+        }
+    }
+
+    /** Null when it couldn't be loaded. */
+    suspend fun profile(session: Session, userId: Long): Profile? = withContext(Dispatchers.IO) {
+        val url = session.server.toHttpUrlOrNull()?.resolve("api/users/$userId/profile") ?: return@withContext null
+        try {
+            http.newCall(Request.Builder().url(url).header("Cookie", session.cookie).build()).execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                runCatching { HuginnJson.decodeFromString<Profile>(response.body.string()) }.getOrNull()
+            }
+        } catch (_: IOException) {
+            null
+        }
+    }
+
+    /** People whose username contains [query]. Null when the search couldn't be made. */
+    suspend fun searchUsers(session: Session, query: String): List<User>? = withContext(Dispatchers.IO) {
+        val url = session.server.toHttpUrlOrNull()?.resolve("api/users/search")
+            ?.newBuilder()?.addQueryParameter("q", query)?.build() ?: return@withContext null
+        val request = Request.Builder().url(url).header("Cookie", session.cookie).build()
+        try {
+            http.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                runCatching { HuginnJson.decodeFromString<List<User>>(response.body.string()) }.getOrNull()
+            }
+        } catch (_: IOException) {
+            null
+        }
+    }
+
+    /** Ends the session on the server. Offline, it just expires there later. */
+    suspend fun signOut(session: Session): Unit = withContext(Dispatchers.IO) {
+        val url = session.server.toHttpUrlOrNull()?.resolve("api/auth/logout") ?: return@withContext
+        val request = Request.Builder().url(url).header("Cookie", session.cookie).post("".toRequestBody()).build()
+        try {
+            http.newCall(request).execute().close()
+        } catch (_: IOException) {
+        }
+    }
+
+    /** Tells the server where to push for this session. Failing is fine: the next start retries. */
+    suspend fun registerDevice(session: Session, token: String): Unit = withContext(Dispatchers.IO) {
+        val url = session.server.toHttpUrlOrNull()?.resolve("api/notifications/device") ?: return@withContext
+        val body = buildJsonObject { put("token", token) }.toString().toRequestBody("application/json".toMediaType())
+        val request = Request.Builder().url(url).header("Cookie", session.cookie).put(body).build()
+        try {
+            http.newCall(request).execute().close()
+        } catch (_: IOException) {
+        }
+    }
+
+    /** Nest's `message`: one string, or a list from validation. */
+    private fun serverMessage(body: String): String? {
+        val message = runCatching { (HuginnJson.parseToJsonElement(body) as JsonObject)["message"] }.getOrNull()
+        val first = if (message is JsonArray) message.firstOrNull() else message
+        return (first as? JsonPrimitive)?.takeIf { it.isString }?.content
+    }
+}

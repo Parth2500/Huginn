@@ -1,0 +1,53 @@
+package io.github.parth2500.huginn
+
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Modifier
+import io.github.parth2500.huginn.push.EXTRA_CHAT
+import io.github.parth2500.huginn.ui.HuginnTheme
+import io.github.parth2500.huginn.ui.Look
+import io.github.parth2500.huginn.ui.Navigation
+import io.github.parth2500.huginn.ui.SignInScreen
+import io.github.parth2500.huginn.ui.SignInViewModel
+
+class MainActivity : ComponentActivity() {
+    private val signIn: SignInViewModel by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        Look.load(this)
+        val app = application as HuginnApp
+        // Not on a rotation, or from the recent apps list: the tap was already handled.
+        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) open(intent)
+        setContent {
+            HuginnTheme {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    val session = app.session
+                    val engine = app.engine
+                    when {
+                        session == null -> SignInScreen(signIn)
+                        engine != null -> Navigation(app, session, engine)
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        open(intent)
+    }
+
+    private fun open(intent: Intent) {
+        val chatId = intent.getLongExtra(EXTRA_CHAT, 0)
+        if (chatId > 0) (application as HuginnApp).requestedChat = chatId
+    }
+}

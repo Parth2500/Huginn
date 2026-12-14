@@ -1,0 +1,715 @@
+package io.github.parth2500.huginn.ui
+
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import io.github.parth2500.huginn.core.groupPictureUrl
+import io.github.parth2500.huginn.core.sameRun
+import kotlin.math.abs
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.delay
+import io.github.parth2500.huginn.core.MessageInfo
+import io.github.parth2500.huginn.core.statusLine
+import com.yogesharc.thinkingorbs.Orb
+import com.yogesharc.thinkingorbs.OrbState
+import androidx.compose.animation.AnimatedVisibility
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.widget.Toast
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.ui.platform.LocalContext
+import io.github.parth2500.huginn.core.canDeleteForAll
+import io.github.parth2500.huginn.core.canEdit
+import io.github.parth2500.huginn.core.plainText
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withLink
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import io.github.parth2500.huginn.R
+import io.github.parth2500.huginn.core.Chat
+import io.github.parth2500.huginn.core.ChatStore
+import io.github.parth2500.huginn.core.Message
+import io.github.parth2500.huginn.core.Session
+import io.github.parth2500.huginn.core.pictureUrl
+import io.github.parth2500.huginn.core.Status
+import io.github.parth2500.huginn.core.Stored
+import io.github.parth2500.huginn.core.SyncEngine
+import io.github.parth2500.huginn.core.TextStyle
+import io.github.parth2500.huginn.core.Tick
+import io.github.parth2500.huginn.core.chatTitle
+import io.github.parth2500.huginn.core.clockTime
+import io.github.parth2500.huginn.core.composerNotice
+import io.github.parth2500.huginn.core.dayLabel
+import io.github.parth2500.huginn.core.personName
+import io.github.parth2500.huginn.core.richText
+import io.github.parth2500.huginn.core.systemText
+import io.github.parth2500.huginn.core.tick
+import io.github.parth2500.huginn.core.tombstone
+import io.github.parth2500.huginn.core.tone
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+
+private const val MAX_LENGTH = 2000 // the server's limit
+
+// The web's dark --tone-0-text to --tone-7-text; in light the avatar tones read well as they are.
+private val DarkNames = listOf(0xFFFCA5A5, 0xFF5EEAD4, 0xFFFCD34D, 0xFFD8B4FE, 0xFF86EFAC, 0xFFF9A8D4, 0xFF7DD3FC, 0xFFFDBA74)
+    .map(::Color)
+private val LightNames = listOf(0xFFB91C1C, 0xFF0F766E, 0xFF92400E, 0xFF7E22CE, 0xFF15803D, 0xFFBE185D, 0xFF0369A1, 0xFFC2410C)
+    .map(::Color)
+// Bright enough to tell from the plain tick at arm's length.
+private val ReadTick = Color(0xFF22D3EE)
+
+/** docs/mockups/pages/Chat.html, with what works today. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: Long, onInfo: (Chat) -> Unit, onBack: () -> Unit) {
+    val meId = session.userId
+    val chat by remember(chatId) { store.chats().map { all -> all.find { it.id == chatId } } }.collectAsState(null)
+    val stored by remember(chatId) { store.messages(chatId) }.collectAsState(null)
+    val status by engine.status.collectAsState()
+    val hasOlder by engine.hasOlder.collectAsState()
+
+    val online by engine.online.collectAsState()
+    val typing by engine.typing.collectAsState()
+    var infoFor by remember(chatId) { mutableStateOf<Message?>(null) }
+    var actionsFor by remember(chatId) { mutableStateOf<Message?>(null) }
+    var deleting by remember(chatId) { mutableStateOf<Message?>(null) }
+    var replyingTo by rememberSaveable(chatId) { mutableStateOf<Long?>(null) }
+    var editing by rememberSaveable(chatId) { mutableStateOf<Long?>(null) }
+    var draft by rememberSaveable(chatId) { mutableStateOf("") }
+    var editText by rememberSaveable(chatId) { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    fun report(problem: String?) {
+        if (problem == null) return
+        val text = if (problem == "Not connected" || problem == "Timed out") "No connection. Try again when you're back." else problem
+        Toast.makeText(context, text, Toast.LENGTH_LONG).show()
+    }
+    fun find(id: Long?) = stored?.filterIsInstance<Stored.Sent>()?.find { it.message.id == id }?.message
+
+    DisposableEffect(chatId) {
+        engine.open(chatId)
+        onDispose { engine.close(chatId) }
+    }
+
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding().imePadding()) {
+        Header(
+            chat, session, onBack, chat?.let { statusLine(it, meId, online, typing.values.toList()) }, typing.isNotEmpty(),
+            here = chat?.members?.any { it.id != meId && it.id in online } == true,
+            onInfo = onInfo,
+        )
+        StatusStrip(status)
+        val list = stored
+        val current = chat
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            when {
+                // A chat with a preview has messages: still on their way, not "none".
+                list == null || current == null ||
+                    (list.isEmpty() && (status == Status.CONNECTING || status == Status.ONLINE && current.lastMessage != null)) ->
+                    Orb(OrbState.Searching, size = 64.dp, color = MaterialTheme.colorScheme.primary, label = "Loading messages")
+                list.isEmpty() -> Text(
+                    if (status == Status.ONLINE) "No messages yet. Say hello." else "No messages on this phone yet.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                else -> Messages(current, list, meId, engine, hasOlder && status == Status.ONLINE) { actionsFor = it }
+            }
+        }
+        if (current != null) {
+            val notice = composerNotice(current)
+            if (notice != null) {
+                Text(
+                    notice, Modifier.fillMaxWidth().padding(16.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+                )
+            } else {
+                val edited = find(editing)
+                val quoted = find(replyingTo)
+                Composer(
+                    text = if (edited != null) editText else draft,
+                    onText = {
+                        if (edited != null) editText = it
+                        else {
+                            draft = it
+                            if (it.isNotBlank() && current.kind != "self") engine.typingNow()
+                        }
+                    },
+                    banner = when {
+                        edited != null -> "Editing" to plainText(edited.text.orEmpty())
+                        quoted != null -> "Replying to ${quoteName(current, quoted.sender?.id, meId)}" to plainText(quoted.text.orEmpty())
+                        else -> null
+                    },
+                    onCancel = { editing = null; replyingTo = null },
+                ) {
+                    if (edited != null) {
+                        val text = editText
+                        scope.launch {
+                            val problem = engine.edit(edited.id, text)
+                            if (problem == null) editing = null else report(problem)
+                        }
+                    } else {
+                        engine.send(chatId, draft, quoted?.id)
+                        draft = ""
+                        replyingTo = null
+                    }
+                }
+            }
+        }
+    }
+
+    val current = chat
+    val picked = actionsFor
+    if (current != null && picked != null) {
+        ModalBottomSheet(onDismissRequest = { actionsFor = null }) {
+            @Composable
+            fun action(label: String, onClick: () -> Unit) = ListItem(
+                headlineContent = { Text(label) },
+                modifier = Modifier.clickable(role = Role.Button) { actionsFor = null; onClick() },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            )
+            if (!picked.deleted) {
+                if (composerNotice(current) == null) action("Reply") { editing = null; replyingTo = picked.id }
+                action("Copy text") {
+                    context.getSystemService(ClipboardManager::class.java)
+                        .setPrimaryClip(ClipData.newPlainText("Message", picked.text.orEmpty()))
+                }
+                if (canEdit(picked, meId)) {
+                    action("Edit") { replyingTo = null; editText = picked.text.orEmpty(); editing = picked.id }
+                }
+            }
+            if (picked.sender?.id == meId && current.kind != "self") action("Info") { infoFor = picked }
+            action("Delete") { deleting = picked }
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+    val asked = infoFor
+    if (current != null && asked != null) InfoSheet(engine, current, asked) { infoFor = null }
+    val doomed = deleting
+    if (current != null && doomed != null) {
+        fun delete(forAll: Boolean) {
+            deleting = null
+            scope.launch { report(engine.delete(listOf(doomed.id), forAll)) }
+        }
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Delete this message?") },
+            confirmButton = {
+                Column(horizontalAlignment = Alignment.End) {
+                    if (canDeleteForAll(current, doomed, meId)) TextButton(onClick = { delete(true) }) { Text("Delete for everyone") }
+                    TextButton(onClick = { delete(false) }) { Text("Delete for me") }
+                    TextButton(onClick = { deleting = null }) { Text("Cancel") }
+                }
+            },
+        )
+    }
+}
+
+private fun quoteName(chat: Chat, senderId: Long?, meId: Long) =
+    if (senderId == meId) "You" else personName(chat.members.find { it.id == senderId })
+
+@Composable
+private fun Header(chat: Chat?, session: Session, onBack: () -> Unit, status: String?, typing: Boolean, here: Boolean, onInfo: (Chat) -> Unit) {
+    val meId = session.userId
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        IconButton(onClick = onBack, Modifier.size(56.dp).background(colors.surface, CircleShape).border(1.dp, colors.outlineVariant, CircleShape)) {
+            Icon(painterResource(R.drawable.ic_back), "Back")
+        }
+        if (chat == null) return@Row
+        val title = chatTitle(chat, meId)
+        val partner = chat.members.find { it.id != meId }
+        Row(
+            Modifier.weight(1f).clip(CircleShape).background(colors.surface).border(1.dp, colors.outlineVariant, CircleShape)
+                .clickable(enabled = chat.kind != "self", onClickLabel = "Details") { onInfo(chat) }.heightIn(min = 56.dp).padding(start = 4.dp, top = 4.dp, bottom = 4.dp, end = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (chat.kind == "self") {
+                NotesAvatar(48.dp)
+            } else {
+                Avatar(
+                    title, if (chat.kind == "direct") partner?.id ?: chat.id else chat.id, 48.dp,
+                    partner?.takeIf { chat.kind == "direct" }?.let { pictureUrl(session.server, it.id, it.avatarUrl) }
+                        ?: groupPictureUrl(session.server, chat.id, chat.avatarUrl),
+                )
+            }
+            Column {
+                Text(
+                    title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (typing) {
+                        TypingDots(colors.primary)
+                    } else if (chat.kind != "self") {
+                        val dot = if (here) OnlineGreen else colors.outline
+                        Box(Modifier.padding(end = 2.dp).size(8.dp).background(dot, CircleShape))
+                    }
+                    status?.let {
+                        Text(it, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Messages(
+    chat: Chat, list: List<Stored>, meId: Long, engine: SyncEngine, showOlder: Boolean, onActions: (Message) -> Unit,
+) {
+    val state = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    var flash by remember(chat.id) { mutableStateOf<Long?>(null) }
+    var loading by remember(chat.id) { mutableStateOf(false) }
+    // Newest first, drawn from the bottom up.
+    val rows = remember(list) { list.asReversed() }
+
+    // Follow new messages when already at the bottom, and always your own.
+    val newest = rows.firstOrNull()?.key()
+    LaunchedEffect(newest) {
+        val mine = when (val first = rows.firstOrNull()) {
+            is Stored.Waiting -> true
+            is Stored.Sent -> first.message.sender?.id == meId
+            null -> false
+        }
+        if (mine || state.firstVisibleItemIndex <= 1) state.scrollToItem(0)
+    }
+
+    // The day of the topmost message stays pinned (as on the web) once its own label has scrolled away.
+    val pinned by remember(rows) {
+        derivedStateOf {
+            val layout = state.layoutInfo
+            val top = layout.visibleItemsInfo.lastOrNull { it.index < rows.size } ?: return@derivedStateOf null
+            val day = dayLabel(rows[top.index].at())
+            val startsDay = rows.getOrNull(top.index + 1)?.let { dayLabel(it.at()) } != day
+            val labelInView = top.offset + top.size <= layout.viewportEndOffset - layout.beforeContentPadding
+            if (startsDay && labelInView) null else day
+        }
+    }
+
+    var scrolled by remember(chat.id) { mutableStateOf(false) }
+    LaunchedEffect(state.isScrollInProgress) {
+        if (state.isScrollInProgress) scrolled = true
+        else if (scrolled) {
+            delay(2_500)
+            scrolled = false
+        }
+    }
+
+    Box(Modifier.fillMaxSize()) {
+    LazyColumn(
+        Modifier.fillMaxSize(), state = state, reverseLayout = true,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        items(rows.size, key = { rows[it].key() }) { index ->
+            val item = rows[index]
+            val day = dayLabel(item.at())
+            val older = rows.getOrNull(index + 1)
+            val first = !sameRun(older, item, meId)
+            val last = !sameRun(item, rows.getOrNull(index - 1), meId)
+            Column(Modifier.animateItem().fillMaxWidth().padding(top = if (first) 8.dp else 2.dp)) {
+                if (older == null || dayLabel(older.at()) != day) Chip(day)
+                when (item) {
+                    is Stored.Sent ->
+                        if (item.message.kind == "system") {
+                            Note(systemText(item.message.system, meId, chat.members))
+                        } else {
+                            Bubble(
+                                chat, item.message, meId, first, last, flash == item.message.id,
+                                onQuote = { id ->
+                                    val at = rows.indexOfFirst { it is Stored.Sent && it.message.id == id }
+                                    // shortcut: only what's already on screen's list; older quotes need "Load earlier messages".
+                                    if (at >= 0) scope.launch {
+                                        state.animateScrollToItem(at)
+                                        flash = id
+                                        delay(1_200)
+                                        flash = null
+                                    }
+                                },
+                            ) { onActions(item.message) }
+                        }
+                    is Stored.Waiting -> Waiting(
+                        item, first, last,
+                        onRetry = { engine.retry(item.pending.clientMessageId) },
+                        onDiscard = { scope.launch { engine.discard(item.pending.clientMessageId) } },
+                    )
+                }
+            }
+        }
+        if (showOlder) {
+            item(key = "older") {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    TextButton(
+                        enabled = !loading,
+                        onClick = {
+                            loading = true
+                            scope.launch {
+                                runCatching { engine.older(chat.id) }
+                                loading = false
+                            }
+                        },
+                    ) { Text(if (loading) "Loading…" else "Load earlier messages") }
+                }
+            }
+        }
+    }
+    AnimatedVisibility(
+        scrolled, Modifier.align(Alignment.TopCenter).offset(y = (-4).dp).clearAndSetSemantics { },
+        enter = fadeIn(), exit = fadeOut(),
+    ) { pinned?.let { Chip(it) } }
+    }
+}
+
+private fun Stored.key(): String = when (this) {
+    is Stored.Sent -> "m${message.id}"
+    is Stored.Waiting -> "p${pending.clientMessageId}"
+}
+
+private fun Stored.at(): String = when (this) {
+    is Stored.Sent -> message.createdAt
+    is Stored.Waiting -> pending.createdAt
+}
+
+@Composable
+private fun Chip(text: String) {
+    Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
+        Text(
+            text,
+            Modifier.background(MaterialTheme.colorScheme.surface, CircleShape).padding(horizontal = 12.dp, vertical = 4.dp)
+                .semantics { heading() },
+            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun Note(text: String) {
+    Text(
+        text, Modifier.fillMaxWidth().padding(vertical = 2.dp), textAlign = TextAlign.Center,
+        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+/** The bubble's shape and side; [content] flows so a short message keeps its time beside it. */
+@Composable
+private fun BubbleBox(
+    mine: Boolean, first: Boolean = true, last: Boolean = true, sender: (@Composable () -> Unit)? = null, onLongPress: (() -> Unit)? = null, flash: Boolean = false,
+    content: @Composable () -> Unit,
+) {
+    Box(Modifier.fillMaxWidth(), contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
+        // The sender's side: tight where bubbles of a run touch, and the tail only on the last.
+        val top = if (first) 18.dp else 6.dp
+        val bottom = if (last) 4.dp else 6.dp
+        val shape = RoundedCornerShape(
+            topStart = if (mine) 18.dp else top, topEnd = if (mine) top else 18.dp,
+            bottomStart = if (mine) 18.dp else bottom, bottomEnd = if (mine) bottom else 18.dp,
+        )
+        Column(
+            Modifier.widthIn(max = 310.dp).clip(shape)
+                .background(if (mine) IndigoBadge else MaterialTheme.colorScheme.surfaceVariant)
+                .background(animateColorAsState(MaterialTheme.colorScheme.primary.copy(alpha = if (flash) 0.45f else 0f), label = "flash").value)
+                .then(
+                    if (onLongPress == null) Modifier
+                    else Modifier.combinedClickable(onLongClickLabel = "Message actions", onLongClick = onLongPress) {},
+                )
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .semantics(mergeDescendants = true) { },
+        ) {
+            sender?.invoke()
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                itemVerticalAlignment = Alignment.Bottom,
+            ) { content() }
+        }
+    }
+}
+
+@Composable
+private fun Bubble(
+    chat: Chat, message: Message, meId: Long, first: Boolean, last: Boolean, flash: Boolean, onQuote: (Long) -> Unit, onLongPress: () -> Unit,
+) {
+    val mine = message.sender?.id == meId
+    val colors = MaterialTheme.colorScheme
+    val ink = if (mine) Color.White else colors.onSurface
+    val soft = if (mine) Color.White.copy(alpha = 0.75f) else colors.onSurfaceVariant
+    BubbleBox(
+        mine,
+        first = first,
+        last = last,
+        onLongPress = onLongPress,
+        flash = flash,
+        sender = if (chat.kind != "group" || mine || !first) null else {
+            {
+                val id = message.sender?.id ?: 0
+                Text(
+                    personName(chat.members.find { it.id == id } ?: message.sender), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
+                    color = (if (LocalDark.current) DarkNames else LightNames)[tone(id)],
+                )
+            }
+        },
+    ) {
+        message.replyTo?.takeUnless { message.deleted }?.let { quote ->
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(ink.copy(alpha = 0.12f))
+                    .clickable(onClickLabel = "Show the quoted message") { onQuote(quote.id) }
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            ) {
+                Text(quoteName(chat, quote.senderId, meId), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = ink)
+                Text(
+                    quote.excerpt?.let(::plainText) ?: "Deleted message", color = soft,
+                    style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (message.deleted) {
+            Text(tombstone(message, meId), color = soft, fontStyle = FontStyle.Italic)
+        } else {
+            Formatted(message.text.orEmpty(), ink)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            val edited = if (message.editedAt != null && !message.deleted) " · edited" else ""
+            Text(clockTime(message.createdAt) + edited, style = MaterialTheme.typography.labelLarge, color = soft)
+            if (mine && chat.kind != "self" && !message.deleted) {
+                val state = tick(message.id, chat.receipts)
+                Icon(
+                    painterResource(if (state == Tick.SENT) R.drawable.ic_tick else R.drawable.ic_ticks),
+                    state.name.lowercase().replaceFirstChar { it.uppercase() },
+                    Modifier.size(17.dp),
+                    tint = if (state == Tick.READ) ReadTick else soft,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Waiting(item: Stored.Waiting, first: Boolean, last: Boolean, onRetry: () -> Unit, onDiscard: () -> Unit) {
+    val soft = Color.White.copy(alpha = 0.75f)
+    Column(horizontalAlignment = Alignment.End, modifier = Modifier.fillMaxWidth()) {
+        BubbleBox(mine = true, first = first, last = last) {
+            Formatted(item.pending.text, Color.White)
+            if (!item.pending.failed) Orb(OrbState.Working, size = 20.dp, color = soft, label = "Sending")
+        }
+        if (item.pending.failed) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Not sent", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.error)
+                TextButton(onClick = onRetry) { Text("Retry") }
+                TextButton(onClick = onDiscard) { Text("Delete") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Formatted(text: String, color: Color) {
+    val annotated = remember(text) {
+        buildAnnotatedString {
+            for (part in richText(text)) {
+                val href = part.href
+                if (href != null) {
+                    withLink(LinkAnnotation.Url(href, TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline)))) {
+                        append(part.text)
+                    }
+                    continue
+                }
+                val style = when (part.style) {
+                    TextStyle.BOLD -> SpanStyle(fontWeight = FontWeight.Bold)
+                    TextStyle.ITALIC -> SpanStyle(fontStyle = FontStyle.Italic)
+                    TextStyle.STRIKE -> SpanStyle(textDecoration = TextDecoration.LineThrough)
+                    TextStyle.CODE -> SpanStyle(fontFamily = FontFamily.Monospace)
+                    null -> SpanStyle()
+                }
+                withStyle(style) { append(part.text) }
+            }
+        }
+    }
+    Text(annotated, color = color, style = MaterialTheme.typography.bodyLarge)
+}
+
+@Composable
+private fun Composer(
+    text: String,
+    onText: (String) -> Unit,
+    banner: Pair<String, String>?,
+    onCancel: () -> Unit,
+    onSend: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    // Kept while it animates away.
+    var shown by remember { mutableStateOf(banner) }
+    if (banner != null) shown = banner
+    AnimatedVisibility(banner != null) {
+        val banner = shown ?: return@AnimatedVisibility
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(banner.first, style = MaterialTheme.typography.labelLarge, color = colors.primary)
+                Text(banner.second, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            TextButton(onClick = onCancel) { Text("Cancel") }
+        }
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        OutlinedTextField(
+            text, { onText(it.take(MAX_LENGTH)) },
+            Modifier.weight(1f).semantics { contentDescription = "Message" },
+            placeholder = { Text("Message") },
+            maxLines = 5,
+            shape = RoundedCornerShape(26.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = colors.surface,
+                unfocusedContainerColor = colors.surface,
+                unfocusedBorderColor = colors.outlineVariant,
+            ),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        )
+        IconButton(
+            onClick = onSend,
+            enabled = text.isNotBlank(),
+            modifier = Modifier.size(56.dp),
+            colors = IconButtonDefaults.iconButtonColors(
+                containerColor = IndigoBadge, contentColor = Color.White,
+                disabledContainerColor = colors.surfaceVariant, disabledContentColor = colors.onSurfaceVariant,
+            ),
+        ) { Icon(painterResource(R.drawable.ic_send), "Send") }
+    }
+}
+
+/** Who has your message, and who has read it. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun InfoSheet(engine: SyncEngine, chat: Chat, message: Message, onClose: () -> Unit) {
+    val result by produceState<Result<MessageInfo>?>(null, message.id) { value = engine.info(message.id) }
+    val colors = MaterialTheme.colorScheme
+    ModalBottomSheet(onDismissRequest = onClose) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+            Text("Message info", Modifier.semantics { heading() }.padding(bottom = 8.dp), style = MaterialTheme.typography.titleMedium)
+            val info = result?.getOrNull()
+            when {
+                result == null -> Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                    Orb(OrbState.Searching, size = 48.dp, color = colors.primary, label = "Loading")
+                }
+                info == null -> Text("Couldn't load this. Check your connection.", color = colors.onSurfaceVariant)
+                else -> {
+                    if (chat.kind == "group") {
+                        Text("Read by ${info.readCount} of ${info.entries.size}", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+                    }
+                    for (entry in info.entries) {
+                        fun at(yes: Boolean, time: String?, no: String) =
+                            if (!yes) no else time?.let { "${dayLabel(it)}, ${clockTime(it)}" } ?: "Yes"
+                        ListItem(
+                            headlineContent = { Text(personName(entry.user)) },
+                            supportingContent = {
+                                Text("Delivered: ${at(entry.delivered, entry.deliveredAt, "Not yet")}\nRead: ${at(entry.read, entry.readAt, "—")}")
+                            },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+internal val OnlineGreen = Color(0xFF22C55E)
+
+/** Three dots that light in turn: no taller than the line of text they sit in. */
+@Composable
+private fun TypingDots(color: Color) {
+    val wave by rememberInfiniteTransition(label = "typing").animateFloat(
+        0f, 3f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "wave",
+    )
+    Canvas(Modifier.padding(end = 2.dp).size(width = 22.dp, height = 6.dp)) {
+        repeat(3) { dot ->
+            val lit = 1f - minOf(1f, abs((wave - dot + 1.5f) % 3f - 1.5f))
+            drawCircle(color, size.height / 2, Offset(size.height / 2 + dot * size.height * 4 / 3, size.height / 2), alpha = 0.3f + 0.7f * lit)
+        }
+    }
+}

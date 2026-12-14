@@ -16,6 +16,7 @@ Microsoft Teams.
 | [architecture.md](architecture.md) | Data model, realtime protocol, sync, receipts, notifications, Heimdall, end-to-end encryption |
 | [roadmap.md](roadmap.md) | Phases and milestones, what "done" means, and why this order |
 | [decisions.md](decisions.md) | The key decisions with their reasons, and the questions still open |
+| [android-design.md](android-design.md) | The native Android app: what its first version does |
 | [../SCALING.md](../SCALING.md) | What breaks at a million users, with measurements |
 
 ## The goal

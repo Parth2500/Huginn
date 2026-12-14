@@ -1,0 +1,82 @@
+package io.github.parth2500.huginn.data
+
+import androidx.room.withTransaction
+import io.github.parth2500.huginn.core.Chat
+import io.github.parth2500.huginn.core.ChatStore
+import io.github.parth2500.huginn.core.HuginnJson
+import io.github.parth2500.huginn.core.Message
+import io.github.parth2500.huginn.core.Pending
+import io.github.parth2500.huginn.core.Stored
+import io.github.parth2500.huginn.core.upgradeCache
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+
+private const val SEQ = "seq"
+private const val USER = "userId"
+private const val CACHE = "cacheVersion"
+
+class RoomStore(private val db: HuginnDatabase) : ChatStore {
+    private val dao = db.dao()
+
+    /** Whose messages these are, so another person's sign-in can wipe them. */
+    suspend fun userId(): Long? = dao.meta(USER)
+    suspend fun setUserId(id: Long) = dao.putMeta(MetaRow(USER, id))
+
+    /** Before anything reads the cache: see [CACHE_VERSION]. */
+    suspend fun upgrade() = transaction { dao.putMeta(MetaRow(CACHE, upgradeCache(this, dao.meta(CACHE)))) }
+
+    override suspend fun <T> transaction(block: suspend () -> T): T = db.withTransaction { block() }
+
+    override suspend fun lastSeq() = dao.meta(SEQ)
+    override suspend fun setLastSeq(seq: Long) = dao.putMeta(MetaRow(SEQ, seq))
+
+    override fun chats(): Flow<List<Chat>> = dao.chats().map { rows -> rows.map { it.chat() } }
+    override suspend fun chat(id: Long) = dao.chat(id)?.chat()
+    override suspend fun putChats(chats: List<Chat>) =
+        dao.putChats(chats.map { ChatRow(it.id, HuginnJson.encodeToString(Chat.serializer(), it)) })
+
+    override suspend fun removeChat(id: Long) = db.withTransaction {
+        dao.removeChat(id)
+        dao.clearUpTo(id, Long.MAX_VALUE)
+    }
+
+    override fun messages(chatId: Long): Flow<List<Stored>> =
+        combine(dao.messages(chatId), dao.pending(chatId)) { sent, waiting ->
+            sent.map { Stored.Sent(it.message()) } + waiting.map { Stored.Waiting(it.pending()) }
+        }
+
+    override suspend fun message(id: Long) = dao.message(id)?.message()
+
+    override suspend fun putMessages(messages: List<Message>) = db.withTransaction {
+        dao.putMessages(messages.map { MessageRow(it.id, it.chatId, it.clientMessageId, HuginnJson.encodeToString(Message.serializer(), it)) })
+        dao.removePending(messages.mapNotNull { it.clientMessageId })
+    }
+
+    override suspend fun removeMessages(ids: List<Long>) = dao.removeMessages(ids)
+    override suspend fun clearUpTo(chatId: Long, messageId: Long) = dao.clearUpTo(chatId, messageId)
+
+    override suspend fun removePending(clientMessageId: String) = dao.removePending(listOf(clientMessageId))
+    override suspend fun putPending(pending: Pending) = with(pending) {
+        dao.putPending(PendingRow(clientMessageId, chatId, text, createdAt, failed, replyTo))
+    }
+
+    override suspend fun pending(clientMessageId: String) = dao.pendingById(clientMessageId)?.pending()
+    override suspend fun failSending() = dao.failPending()
+
+    override suspend fun clearSynced() = db.withTransaction {
+        dao.removeChats()
+        dao.removeAllMessages()
+        dao.removeMeta(SEQ)
+    }
+
+    override suspend fun wipe() = db.withTransaction {
+        clearSynced()
+        dao.removeAllPending()
+        dao.removeMeta(USER)
+    }
+
+    private fun ChatRow.chat() = HuginnJson.decodeFromString(Chat.serializer(), json)
+    private fun MessageRow.message() = HuginnJson.decodeFromString(Message.serializer(), json)
+    private fun PendingRow.pending() = Pending(clientMessageId, chatId, text, createdAt, failed, replyTo)
+}

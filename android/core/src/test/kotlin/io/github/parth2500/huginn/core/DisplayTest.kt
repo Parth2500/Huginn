@@ -1,0 +1,173 @@
+package io.github.parth2500.huginn.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class DisplayTest {
+    private val me = User(1, "asha", "Asha")
+    private val priya = User(7, "priya", "Priya Nair")
+    private val members = listOf(me, priya)
+
+    private fun chat(
+        id: Long,
+        kind: String = "direct",
+        title: String? = null,
+        people: List<User> = members,
+        state: ChatState = ChatState(),
+        at: String = "2026-12-10T10:00:00.000Z",
+    ) = Chat(id = id, kind = kind, title = title, members = people, me = state, lastActivityAt = at)
+
+    @Test fun wordsSystemEventsForTheReader() {
+        assertEquals(
+            "You created the group “Weekend trek”",
+            systemText(SystemEvent("group.created", actorId = 1, title = "Weekend trek"), meId = 1, members = members),
+        )
+        assertEquals(
+            "Priya Nair added you",
+            systemText(SystemEvent("group.added", actorId = 7, userIds = listOf(1)), meId = 1, members = members),
+        )
+        assertEquals(
+            "Sam changed who can send messages to Only admins",
+            systemText(
+                SystemEvent("group.setting", actorId = 9, names = mapOf("9" to "Sam"), setting = "send", value = "admins"),
+                meId = 1,
+                members = members,
+            ),
+        )
+        assertEquals("Something changed in this chat", systemText(null, meId = 1, members = members))
+    }
+
+    @Test fun listOrderAndTitlesMatchTheWeb() {
+        val pinned = ChatState(pinnedAt = "2026-12-01T00:00:00.000Z", pinOrder = 0)
+        val chats = listOf(
+            chat(1, at = "2026-12-12T10:00:00.000Z"),
+            chat(2, at = "2026-12-11T10:00:00.000Z"),
+            chat(3, state = pinned),
+            chat(4, state = ChatState(archivedAt = "2026-12-12T00:00:00.000Z")),
+            chat(5, state = ChatState(hiddenAt = "2026-12-12T00:00:00.000Z")),
+        )
+        assertEquals(listOf(3L, 1L, 2L), visibleChats(chats).map { it.id })
+        assertEquals("Notes to self", chatTitle(chat(6, kind = "self", people = listOf(me)), 1))
+        assertEquals("Priya Nair", chatTitle(chat(7), 1))
+        assertEquals("Trek", chatTitle(chat(8, kind = "group", title = "Trek"), 1))
+    }
+
+    @Test fun ticksFollowTheWatermarks() {
+        val r = Receipts(deliveredUpTo = 10, readUpTo = 5)
+        assertEquals(listOf(Tick.READ, Tick.DELIVERED, Tick.SENT), listOf(5L, 10L, 11L).map { tick(it, r) })
+    }
+
+    @Test fun editAndDeleteForEveryoneEndAfterFifteenMinutes() {
+        val sent = java.time.Instant.parse("2026-12-14T10:00:00Z")
+        val mine = Message(1, 1, sender = User(1, "me"), kind = "text", text = "x", createdAt = sent.toString())
+        val theirs = mine.copy(sender = User(2, "them"))
+        val direct = Chat(1, "direct", members = emptyList(), me = ChatState(), lastActivityAt = sent.toString())
+        val admin = direct.copy(kind = "group", me = ChatState(role = "admin"))
+        val soon = sent.plusSeconds(14 * 60)
+        val late = sent.plusSeconds(16 * 60)
+        assertEquals(listOf(true, false, false), listOf(canEdit(mine, 1, soon), canEdit(mine, 1, late), canEdit(theirs, 1, soon)))
+        assertEquals(listOf(true, false, false), listOf(canDeleteForAll(direct, mine, 1, soon), canDeleteForAll(direct, mine, 1, late), canDeleteForAll(direct, theirs, 1, soon)))
+        assertEquals(true, canDeleteForAll(admin, theirs, 1, late))
+        assertEquals(false, canDeleteForAll(direct.copy(kind = "self"), mine, 1, soon))
+        assertEquals(false, canDeleteForAll(admin, mine.copy(deleted = true), 1, soon))
+    }
+
+    @Test fun theHeaderSaysWhoIsOnlineAndTyping() {
+        val me = User(1, "me")
+        val maya = User(2, "maya")
+        val sam = User(3, "sam")
+        val direct = Chat(1, "direct", members = listOf(me, maya), me = ChatState(), lastActivityAt = "2026-12-14T10:00:00Z")
+        val group = direct.copy(kind = "group", members = listOf(me, maya, sam))
+        assertEquals("Online", statusLine(direct, 1, setOf(2), emptyList()))
+        assertEquals("Offline", statusLine(direct, 1, emptySet(), emptyList()))
+        assertEquals("1 of 2 others online", statusLine(group, 1, setOf(3), emptyList()))
+        assertEquals("3 members", statusLine(group, 1, emptySet(), emptyList()))
+        assertEquals("maya is typing…", statusLine(group, 1, emptySet(), listOf("maya")))
+        assertEquals("maya and sam are typing…", statusLine(group, 1, emptySet(), listOf("maya", "sam")))
+        assertEquals("3 people are typing…", statusLine(group, 1, emptySet(), listOf("a", "b", "c")))
+    }
+
+    @Test fun messagesFromOnePersonWithinFiveMinutesShareARun() {
+        val zone = java.time.ZoneOffset.UTC
+        fun sent(at: String, sender: Long = 2, kind: String = "text") =
+            Stored.Sent(Message(1, 1, sender = User(sender, "u$sender"), kind = kind, text = "x", createdAt = at))
+        val first = sent("2026-12-14T10:00:00Z")
+        assertEquals(true, sameRun(first, sent("2026-12-14T10:04:59Z"), 1, zone))
+        assertEquals(false, sameRun(first, sent("2026-12-14T10:05:00Z"), 1, zone))
+        assertEquals(false, sameRun(first, sent("2026-12-14T10:01:00Z", sender = 3), 1, zone))
+        assertEquals(false, sameRun(first, sent("2026-12-14T10:01:00Z", kind = "system"), 1, zone))
+        assertEquals(false, sameRun(sent("2026-12-14T23:59:00Z"), sent("2026-12-15T00:01:00Z"), 1, zone))
+        assertEquals(false, sameRun(null, first, 1, zone))
+        val waiting = Stored.Waiting(Pending("a", 1, "x", "2026-12-14T10:01:00Z", failed = false))
+        assertEquals(true, sameRun(sent("2026-12-14T10:00:00Z", sender = 1), waiting, 1, zone))
+        assertEquals(false, sameRun(first, waiting, 1, zone))
+    }
+
+    private fun listed(id: Long, kind: String = "direct", me: ChatState = ChatState(), unread: Int = 0, name: String = "c$id") =
+        Chat(id, kind, title = name.takeIf { kind == "group" }, members = listOf(User(1, "me"), User(id + 100, name)), me = me,
+            unreadCount = unread, lastActivityAt = "2026-12-14T10:0$id:00Z")
+
+    @Test fun theListHasFoldersFiltersAndSearch() {
+        val all = listOf(
+            listed(1, unread = 2, name = "maya"),
+            listed(2, kind = "group", name = "Launch crew"),
+            listed(3, me = ChatState(archivedAt = "2026-12-14T11:00:00Z")),
+            listed(4, me = ChatState(markedUnread = true)),
+        )
+        assertEquals(listOf(4L, 2L, 1L), visibleChats(all).map { it.id })
+        assertEquals(listOf(3L), visibleChats(all, archived = true).map { it.id })
+        assertEquals(listOf(4L, 1L), filterChats(visibleChats(all), ChatFilter.UNREAD, 1).map { it.id })
+        assertEquals(listOf(2L), filterChats(visibleChats(all), ChatFilter.GROUPS, 1).map { it.id })
+        assertEquals(listOf(2L), filterChats(visibleChats(all), ChatFilter.ALL, 1, " crew ").map { it.id })
+    }
+
+    @Test fun undoPutsThingsBackAsTheWebDoes() {
+        val now = java.time.Instant.parse("2026-12-14T10:00:00Z")
+        val plain = listed(1)
+        val pinned = listed(1, me = ChatState(pinnedAt = now.toString()))
+        val timed = listed(1, me = ChatState(mutedUntil = "2026-12-14T18:00:00Z"))
+        val forever = listed(1, me = ChatState(mutedUntil = "9999-01-01T00:00:00Z"))
+        assertEquals(ChatChange.Archive(false), undoOf(ChatChange.Archive(true), plain, now))
+        assertEquals(ChatChange.Pin(true), undoOf(ChatChange.Archive(true), pinned, now))
+        assertEquals(ChatChange.Pin(false), undoOf(ChatChange.Pin(true), plain, now))
+        assertEquals(ChatChange.Mute(null), undoOf(ChatChange.Mute("8h"), plain, now))
+        assertEquals(ChatChange.Mute("always"), undoOf(ChatChange.Mute(null), forever, now))
+        assertEquals(null, undoOf(ChatChange.Mute(null), timed, now))
+        assertEquals(null, undoOf(ChatChange.Delete, plain, now))
+    }
+
+    @Test fun aGroupWithoutAPhotoGetsItsOwnDrawing() {
+        assertEquals("https://x.test/api/avatars/group/7.svg", groupPictureUrl("https://x.test/", 7, null))
+        assertEquals("https://x.test/api/uploads/avatars/g.webp", groupPictureUrl("https://x.test/", 7, "/api/uploads/avatars/g.webp"))
+    }
+
+    @Test fun groupRulesMatchTheServers() {
+        val strict = Policies(send = "admins", editInfo = "admins", addMember = "admins")
+        val open = Policies(send = "all", editInfo = "all", addMember = "all")
+        val owner = GroupAction.entries.filter { can(it, "owner", strict) }
+        assertEquals(GroupAction.entries.toList(), owner)
+        assertEquals(
+            listOf(GroupAction.SEND, GroupAction.EDIT_INFO, GroupAction.ADD_MEMBER, GroupAction.REMOVE_MEMBER),
+            GroupAction.entries.filter { can(it, "admin", strict, target = "member") },
+        )
+        assertEquals(false, can(GroupAction.REMOVE_MEMBER, "admin", strict, target = "admin"))
+        assertEquals(emptyList<GroupAction>(), GroupAction.entries.filter { can(it, "member", strict) })
+        assertEquals(
+            listOf(GroupAction.SEND, GroupAction.EDIT_INFO, GroupAction.ADD_MEMBER),
+            GroupAction.entries.filter { can(it, "member", open, target = "member") },
+        )
+    }
+
+    @Test fun theSelectionRefusesWhatTheServerWould() {
+        val pinned = ChatState(pinnedAt = "2026-12-14T09:00:00Z")
+        val five = (1L..5L).map { listed(it, me = pinned) }
+        val more = listed(6)
+        val notes = listed(7, kind = "self")
+        assertEquals(true, pinBlocked(five + more, listOf(more)))
+        assertEquals(false, pinBlocked(five + notes, listOf(notes)))
+        assertEquals(false, pinBlocked(five + more, listOf(five[0])))
+        assertEquals(false, pinBlocked(five.drop(1) + more, listOf(more)))
+        assertEquals(true, deleteBlocked(listOf(listed(8), listed(9, kind = "group"))))
+        assertEquals(false, deleteBlocked(listOf(listed(9, kind = "group", me = ChatState(status = "left")))))
+    }
+}

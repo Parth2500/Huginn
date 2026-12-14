@@ -150,6 +150,13 @@ costs, and what would change it. Open questions follow at the end.
   add risk (refresh-token reuse revokes the family) for nothing.
 - **Replaces:** the "link by verified email, then remove the password" plan in D13.
 
+## D15. Native Android in Kotlin, messages cached on the phone
+
+- **Decision (2026-12-14):** a native app in Kotlin and Jetpack Compose, with chats and messages
+  cached on the phone for offline reading. It comes before Phase 2, so encryption is built in
+  both apps.
+- **Considered:** Flutter, and a wrapper around the web app (docs/huginn/android-design.md).
+
 ## Answered (2026-10-21)
 
 1. **Message requests:** yes, as a folder like Archived.
@@ -163,5 +170,8 @@ costs, and what would change it. Open questions follow at the end.
 
 ## Open questions
 
+- **Keeping history on the phone, not the server** (owner, 2026-12-14): when may the server
+  delete a message, what do a second device and the web app get, and how is a lost phone
+  restored?
 - **Hosting** (when Phase 5 approaches): this decides how Redis, object storage, Web Push
   keys and TLS are provisioned.

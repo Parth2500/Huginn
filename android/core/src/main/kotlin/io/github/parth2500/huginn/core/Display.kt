@@ -1,0 +1,259 @@
+package io.github.parth2500.huginn.core
+
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import java.util.Locale
+import kotlin.math.abs
+
+// Mirrors web/src/app/private/helpers/chat-display.ts.
+
+enum class Tick { SENT, DELIVERED, READ }
+
+fun tick(messageId: Long, receipts: Receipts): Tick = when {
+    messageId <= receipts.readUpTo -> Tick.READ
+    messageId <= receipts.deliveredUpTo -> Tick.DELIVERED
+    else -> Tick.SENT
+}
+
+fun personName(user: User?): String =
+    user?.displayName?.ifEmpty { null } ?: user?.username?.ifEmpty { null } ?: "Someone"
+
+fun chatTitle(chat: Chat, meId: Long): String {
+    if (chat.kind == "self") return "Notes to self"
+    val partner = if (chat.kind == "direct") chat.members.find { it.id != meId } else null
+    return partner?.let(::personName) ?: chat.title ?: "Chat"
+}
+
+fun systemText(event: SystemEvent?, meId: Long, members: List<User>): String {
+    val unknown = "Something changed in this chat"
+    if (event == null) return unknown
+    fun name(id: Long?) = members.find { it.id == id }?.let(::personName)
+        ?: event.names?.get(id.toString()) ?: "Someone"
+    fun person(id: Long?) = if (id == meId) "you" else name(id)
+    val actor = if (event.actorId == meId) "You" else name(event.actorId)
+    return when (event.type) {
+        "group.created" -> "$actor created the group “${event.title}”"
+        "group.renamed" -> "$actor renamed the group to “${event.title}”"
+        "group.description" -> "$actor changed the group description"
+        "group.photo" -> "$actor changed the group photo"
+        "group.setting" -> {
+            val what = when (event.setting) {
+                "editInfo" -> "who can edit group info"
+                "addMember" -> "who can add members"
+                else -> "who can send messages"
+            }
+            "$actor changed $what to ${if (event.value == "all") "All members" else "Only admins"}"
+        }
+        "group.added" -> "$actor added ${event.userIds.orEmpty().joinToString { person(it) }}"
+        "group.removed" -> "$actor removed ${person(event.userId)}"
+        "group.role" -> {
+            val role = when (event.role) {
+                "owner" -> "the owner"
+                "admin" -> "an admin"
+                else -> "a member"
+            }
+            "$actor made ${person(event.userId)} $role"
+        }
+        "group.left" -> "$actor left"
+        else -> unknown
+    }
+}
+
+/** Deleted from your list, and nothing has arrived since (the server's rule for the list). */
+private fun isHidden(chat: Chat): Boolean =
+    chat.me.hiddenAt?.let { Instant.parse(chat.lastActivityAt) <= Instant.parse(it) } == true
+
+/** The main list: pinned chats in the order they were pinned, then by newest activity. */
+fun visibleChats(all: List<Chat>, archived: Boolean = false): List<Chat> = all
+    .filter { (it.me.archivedAt != null) == archived && !isHidden(it) }
+    .sortedWith(
+        compareBy<Chat> { if (it.me.pinnedAt != null) it.me.pinOrder ?: 0 else Int.MAX_VALUE }
+            .thenByDescending { Instant.parse(it.lastActivityAt) }
+            .thenByDescending { it.id },
+    )
+
+/** Muted right now: a mute ends on its own when its time runs out. */
+fun isMuted(chat: Chat, now: Instant = Instant.now()): Boolean =
+    chat.me.mutedUntil?.let { Instant.parse(it) > now } == true
+
+/** The list's one-line preview. Groups name the sender. */
+fun previewText(chat: Chat, meId: Long): String {
+    val last = chat.lastMessage ?: return ""
+    if (last.kind == "system") return systemText(last.system, meId, chat.members)
+    if (last.deleted) return "This message was deleted"
+    val text = plainText(last.text.orEmpty())
+    if (chat.kind != "group") return text
+    val who = if (last.sender?.id == meId) "You" else personName(last.sender).substringBefore(' ')
+    return "$who: $text"
+}
+
+fun listTime(iso: String, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String {
+    val at = Instant.parse(iso).atZone(zone)
+    val today = now.atZone(zone).toLocalDate()
+    val days = ChronoUnit.DAYS.between(at.toLocalDate(), today)
+    val pattern = when {
+        days <= 0 -> return clockTime(iso, zone)
+        days == 1L -> return "Yesterday"
+        days < 7 -> "EEE"
+        at.year == today.year -> "d MMM"
+        else -> "d/M/yy"
+    }
+    return at.format(DateTimeFormatter.ofPattern(pattern, Locale.ENGLISH))
+}
+
+/** As the web's initials pipe: letters only, two of them. */
+fun initials(name: String): String {
+    val parts = name.split(Regex("[^\\p{L}]+")).filter { it.isNotEmpty() }
+    return when (parts.size) {
+        0 -> name.trim().take(2).uppercase().ifEmpty { "?" }
+        1 -> parts[0].take(2).uppercase()
+        else -> "${parts[0][0]}${parts[1][0]}".uppercase()
+    }
+}
+
+/** Which of the web's eight member colours: the same person, the same colour everywhere. */
+fun tone(id: Long): Int = (abs(id) % 8).toInt()
+
+fun clockTime(iso: String, zone: ZoneId = ZoneId.systemDefault()): String =
+    Instant.parse(iso).atZone(zone).format(DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH))
+
+fun dayLabel(iso: String, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String {
+    val day = Instant.parse(iso).atZone(zone).toLocalDate()
+    val today = now.atZone(zone).toLocalDate()
+    return when (day) {
+        today -> "Today"
+        today.minusDays(1) -> "Yesterday"
+        else -> day.format(DateTimeFormatter.ofPattern(if (day.year == today.year) "d MMMM" else "d MMMM yyyy", Locale.ENGLISH))
+    }
+}
+
+/** Why the message box is closed, or null when you may send. */
+enum class GroupAction { SEND, EDIT_INFO, ADD_MEMBER, REMOVE_MEMBER, SET_ROLE, SETTINGS, DELETE }
+
+/** Who may do what in a group: the server's rules (api/src/chat/group-policy.ts), to hide what it would refuse. */
+fun can(action: GroupAction, role: String, policies: Policies, target: String? = null): Boolean {
+    if (role == "owner") return true
+    val admin = role == "admin"
+    return when (action) {
+        GroupAction.SEND -> admin || policies.send == "all"
+        GroupAction.EDIT_INFO -> admin || policies.editInfo == "all"
+        GroupAction.ADD_MEMBER -> admin || policies.addMember == "all"
+        GroupAction.REMOVE_MEMBER -> admin && target == "member"
+        else -> false
+    }
+}
+
+fun composerNotice(chat: Chat): String? = when {
+    chat.kind != "group" -> null
+    chat.me.status == "left" -> "You left this group."
+    chat.me.status == "removed" -> "You were removed from this group."
+    chat.policies.send == "admins" && chat.me.role == "member" -> "Only admins can send messages."
+    else -> null
+}
+
+fun tombstone(message: Message, meId: Long): String = when {
+    message.deletedById == meId -> "You deleted this message"
+    message.deletedById != null && message.deletedById != message.sender?.id -> "Deleted by an admin"
+    else -> "This message was deleted"
+}
+
+/** A person's photo, else the picture the server draws for their id. [server] ends in a slash. */
+fun pictureUrl(server: String, id: Long, avatarUrl: String?): String =
+    server + (avatarUrl?.removePrefix("/")?.ifEmpty { null } ?: "api/avatars/$id.svg")
+
+/** A group's photo, else the landscape the server draws for it. */
+fun groupPictureUrl(server: String, chatId: Long, avatarUrl: String?): String =
+    server + (avatarUrl?.removePrefix("/")?.ifEmpty { null } ?: "api/avatars/group/$chatId.svg")
+
+private const val CHANGE_MINUTES = 15L
+
+private fun recent(message: Message, now: java.time.Instant) =
+    java.time.Instant.parse(message.createdAt).plusSeconds(CHANGE_MINUTES * 60) >= now
+
+/** Your own text message, under 15 minutes old: the server's rule, so the menu doesn't offer a refusal. */
+fun canEdit(message: Message, meId: Long, now: java.time.Instant = java.time.Instant.now()) =
+    message.kind == "text" && !message.deleted && message.sender?.id == meId && recent(message, now)
+
+/** Yours and recent, or anyone's in a group you run. */
+fun canDeleteForAll(chat: Chat, message: Message, meId: Long, now: java.time.Instant = java.time.Instant.now()) =
+    !message.deleted && chat.kind != "self" &&
+        ((chat.kind == "group" && chat.me.role in setOf("owner", "admin")) || canEdit(message, meId, now))
+
+/** Under a chat's name: who is typing, or else who is there. */
+fun statusLine(chat: Chat, meId: Long, online: Set<Long>, typing: List<String>): String {
+    when (typing.size) {
+        0 -> Unit
+        1 -> return "${typing[0]} is typing…"
+        2 -> return "${typing[0]} and ${typing[1]} are typing…"
+        else -> return "${typing.size} people are typing…"
+    }
+    if (chat.kind == "self") return "Only you can see this"
+    val others = chat.members.filter { it.id != meId }
+    if (chat.kind == "direct") {
+        val partner = others.firstOrNull() ?: return ""
+        return if (partner.id in online) "Online" else "Offline"
+    }
+    val here = others.count { it.id in online }
+    return when {
+        here > 0 -> "$here of ${others.size} others online"
+        others.isEmpty() -> "1 member"
+        else -> "${others.size + 1} members"
+    }
+}
+
+private const val RUN_SECONDS = 5 * 60L
+
+/** Whether [b] continues the run [a] started: same person, same day, within five minutes (as on the web). */
+fun sameRun(a: Stored?, b: Stored?, meId: Long, zone: ZoneId = ZoneId.systemDefault()): Boolean {
+    fun parts(item: Stored) = when (item) {
+        is Stored.Sent -> item.message.takeIf { it.kind != "system" }?.let { it.sender?.id to Instant.parse(it.createdAt) }
+        is Stored.Waiting -> meId to Instant.parse(item.pending.createdAt)
+    }
+    val (from, at) = a?.let(::parts) ?: return false
+    val (next, later) = b?.let(::parts) ?: return false
+    return from == next && later.epochSecond - at.epochSecond < RUN_SECONDS &&
+        at.atZone(zone).toLocalDate() == later.atZone(zone).toLocalDate()
+}
+
+enum class ChatFilter(val label: String) { ALL("All"), UNREAD("Unread"), GROUPS("Groups") }
+
+fun isUnread(chat: Chat) = chat.unreadCount > 0 || chat.me.markedUnread
+
+fun filterChats(chats: List<Chat>, filter: ChatFilter, meId: Long, query: String = ""): List<Chat> = chats.filter {
+    when (filter) {
+        ChatFilter.ALL -> true
+        ChatFilter.UNREAD -> isUnread(it)
+        ChatFilter.GROUPS -> it.kind == "group"
+    } && chatTitle(it, meId).contains(query.trim(), ignoreCase = true)
+}
+
+/** How to take [change] back, given the chat as it was; null when it can't be (as on the web). */
+fun undoOf(change: ChatChange, before: Chat, now: java.time.Instant = java.time.Instant.now()): ChatChange? = when (change) {
+    is ChatChange.Pin -> ChatChange.Pin(!change.on)
+    // Archiving unpinned it; pinning again also unarchives.
+    is ChatChange.Archive -> when {
+        !change.on -> ChatChange.Archive(true)
+        before.me.pinnedAt != null -> ChatChange.Pin(true)
+        else -> ChatChange.Archive(false)
+    }
+    is ChatChange.Mute -> when {
+        change.duration != null -> ChatChange.Mute(null)
+        // A timed mute can't be put back exactly; only "always" (years away) can.
+        before.me.mutedUntil?.let { java.time.Instant.parse(it) > now.plusSeconds(366L * 86_400) } == true -> ChatChange.Mute("always")
+        else -> null
+    }
+    else -> null
+}
+
+private const val PIN_LIMIT = 5
+
+/** Pinning these would pass the limit. Notes to self doesn't count (product-spec.md §1.2). */
+fun pinBlocked(all: List<Chat>, picked: List<Chat>): Boolean {
+    val adding = picked.count { it.me.pinnedAt == null && it.kind != "self" }
+    return adding > 0 && adding + all.count { it.me.pinnedAt != null && it.kind != "self" } > PIN_LIMIT
+}
+
+/** A group you're still in has to be left before it can be deleted. */
+fun deleteBlocked(picked: List<Chat>) = picked.any { it.kind == "group" && it.me.status == "active" }

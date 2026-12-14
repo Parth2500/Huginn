@@ -1,3 +1,4 @@
+import { io } from 'socket.io-client';
 import { randomUUID } from 'crypto';
 import {
   Account,
@@ -66,6 +67,13 @@ describe('chats over Socket.IO', () => {
     directId = sent.chatId;
 
     await pause(300);
+    // New contacts learn at once who is online, not only at their next connect.
+    const sharedWith = (client: typeof s) =>
+      client.events
+        .filter((e) => e.name === 'presenceBatch')
+        .map((e) => e.data);
+    expect(sharedWith(s)).toEqual([[maya.id]]);
+    expect(sharedWith(m)).toEqual([[sam.id]]);
     const types = s.updates().map((u) => `${u.seq}:${u.type}`);
     expect(types).toEqual(['1:chat.new', '2:message.new']);
     const chat = s.updates()[0].data.chat;
@@ -254,5 +262,31 @@ describe('chats over Socket.IO', () => {
     const sync = await ask(back.socket, 'sync', { sinceSeq: since });
     expect(sync.reset).toBe(true);
     expect(sync.seq).toBe(since + 1);
+  });
+});
+
+describe('a server fault while connecting', () => {
+  let t: TestApp;
+  beforeAll(async () => {
+    t = await startApp();
+  });
+  afterAll(() => t.close());
+
+  it('drops the connection to be retried, without signing the client out', async () => {
+    const account = await register(t.base, 'blip.connect');
+    vi.spyOn(t.app.get(UpdatesService), 'currentSeq').mockRejectedValueOnce(
+      new Error('database blip'),
+    );
+    const socket = io(t.base, {
+      extraHeaders: { cookie: account.cookie },
+      transports: ['websocket'],
+    });
+    const events: string[] = [];
+    socket.onAny((name: string) => events.push(name));
+    const reason = await new Promise((done) => socket.on('disconnect', done));
+    expect(events).not.toContain('unauthorized');
+    // Socket.IO reconnects by itself after this reason, not after "io server disconnect".
+    expect(reason).toBe('transport close');
+    socket.disconnect();
   });
 });

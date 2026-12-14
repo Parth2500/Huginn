@@ -28,11 +28,7 @@
       } @else {
         @if (group(); as g) {
           <button type="button" class="identity" (click)="showingGroup.set(true)" [attr.aria-label]="'Group info for ' + title()">
-            @if (g.avatarUrl) {
-              <img class="avatar" [src]="g.avatarUrl" alt="" />
-            } @else {
-              <span class="avatar" [ngClass]="g.id | tone">{{ g.title | initials }}</span>
-            }
+            <img class="avatar" [src]="g.avatarUrl || '/api/avatars/group/' + g.id + '.svg'" alt="" />
             <span class="titles">
               <span class="title-text" role="heading" aria-level="1">{{ title() }}</span>
               @if (typingLabel(); as typing) {

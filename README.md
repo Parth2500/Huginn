@@ -57,6 +57,35 @@ not a LAN IP.
 | `VAPID_SUBJECT` | `mailto:you@example.com`: push services write here about problems |
 | `PUSH_SERVICE_HOSTS` | optional: comma-separated host suffixes that replace the built-in list of browser push services |
 
+### Android app
+
+`android/` is a native app (Android 10 or newer). It needs JDK 21 and the Android SDK. It sends,
+replies, edits and deletes, starts direct chats, and shows typing, online status and message info.
+The chat list searches, filters, archives, pins, mutes, clears and deletes.
+It creates and manages groups and shows people's profiles;
+settings and sign-up are still done on the web. Options marked "later" aren't built yet.
+
+```sh
+cd android
+./gradlew :app:assembleDebug     # app/build/outputs/apk/debug/
+./gradlew :app:assembleRelease   # app/build/outputs/apk/release/
+adb install -r app/build/outputs/apk/release/app-release.apk
+```
+
+A release build is signed only when `android/keystore.properties` exists, with `storeFile` (the
+path to a PKCS12 key outside the repo, alias `huginn`) and `password`. Keep a copy of both
+somewhere safe: without them no update can be installed over the app. A debug and a release build
+are signed differently, so switching between them means uninstalling first.
+
+For notifications, put your Firebase `google-services.json` in `android/app/` and set up the
+server as below.
+
+### Android notifications (optional)
+
+The Android app is notified through Firebase Cloud Messaging when `FIREBASE_SERVICE_ACCOUNT` is
+set: the service-account key file from the Firebase console, encoded with `base64 -w0`. Keep it
+secret. Google can read the sender's name and message preview.
+
 ### Sign in with Heimdall (optional)
 
 Huginn also offers "Continue with Heimdall" when these are set (in `api/.env`, which git ignores):
@@ -105,3 +134,9 @@ address in `HUGINN_URL` and run the command above again. A domain later is the s
 To start again after a reboot with rootless Podman:
 `systemctl --user enable --now podman-restart.service` and `loginctl enable-linger`
 (that service only restarts containers whose policy is `always`).
+
+## Third-party code
+
+The Android app includes [thinking-orbs](https://github.com/yogesharc/thinking-orbs) (MIT) for its
+loading indicators. It comes from JitPack and is pinned by checksum in
+`android/gradle/verification-metadata.xml`: after changing its version, update the checksums there.

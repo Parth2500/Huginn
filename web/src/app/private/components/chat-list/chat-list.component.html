@@ -178,11 +178,7 @@
     } @else if (chat.kind === 'self') {
       <span class="avatar notes"><app-icon name="bookmark" /></span>
     } @else {
-      @if (chat.avatarUrl) {
-            <img class="avatar" [src]="chat.avatarUrl" alt="" />
-          } @else {
-            <span class="avatar" [ngClass]="chat.id | tone">{{ chat.title | initials }}</span>
-          }
+      <img class="avatar" [src]="chat.avatarUrl || '/api/avatars/group/' + chat.id + '.svg'" alt="" />
     }
     <span class="lines">
       <span class="name-row">
