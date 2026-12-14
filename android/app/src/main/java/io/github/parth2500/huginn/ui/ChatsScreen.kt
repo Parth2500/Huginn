@@ -1,6 +1,5 @@
 package io.github.parth2500.huginn.ui
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -55,17 +54,10 @@ fun ChatsScreen(store: ChatStore, engine: SyncEngine, meId: Long, onOpen: (Long)
     val status by engine.status.collectAsState()
 
     Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Image(painterResource(R.drawable.ic_logo), null)
-            Text(
-                "Huginn", Modifier.semantics { heading() },
-                style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
-            )
-        }
+        Text(
+            "Huginn", Modifier.padding(horizontal = 18.dp, vertical = 14.dp).semantics { heading() },
+            style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
+        )
         val strip = when (status) {
             Status.CONNECTING -> "Connecting…"
             Status.OFFLINE -> "No connection"

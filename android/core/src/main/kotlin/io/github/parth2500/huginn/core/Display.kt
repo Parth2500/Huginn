@@ -94,7 +94,8 @@ fun listTime(iso: String, now: Instant = Instant.now(), zone: ZoneId = ZoneId.sy
     val today = now.atZone(zone).toLocalDate()
     val days = ChronoUnit.DAYS.between(at.toLocalDate(), today)
     val pattern = when {
-        days <= 0 -> "HH:mm"
+        // English writes "AM"; the app says "am".
+        days <= 0 -> return at.format(DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)).lowercase()
         days == 1L -> return "Yesterday"
         days < 7 -> "EEE"
         at.year == today.year -> "d MMM"
