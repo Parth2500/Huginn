@@ -34,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -46,8 +47,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.parth2500.huginn.HuginnApp
 import io.github.parth2500.huginn.R
+import io.github.parth2500.huginn.core.ChatFilter
 import io.github.parth2500.huginn.core.Session
 import io.github.parth2500.huginn.core.SyncEngine
+import io.github.parth2500.huginn.core.User
 import io.github.parth2500.huginn.push.cancel
 
 /** Chats and You behind the bottom bar; a chat opens over them. */
@@ -56,6 +59,11 @@ fun Navigation(app: HuginnApp, session: Session, engine: SyncEngine) {
     var tab by rememberSaveable { mutableStateOf(0) }
     var openChat by rememberSaveable { mutableStateOf<Long?>(null) }
     var newChat by rememberSaveable { mutableStateOf(false) }
+    var writeTo by remember { mutableStateOf<User?>(null) }
+    // The list leaves the screen while a chat is open, so what it was showing is kept here.
+    val filter = rememberSaveable { mutableStateOf(ChatFilter.ALL) }
+    val archived = rememberSaveable { mutableStateOf(false) }
+    val query = rememberSaveable { mutableStateOf("") }
 
     val context = LocalContext.current
     AskForNotifications(app)
@@ -82,7 +90,7 @@ fun Navigation(app: HuginnApp, session: Session, engine: SyncEngine) {
             ChatScreen(app.store, engine, session, chatId) { openChat = null }
         } else if (newChat) {
             NewChatScreen(
-                app.auth, engine, session,
+                app.auth, engine, session, start = writeTo,
                 onOpen = { newChat = false; openChat = it },
                 onBack = { newChat = false },
             )
@@ -90,7 +98,11 @@ fun Navigation(app: HuginnApp, session: Session, engine: SyncEngine) {
             Column(Modifier.fillMaxSize().statusBarsPadding()) {
                 Box(Modifier.weight(1f)) {
                     if (tab == 0) {
-                        ChatsScreen(app.store, engine, session, onNewChat = { newChat = true }) { openChat = it }
+                        ChatsScreen(
+                            app.store, engine, app.auth, session, filter, archived, query,
+                            onNewChat = { writeTo = null; newChat = true },
+                            onWrite = { writeTo = it; newChat = true },
+                        ) { openChat = it }
                     } else {
                         YouScreen(session, onLogOut = app::signOut)
                     }

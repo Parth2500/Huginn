@@ -695,7 +695,7 @@ private fun InfoSheet(engine: SyncEngine, chat: Chat, message: Message, onClose:
     }
 }
 
-private val OnlineGreen = Color(0xFF22C55E)
+internal val OnlineGreen = Color(0xFF22C55E)
 
 /** Three dots that light in turn: no taller than the line of text they sit in. */
 @Composable

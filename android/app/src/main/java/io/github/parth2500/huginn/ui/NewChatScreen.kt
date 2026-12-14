@@ -59,13 +59,18 @@ import kotlinx.coroutines.launch
  * here, because a chat only exists once it has one (as on the web).
  */
 @Composable
-fun NewChatScreen(auth: AuthClient, engine: SyncEngine, session: Session, onOpen: (Long) -> Unit, onBack: () -> Unit) {
+fun NewChatScreen(
+    auth: AuthClient, engine: SyncEngine, session: Session,
+    /** Someone already picked (from the list's search): straight to the first message. */
+    start: User? = null,
+    onOpen: (Long) -> Unit, onBack: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
     var query by rememberSaveable { mutableStateOf("") }
     var found by remember { mutableStateOf<List<User>?>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
-    var person by remember { mutableStateOf<User?>(null) }
+    var person by remember { mutableStateOf(start) }
     var message by rememberSaveable { mutableStateOf("") }
     var problem by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -73,7 +78,7 @@ fun NewChatScreen(auth: AuthClient, engine: SyncEngine, session: Session, onOpen
     val sendId = remember(person?.id) { UUID.randomUUID().toString() }
 
     fun back() {
-        if (person != null) {
+        if (person != null && start == null) {
             person = null
             problem = null
         } else {
