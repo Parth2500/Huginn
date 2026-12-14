@@ -1,0 +1,353 @@
+package io.github.parth2500.huginn.core
+
+import java.time.Instant
+import java.util.UUID
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+import kotlinx.serialization.json.put
+
+enum class Status { CONNECTING, ONLINE, OFFLINE, SIGNED_OUT, UPDATE_NEEDED }
+
+private const val PROTOCOL = 1
+private const val RETRY_MS = 5_000L
+private const val DELIVERED_BATCH_MS = 500L
+
+/**
+ * Keeps the store matching the server (architecture.md §4–5, and the web's chat.service.ts).
+ * [scope] must run on one thread: the main thread in the app.
+ */
+class SyncEngine(
+    private val store: ChatStore,
+    private val transport: Transport,
+    private val meId: Long,
+    private val scope: CoroutineScope,
+) {
+    private val _status = MutableStateFlow(Status.OFFLINE)
+    val status: StateFlow<Status> = _status
+
+    /** Lives from [start] to [stop]. */
+    private var session: CoroutineScope? = null
+    private var retry: Job? = null
+    private var openChat: Long? = null
+    private val delivered = mutableMapOf<Long, Long>()
+    private var deliveredJob: Job? = null
+
+    fun start() {
+        if (session != null) return
+        val running = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext.job))
+        session = running
+        _status.value = Status.CONNECTING
+        running.launch {
+            store.failSending()
+            launch { transport.events.collect { handle(it) } }
+            transport.connect()
+        }
+    }
+
+    fun stop() {
+        val running = session ?: return
+        session = null
+        running.coroutineContext.job.cancel()
+        deliveredJob = null
+        delivered.clear()
+        transport.disconnect()
+        _status.value = Status.OFFLINE
+    }
+
+    fun open(chatId: Long) {
+        openChat = chatId
+        scope.launch { if (_status.value == Status.ONLINE) refreshOpenChat() }
+    }
+
+    fun close() {
+        openChat = null
+        scope.launch { transport.request("chat.close", JsonObject(emptyMap())) }
+    }
+
+    fun send(chatId: Long, text: String) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return
+        val pending = Pending(UUID.randomUUID().toString(), chatId, trimmed, Instant.now().toString(), failed = false)
+        scope.launch {
+            store.putPending(pending)
+            deliver(pending)
+        }
+    }
+
+    fun retry(clientMessageId: String) {
+        scope.launch {
+            val pending = store.transaction {
+                store.pending(clientMessageId)?.takeIf { it.failed }?.copy(failed = false)?.also { store.putPending(it) }
+            }
+            if (pending != null) deliver(pending)
+        }
+    }
+
+    private suspend fun deliver(pending: Pending) {
+        val reply = transport.request("message.send", data {
+            put("chatId", pending.chatId)
+            put("clientMessageId", pending.clientMessageId)
+            put("text", pending.text)
+        })
+        val message = reply.getOrNull()?.get("message")?.let { decode<Message>(it) }
+        store.transaction {
+            if (message != null) {
+                add(message, countUnread = false)
+            } else {
+                // It may have arrived as an update while the acknowledgement was lost.
+                store.pending(pending.clientMessageId)?.let { store.putPending(it.copy(failed = true)) }
+            }
+        }
+    }
+
+    private suspend fun handle(event: ServerEvent) {
+        if (_status.value == Status.SIGNED_OUT || _status.value == Status.UPDATE_NEEDED) return
+        try {
+            when (event) {
+                is ServerEvent.Hello -> onHello(event)
+                is ServerEvent.Live -> onLive(event.update)
+                ServerEvent.Unauthorized -> end(Status.SIGNED_OUT)
+                ServerEvent.Disconnected -> {
+                    retry?.cancel()
+                    _status.value = Status.OFFLINE
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // A failed request or a reply we can't read: start this connection over.
+            reconnectLater()
+        }
+    }
+
+    private fun end(status: Status) {
+        retry?.cancel()
+        _status.value = status
+        transport.disconnect()
+    }
+
+    private fun reconnectLater() {
+        _status.value = Status.CONNECTING
+        retry?.cancel()
+        retry = session?.launch {
+            delay(RETRY_MS)
+            transport.disconnect()
+            transport.connect()
+        }
+    }
+
+    private suspend fun onHello(hello: ServerEvent.Hello) {
+        retry?.cancel()
+        if (hello.protocol != PROTOCOL) return end(Status.UPDATE_NEEDED)
+        _status.value = Status.CONNECTING
+        if (store.lastSeq() == null) load(hello.seq) else catchUp()
+        _status.value = Status.ONLINE
+        reportUndelivered()
+        refreshOpenChat()
+    }
+
+    private suspend fun onLive(update: Update) {
+        val last = store.lastSeq() ?: return
+        when {
+            update.seq <= last -> return
+            update.seq > last + 1 -> catchUp()
+            else -> apply(update)
+        }
+    }
+
+    /** The whole chat list, from sequence [seq] on. Nothing is replaced until it all arrived. */
+    private suspend fun load(seq: Long) {
+        val chats = mutableListOf<Chat>()
+        var before: JsonElement? = null
+        do {
+            val page = request("chats.list") { before?.let { put("before", it) } }
+            chats += decode(ListSerializer(Chat.serializer()), page.getValue("chats"))
+            before = page["next"]?.takeUnless { it is JsonNull }
+        } while (before != null)
+        store.transaction {
+            store.clearSynced()
+            store.putChats(chats)
+            store.setLastSeq(seq)
+        }
+    }
+
+    private suspend fun catchUp() {
+        while (true) {
+            val since = store.lastSeq() ?: return
+            val reply = request("sync") { put("sinceSeq", since) }
+            val seq = reply.getValue("seq").jsonPrimitive.long
+            if (reply.getValue("reset").jsonPrimitive.boolean) {
+                load(seq)
+                refreshOpenChat()
+                return
+            }
+            reply.getValue("updates").jsonArray.forEach {
+                val update = decode<Update>(it)
+                if (update.seq > (store.lastSeq() ?: 0)) apply(update)
+            }
+            if (!reply.getValue("hasMore").jsonPrimitive.boolean) {
+                if (seq > (store.lastSeq() ?: 0)) store.setLastSeq(seq)
+                return
+            }
+            if (store.lastSeq() == since) error("sync made no progress")
+        }
+    }
+
+    /** One update and its `seq`, written together; requests it calls for go out afterwards. */
+    private suspend fun apply(update: Update) {
+        val after = store.transaction {
+            val after = write(update.type, update.data)
+            store.setLastSeq(update.seq)
+            after
+        }
+        after?.invoke()
+    }
+
+    private suspend fun write(type: String, data: JsonObject): (suspend () -> Unit)? {
+        fun chatId() = data.getValue("chatId").jsonPrimitive.long
+        fun message() = decode<Message>(data.getValue("message"))
+        when (type) {
+            "chat.new" -> store.putChats(listOf(decode<Chat>(data.getValue("chat"))))
+            "chat.removed" -> store.removeChat(chatId())
+            "message.new" -> {
+                val message = message()
+                val mine = message.sender?.id == meId
+                val looking = openChat == message.chatId
+                val known = add(message, countUnread = !mine && !looking)
+                if (!mine) queueDelivered(message.chatId, message.id)
+                return {
+                    if (!known) fetchChat(message.chatId)
+                    if (looking && !mine) markRead(message.chatId)
+                }
+            }
+            "message.edited", "message.deleted" -> {
+                val message = message()
+                // Only what's already here: a lone old message would leave a hole in the history.
+                if (store.message(message.id) != null) store.putMessages(listOf(message))
+                val chat = store.chat(message.chatId)
+                if (chat?.lastMessage?.id == message.id) store.putChats(listOf(chat.copy(lastMessage = message)))
+            }
+            "message.hidden" -> {
+                val ids = data.getValue("messageIds").jsonArray.map { it.jsonPrimitive.long }
+                val chatId = chatId()
+                store.removeMessages(ids)
+                if (store.chat(chatId)?.lastMessage?.id in ids) return { fetchChat(chatId) }
+            }
+            "chat.state" -> store.chat(chatId())?.let { chat ->
+                val me = decode<ChatState>(data.getValue("me"))
+                val cleared = chat.lastMessage?.let { it.id <= me.clearedBeforeMessageId } == true
+                if (me.clearedBeforeMessageId > chat.me.clearedBeforeMessageId) {
+                    store.clearUpTo(chat.id, me.clearedBeforeMessageId)
+                }
+                store.putChats(listOf(chat.copy(
+                    me = me,
+                    unreadCount = data.getValue("unreadCount").jsonPrimitive.long.toInt(),
+                    lastMessage = if (cleared) null else chat.lastMessage,
+                )))
+            }
+            "receipt" -> store.chat(chatId())?.let {
+                store.putChats(listOf(it.copy(receipts = decode<Receipts>(data))))
+            }
+        }
+        return null
+    }
+
+    /** Stores a message and moves its chat up. False when the chat isn't known here. */
+    private suspend fun add(message: Message, countUnread: Boolean): Boolean {
+        store.putMessages(listOf(message))
+        val chat = store.chat(message.chatId) ?: return false
+        if ((chat.lastMessage?.id ?: 0) < message.id) {
+            store.putChats(listOf(chat.copy(
+                lastMessage = message,
+                lastActivityAt = message.createdAt,
+                unreadCount = chat.unreadCount + if (countUnread) 1 else 0,
+            )))
+        }
+        return true
+    }
+
+    private suspend fun fetchChat(chatId: Long) {
+        val reply = request("chat.get") { put("chatId", chatId) }
+        store.putChats(listOf(decode<Chat>(reply.getValue("chat"))))
+    }
+
+    /** Asks for the open chat's newest page, which also rejoins it after a reconnect. */
+    private suspend fun refreshOpenChat() {
+        val chatId = openChat ?: return
+        val reply = transport.request("chat.open", data { put("chatId", chatId) }).getOrNull() ?: return
+        val messages = reply["messages"]?.let { decode(ListSerializer(Message.serializer()), it) }.orEmpty()
+        store.transaction { store.putMessages(messages) }
+        if (openChat == chatId) markRead(chatId)
+    }
+
+    private suspend fun markRead(chatId: Long) {
+        val upTo = store.transaction {
+            val chat = store.chat(chatId) ?: return@transaction null
+            val stored = store.messages(chatId).first()
+            val newest = stored.filterIsInstance<Stored.Sent>().lastOrNull()?.message?.id
+                ?: chat.lastMessage?.id
+                ?: return@transaction null
+            if (chat.unreadCount == 0 && chat.me.lastReadMessageId >= newest && !chat.me.markedUnread) {
+                return@transaction null
+            }
+            store.putChats(listOf(chat.copy(
+                unreadCount = 0,
+                me = chat.me.copy(lastReadMessageId = maxOf(chat.me.lastReadMessageId, newest), markedUnread = false),
+            )))
+            newest
+        } ?: return
+        transport.request("chat.read", data { put("chatId", chatId); put("upTo", upTo) })
+    }
+
+    /** One `chat.delivered` per chat for each batch. */
+    private fun queueDelivered(chatId: Long, messageId: Long) {
+        delivered[chatId] = maxOf(delivered[chatId] ?: 0, messageId)
+        if (deliveredJob != null) return
+        deliveredJob = session?.launch {
+            delay(DELIVERED_BATCH_MS)
+            val batch = delivered.toMap()
+            delivered.clear()
+            deliveredJob = null
+            batch.forEach { (id, upTo) ->
+                transport.request("chat.delivered", data { put("chatId", id); put("upTo", upTo) })
+            }
+        }
+    }
+
+    /** After catching up: chats whose newest message from others the server hasn't heard about. */
+    private suspend fun reportUndelivered() {
+        store.chats().first().forEach { chat ->
+            val last = chat.lastMessage ?: return@forEach
+            if (last.sender?.id != meId && last.id > chat.me.lastDeliveredMessageId) queueDelivered(chat.id, last.id)
+        }
+    }
+
+    private fun data(build: JsonObjectBuilder.() -> Unit) = buildJsonObject(build)
+
+    private suspend fun request(event: String, build: JsonObjectBuilder.() -> Unit) =
+        transport.request(event, data(build)).getOrThrow()
+
+    private inline fun <reified T> decode(element: JsonElement): T = HuginnJson.decodeFromJsonElement<T>(element)
+
+    private fun <T> decode(serializer: kotlinx.serialization.KSerializer<T>, element: JsonElement): T =
+        HuginnJson.decodeFromJsonElement(serializer, element)
+}

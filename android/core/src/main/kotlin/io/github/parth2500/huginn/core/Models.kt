@@ -51,6 +51,7 @@ data class ChatState(
     val archivedAt: String? = null,
     val mutedUntil: String? = null,
     val markedUnread: Boolean = false,
+    val lastDeliveredMessageId: Long = 0,
     val lastReadMessageId: Long = 0,
     val clearedBeforeMessageId: Long = 0,
     val hiddenAt: String? = null,

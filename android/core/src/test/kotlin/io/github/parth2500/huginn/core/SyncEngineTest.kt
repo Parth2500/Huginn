@@ -1,0 +1,224 @@
+package io.github.parth2500.huginn.core
+
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class SyncEngineTest {
+    private val transport = FakeTransport()
+    private val store = FakeStore()
+
+    private fun chat(id: Long, unread: Int = 0) =
+        Chat(id = id, kind = "direct", members = emptyList(), unreadCount = unread, me = ChatState(), lastActivityAt = "2026-12-01T00:00:00.000Z")
+
+    private fun message(id: Long, chatId: Long = 1, sender: Long = 7, clientId: String? = null) =
+        Message(id, chatId, clientId, User(sender, "u$sender"), "text", "m$id", createdAt = "2026-12-14T00:00:00.000Z")
+
+    private fun newMessage(seq: Long, m: Message) =
+        ServerEvent.Live(Update(seq, "message.new", json("message" to m.element())))
+
+    private fun ok(vararg pairs: Pair<String, kotlinx.serialization.json.JsonElement>) = Result.success(json(*pairs))
+
+    private fun syncReply(seq: Long, reset: Boolean = false, hasMore: Boolean = false, updates: List<Update> = emptyList()) =
+        ok("updates" to updates.element(), "seq" to JsonPrimitive(seq), "reset" to JsonPrimitive(reset), "hasMore" to JsonPrimitive(hasMore))
+
+    private fun listReply(chats: List<Chat>, next: JsonObject? = null) =
+        ok("chats" to chats.element(), "next" to (next ?: JsonNull))
+
+    private fun engineTest(body: suspend TestScope.(SyncEngine) -> Unit) = runTest(UnconfinedTestDispatcher()) {
+        val engine = SyncEngine(store, transport, meId = 1, scope = backgroundScope)
+        body(engine)
+    }
+
+    private suspend fun cached(seq: Long, vararg chats: Chat) {
+        store.putChats(chats.toList())
+        store.setLastSeq(seq)
+    }
+
+    @Test fun firstConnectLoadsEveryPageAndKeepsSeq() = engineTest { engine ->
+        transport.reply = { event, data ->
+            when {
+                event != "chats.list" -> ok()
+                "before" !in data -> listReply(listOf(chat(1)), json("id" to JsonPrimitive(1)))
+                else -> listReply(listOf(chat(2)))
+            }
+        }
+        engine.start()
+        transport.emit(ServerEvent.Hello(1, 40))
+        assertEquals(setOf(1L, 2L), store.chatMap.value.keys)
+        assertEquals(40L, store.lastSeq())
+        assertEquals(Status.ONLINE, engine.status.value)
+    }
+
+    @Test fun reconnectSyncsFromLastSeq() = engineTest { engine ->
+        cached(40, chat(1))
+        transport.reply = { event, data ->
+            if (event != "sync") ok()
+            else if (data.getValue("sinceSeq").jsonPrimitive.content == "40") {
+                syncReply(43, hasMore = true, updates = listOf(Update(41, "something.new", json())))
+            } else {
+                syncReply(43)
+            }
+        }
+        engine.start()
+        transport.emit(ServerEvent.Hello(1, 43))
+        assertEquals(listOf("40", "41"), transport.sent("sync").map { it.getValue("sinceSeq").jsonPrimitive.content })
+        assertEquals(43L, store.lastSeq())
+    }
+
+    @Test fun resetDropsTheCacheButKeepsUnsent() = engineTest { engine ->
+        cached(40, chat(1), chat(2))
+        store.putMessages(listOf(message(5)))
+        store.putPending(Pending("p", 1, "unsent", "2026-12-14T00:00:00.000Z", false))
+        transport.reply = { event, _ ->
+            when (event) {
+                "sync" -> syncReply(900, reset = true)
+                "chats.list" -> listReply(listOf(chat(1)))
+                else -> ok()
+            }
+        }
+        engine.start()
+        transport.emit(ServerEvent.Hello(1, 900))
+        assertEquals(setOf(1L), store.chatMap.value.keys)
+        assertTrue(store.messageMap.value.isEmpty())
+        assertNotNull(store.pending("p"))
+        assertEquals(900L, store.lastSeq())
+    }
+
+    @Test fun aGapSyncsInsteadOfApplying() = engineTest { engine ->
+        cached(41, chat(1))
+        transport.reply = { event, _ -> if (event == "sync") syncReply(41) else ok() }
+        engine.start()
+        transport.emit(ServerEvent.Hello(1, 41))
+        transport.requests.clear()
+        transport.emit(newMessage(43, message(9)))
+        assertEquals(listOf(json("sinceSeq" to JsonPrimitive(41L))), transport.sent("sync"))
+        assertNull(store.message(9))
+    }
+
+    @Test fun aNewMessageCountsOnlyWhenNotLooking() = engineTest { engine ->
+        cached(0, chat(1), chat(2))
+        transport.reply = { event, _ ->
+            when (event) {
+                "sync" -> syncReply(0)
+                "chat.open" -> ok("messages" to emptyList<Message>().element(), "hasMore" to JsonPrimitive(false))
+                else -> ok()
+            }
+        }
+        engine.start()
+        transport.emit(ServerEvent.Hello(1, 0))
+        engine.open(2)
+        transport.emit(newMessage(1, message(5, chatId = 1)))
+        transport.emit(newMessage(2, message(6, chatId = 2)))
+        assertEquals(1, store.chat(1)!!.unreadCount)
+        assertEquals(0, store.chat(2)!!.unreadCount)
+        assertEquals(listOf(json("chatId" to JsonPrimitive(2L), "upTo" to JsonPrimitive(6L))), transport.sent("chat.read"))
+        advanceTimeBy(600)
+        runCurrent()
+        assertEquals(2, transport.sent("chat.delivered").size)
+    }
+
+    @Test fun theSameNewMessageTwiceCountsOnce() = engineTest { engine ->
+        cached(0, chat(1))
+        transport.reply = { event, _ -> if (event == "sync") syncReply(0) else ok() }
+        engine.start()
+        transport.emit(ServerEvent.Hello(1, 0))
+        transport.emit(newMessage(1, message(5)))
+        transport.emit(newMessage(2, message(5)))
+        assertEquals(1, store.chat(1)!!.unreadCount)
+        assertEquals(2L, store.lastSeq())
+    }
+
+    @Test fun anUnknownChatIsFetched() = engineTest { engine ->
+        cached(0)
+        transport.reply = { event, _ ->
+            when (event) {
+                "sync" -> syncReply(0)
+                "chat.get" -> ok("chat" to chat(3, unread = 1).element())
+                else -> ok()
+            }
+        }
+        engine.start()
+        transport.emit(ServerEvent.Hello(1, 0))
+        transport.emit(newMessage(1, message(5, chatId = 3)))
+        assertEquals(1, store.chat(3)!!.unreadCount)
+    }
+
+    @Test fun timeoutThenRetryIsOneMessage() = engineTest { engine ->
+        cached(0, chat(1))
+        transport.reply = { event, _ ->
+            when (event) {
+                "sync" -> syncReply(0)
+                "message.send" -> Result.failure(Exception("timeout"))
+                else -> ok()
+            }
+        }
+        engine.start()
+        transport.emit(ServerEvent.Hello(1, 0))
+        engine.send(1, "  hi  ")
+        engine.send(1, "   ")
+        val pending = store.pendingMap.value.values.single()
+        assertTrue(pending.failed)
+        assertEquals("hi", pending.text)
+        engine.retry(pending.clientMessageId)
+        val ids = transport.sent("message.send").map { it.getValue("clientMessageId").jsonPrimitive.content }
+        assertEquals(listOf(pending.clientMessageId, pending.clientMessageId), ids)
+        transport.emit(newMessage(1, message(5, sender = 1, clientId = pending.clientMessageId)))
+        assertEquals(1, store.stored(1).size)
+        assertEquals(0, store.chat(1)!!.unreadCount)
+    }
+
+    @Test fun unauthorizedSignsOut() = engineTest { engine ->
+        cached(3, chat(1))
+        engine.start()
+        transport.emit(ServerEvent.Unauthorized)
+        transport.emit(ServerEvent.Disconnected)
+        assertEquals(Status.SIGNED_OUT, engine.status.value)
+        assertEquals(1, transport.disconnects)
+        assertEquals(1, store.chatMap.value.size)
+    }
+
+    @Test fun anUnknownProtocolAsksForAnUpdate() = engineTest { engine ->
+        engine.start()
+        transport.emit(ServerEvent.Hello(2, 1))
+        assertEquals(Status.UPDATE_NEEDED, engine.status.value)
+        assertTrue(transport.requests.isEmpty())
+    }
+
+    @Test fun aFailedLoadReconnectsLater() = engineTest { engine ->
+        transport.reply = { _, _ -> Result.failure(Exception("timeout")) }
+        engine.start()
+        transport.emit(ServerEvent.Hello(1, 40))
+        assertNull(store.lastSeq())
+        assertEquals(Status.CONNECTING, engine.status.value)
+        advanceTimeBy(5_100)
+        runCurrent()
+        assertEquals(2, transport.connects)
+    }
+
+    @Test fun stopDisconnects() = engineTest { engine ->
+        engine.start()
+        engine.stop()
+        assertEquals(1, transport.disconnects)
+        assertEquals(Status.OFFLINE, engine.status.value)
+    }
+
+    @Test fun startFailsWhatWasStillSending() = engineTest { engine ->
+        store.putPending(Pending("p", 1, "hi", "2026-12-14T00:00:00.000Z", false))
+        engine.start()
+        assertTrue(store.pending("p")!!.failed)
+    }
+}
