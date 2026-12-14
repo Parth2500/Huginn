@@ -51,6 +51,7 @@ export class AppModule implements NestModule {
         },
         { path: '/auth/signup', method: RequestMethod.ALL },
         { path: '/users/username-available', method: RequestMethod.GET },
+        { path: '/avatars/*file', method: RequestMethod.GET },
       )
       .forRoutes('');
   }
