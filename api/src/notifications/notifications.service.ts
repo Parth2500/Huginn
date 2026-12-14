@@ -230,6 +230,51 @@ export class NotificationsService {
     );
   }
 
+  // ---- Android devices -------------------------------------------------------------------------
+
+  /** Saves a device's token. A token already known moves to the newest session. */
+  async addDevice(
+    userId: number,
+    sessionId: string,
+    token: unknown,
+  ): Promise<void> {
+    await this.dataSource.query(
+      `INSERT INTO device_token ("userId", "sessionId", token) VALUES ($1, $2, $3)
+       ON CONFLICT (token) DO UPDATE SET
+         "userId" = EXCLUDED."userId", "sessionId" = EXCLUDED."sessionId"`,
+      [userId, sessionId, parseToken(token)],
+    );
+  }
+
+  async removeDevice(userId: number, token: unknown): Promise<void> {
+    await this.dataSource.query(
+      `DELETE FROM device_token WHERE "userId" = $1 AND token = $2`,
+      [userId, parseToken(token)],
+    );
+  }
+
+  /** The devices of these people, except in sessions that are connected right now. */
+  async devicesFor(
+    userIds: number[],
+    openSessionIds: string[],
+  ): Promise<{ userId: number; token: string }[]> {
+    if (userIds.length === 0) {
+      return [];
+    }
+    return this.dataSource.query(
+      `SELECT "userId", token FROM device_token
+        WHERE "userId" = ANY($1) AND NOT ("sessionId" = ANY($2::uuid[]))`,
+      [userIds, openSessionIds],
+    );
+  }
+
+  /** FCM no longer knows the token. */
+  async forgetDevice(token: string): Promise<void> {
+    await this.dataSource.query(`DELETE FROM device_token WHERE token = $1`, [
+      token,
+    ]);
+  }
+
   /** The push service says the subscription is gone (404 or 410). */
   async forget(endpoint: string): Promise<void> {
     await this.dataSource.query(
@@ -248,6 +293,14 @@ function dndUntil(value: unknown): Date | null {
     throw new NotificationRuleError('Choose when do not disturb ends.');
   }
   return until.getTime() > Date.now() ? until : null;
+}
+
+/** An FCM token is opaque; only its shape is checked. */
+function parseToken(value: unknown): string {
+  if (typeof value !== 'string' || !/^[\w:.-]{20,4096}$/.test(value)) {
+    throw new NotificationRuleError("That isn't a device token.");
+  }
+  return value;
 }
 
 function parseSubscription(input: unknown) {

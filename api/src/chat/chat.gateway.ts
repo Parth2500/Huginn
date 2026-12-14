@@ -41,6 +41,7 @@ import {
   NotificationsService,
 } from 'src/notifications/notifications.service';
 import { PushSender } from 'src/notifications/push-sender';
+import { DeviceSender } from 'src/notifications/device-sender';
 import { Addressed, UpdatesService } from './updates.service';
 
 /** Socket.IO room per user (all their tabs) and per open chat. */
@@ -82,6 +83,7 @@ export class ChatGateway
     private readonly userEvents: UserEventsService,
     private readonly notifications: NotificationsService,
     private readonly push: PushSender,
+    private readonly devices: DeviceSender,
     private readonly groups: GroupsService,
   ) {}
 
@@ -696,33 +698,72 @@ export class ChatGateway
       for (const notice of notices) {
         this.server.to(userChannel(notice.userId)).emit('notify', notice);
       }
-      if (!this.push.publicKey) {
-        return;
-      }
-      const targets = await this.notifications.subscriptionsFor(
-        userIds,
-        openSessions,
-      );
-      await Promise.all(
-        targets.map(async (target) => {
-          const notice = byUser.get(target.userId);
-          const outcome = await this.push.send(target, {
-            chatId: notice.chatId,
-            messageId: notice.messageId,
-            title: notice.title,
-            body: notice.body,
-            sound: notice.sound,
-          });
-          if (outcome === 'gone') {
-            await this.notifications.forget(target.endpoint);
-          }
-        }),
-      );
+      // Each channel is optional on its own.
+      await Promise.all([
+        this.webPush(userIds, openSessions, byUser),
+        this.devicePush(userIds, openSessions, byUser),
+      ]);
     } catch (error) {
       this.logger.error(
         `Notifications for message ${message.id} failed: ${error instanceof Error ? error.message : JSON.stringify(error)}`,
       );
     }
+  }
+
+  private async webPush(
+    userIds: number[],
+    openSessions: string[],
+    byUser: Map<number, Notice>,
+  ) {
+    if (!this.push.publicKey) {
+      return;
+    }
+    const targets = await this.notifications.subscriptionsFor(
+      userIds,
+      openSessions,
+    );
+    await Promise.all(
+      targets.map(async (target) => {
+        const notice = byUser.get(target.userId);
+        const outcome = await this.push.send(target, {
+          chatId: notice.chatId,
+          messageId: notice.messageId,
+          title: notice.title,
+          body: notice.body,
+          sound: notice.sound,
+        });
+        if (outcome === 'gone') {
+          await this.notifications.forget(target.endpoint);
+        }
+      }),
+    );
+  }
+
+  private async devicePush(
+    userIds: number[],
+    openSessions: string[],
+    byUser: Map<number, Notice>,
+  ) {
+    if (!this.devices.enabled) {
+      return;
+    }
+    const targets = await this.notifications.devicesFor(userIds, openSessions);
+    await Promise.all(
+      targets.map(async ({ userId, token }) => {
+        const notice = byUser.get(userId);
+        // FCM data values are strings; with previews off there is no title or body.
+        const outcome = await this.devices.send(token, {
+          chatId: `${notice.chatId}`,
+          messageId: `${notice.messageId}`,
+          sound: `${notice.sound}`,
+          ...(notice.title !== null ? { title: notice.title } : {}),
+          ...(notice.body !== null ? { body: notice.body } : {}),
+        });
+        if (outcome === 'gone') {
+          await this.notifications.forgetDevice(token);
+        }
+      }),
+    );
   }
 
   /** Someone changed their name, photo or bio: tell the people who can see them. */

@@ -57,6 +57,12 @@ not a LAN IP.
 | `VAPID_SUBJECT` | `mailto:you@example.com`: push services write here about problems |
 | `PUSH_SERVICE_HOSTS` | optional: comma-separated host suffixes that replace the built-in list of browser push services |
 
+### Android notifications (optional)
+
+The Android app is notified through Firebase Cloud Messaging when `FIREBASE_SERVICE_ACCOUNT` is
+set: the service-account key file from the Firebase console, encoded with `base64 -w0`. Keep it
+secret. Google can read the sender's name and message preview.
+
 ### Sign in with Heimdall (optional)
 
 Huginn also offers "Continue with Heimdall" when these are set (in `api/.env`, which git ignores):

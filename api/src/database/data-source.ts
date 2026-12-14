@@ -20,6 +20,8 @@ import { HeimdallIdentities1792603478066 } from './migrations/1792603478066-Heim
 import { WatermarkLog1792864666099 } from './migrations/1792864666099-WatermarkLog';
 import { PushSubscriptions1793193166987 } from './migrations/1793193166987-PushSubscriptions';
 import { LeftAfterMessage1797000000000 } from './migrations/1797000000000-LeftAfterMessage';
+import { DeviceTokens1797300000000 } from './migrations/1797300000000-DeviceTokens';
+import { DeviceToken } from '../notifications/device-token.entity';
 import { PushSubscription } from '../notifications/push-subscription.entity';
 
 /**
@@ -45,6 +47,7 @@ export const dataSourceOptions: DataSourceOptions = {
     UserIdentity,
     PendingSignup,
     PushSubscription,
+    DeviceToken,
   ],
   migrations: [
     InitialSchema1792524417068,
@@ -55,6 +58,7 @@ export const dataSourceOptions: DataSourceOptions = {
     WatermarkLog1792864666099,
     PushSubscriptions1793193166987,
     LeftAfterMessage1797000000000,
+    DeviceTokens1797300000000,
   ],
   // gen_random_uuid() is built into Postgres 13+, so no extension is needed for UUID keys.
   uuidExtension: 'pgcrypto',

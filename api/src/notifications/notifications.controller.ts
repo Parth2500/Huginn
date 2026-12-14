@@ -48,6 +48,21 @@ export class NotificationsController {
     );
   }
 
+  /** The Android app's FCM token, tied to this session. */
+  @Put('device')
+  @HttpCode(204)
+  async addDevice(@Req() req: RequestModel, @Body('token') token: unknown) {
+    await this.rules(() =>
+      this.notifications.addDevice(req.user.Id, req.session.id, token),
+    );
+  }
+
+  @Delete('device')
+  @HttpCode(204)
+  async removeDevice(@Req() req: RequestModel, @Body('token') token: unknown) {
+    await this.rules(() => this.notifications.removeDevice(req.user.Id, token));
+  }
+
   private async rules(run: () => Promise<void>) {
     try {
       await run();
