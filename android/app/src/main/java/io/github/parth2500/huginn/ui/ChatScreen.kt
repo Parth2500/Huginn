@@ -1,5 +1,12 @@
 package io.github.parth2500.huginn.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.delay
+import io.github.parth2500.huginn.core.MessageInfo
+import io.github.parth2500.huginn.core.statusLine
 import com.yogesharc.thinkingorbs.Orb
 import com.yogesharc.thinkingorbs.OrbState
 import androidx.compose.animation.AnimatedVisibility
@@ -127,6 +134,9 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
     val status by engine.status.collectAsState()
     val hasOlder by engine.hasOlder.collectAsState()
 
+    val online by engine.online.collectAsState()
+    val typing by engine.typing.collectAsState()
+    var infoFor by remember(chatId) { mutableStateOf<Message?>(null) }
     var actionsFor by remember(chatId) { mutableStateOf<Message?>(null) }
     var deleting by remember(chatId) { mutableStateOf<Message?>(null) }
     var replyingTo by rememberSaveable(chatId) { mutableStateOf<Long?>(null) }
@@ -148,7 +158,7 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
     }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding().imePadding()) {
-        Header(chat, session, onBack)
+        Header(chat, session, onBack, chat?.let { statusLine(it, meId, online, typing.values.toList()) }, typing.isNotEmpty())
         StatusStrip(status)
         val list = stored
         val current = chat
@@ -177,7 +187,13 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
                 val quoted = find(replyingTo)
                 Composer(
                     text = if (edited != null) editText else draft,
-                    onText = { if (edited != null) editText = it else draft = it },
+                    onText = {
+                        if (edited != null) editText = it
+                        else {
+                            draft = it
+                            if (it.isNotBlank() && current.kind != "self") engine.typingNow()
+                        }
+                    },
                     banner = when {
                         edited != null -> "Editing" to plainText(edited.text.orEmpty())
                         quoted != null -> "Replying to ${quoteName(current, quoted.sender?.id, meId)}" to plainText(quoted.text.orEmpty())
@@ -221,10 +237,13 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
                     action("Edit") { replyingTo = null; editText = picked.text.orEmpty(); editing = picked.id }
                 }
             }
+            if (picked.sender?.id == meId && current.kind != "self") action("Info") { infoFor = picked }
             action("Delete") { deleting = picked }
             Spacer(Modifier.height(16.dp))
         }
     }
+    val asked = infoFor
+    if (current != null && asked != null) InfoSheet(engine, current, asked) { infoFor = null }
     val doomed = deleting
     if (current != null && doomed != null) {
         fun delete(forAll: Boolean) {
@@ -249,7 +268,7 @@ private fun quoteName(chat: Chat, senderId: Long?, meId: Long) =
     if (senderId == meId) "You" else personName(chat.members.find { it.id == senderId })
 
 @Composable
-private fun Header(chat: Chat?, session: Session, onBack: () -> Unit) {
+private fun Header(chat: Chat?, session: Session, onBack: () -> Unit, status: String?, typing: Boolean) {
     val meId = session.userId
     val colors = MaterialTheme.colorScheme
     Row(
@@ -281,12 +300,12 @@ private fun Header(chat: Chat?, session: Session, onBack: () -> Unit) {
                     title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                val under = when (chat.kind) {
-                    "self" -> "Only you can see this"
-                    "direct" -> partner?.let { "@${it.username}" }
-                    else -> if (chat.members.size == 1) "1 member" else "${chat.members.size} members"
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (typing) Orb(OrbState.Reasoning, size = 20.dp, color = colors.primary)
+                    status?.let {
+                        Text(it, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
-                under?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant) }
             }
         }
     }
@@ -298,6 +317,7 @@ private fun Messages(
 ) {
     val state = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    var flash by remember(chat.id) { mutableStateOf<Long?>(null) }
     var loading by remember(chat.id) { mutableStateOf(false) }
     // Newest first, drawn from the bottom up.
     val rows = remember(list) { list.asReversed() }
@@ -328,9 +348,25 @@ private fun Messages(
                         if (item.message.kind == "system") {
                             Note(systemText(item.message.system, meId, chat.members))
                         } else {
-                            Bubble(chat, item.message, meId) { onActions(item.message) }
+                            Bubble(
+                                chat, item.message, meId, flash == item.message.id,
+                                onQuote = { id ->
+                                    val at = rows.indexOfFirst { it is Stored.Sent && it.message.id == id }
+                                    // shortcut: only what's already on screen's list; older quotes need "Load earlier messages".
+                                    if (at >= 0) scope.launch {
+                                        state.animateScrollToItem(at)
+                                        flash = id
+                                        delay(1_200)
+                                        flash = null
+                                    }
+                                },
+                            ) { onActions(item.message) }
                         }
-                    is Stored.Waiting -> Waiting(item, onRetry = { engine.retry(item.pending.clientMessageId) })
+                    is Stored.Waiting -> Waiting(
+                        item,
+                        onRetry = { engine.retry(item.pending.clientMessageId) },
+                        onDiscard = { scope.launch { engine.discard(item.pending.clientMessageId) } },
+                    )
                 }
             }
         }
@@ -386,7 +422,8 @@ private fun Note(text: String) {
 /** The bubble's shape and side; [content] flows so a short message keeps its time beside it. */
 @Composable
 private fun BubbleBox(
-    mine: Boolean, sender: (@Composable () -> Unit)? = null, onLongPress: (() -> Unit)? = null, content: @Composable () -> Unit,
+    mine: Boolean, sender: (@Composable () -> Unit)? = null, onLongPress: (() -> Unit)? = null, flash: Boolean = false,
+    content: @Composable () -> Unit,
 ) {
     Box(Modifier.fillMaxWidth(), contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
         val shape = RoundedCornerShape(
@@ -396,6 +433,7 @@ private fun BubbleBox(
         Column(
             Modifier.widthIn(max = 310.dp).clip(shape)
                 .background(if (mine) IndigoBadge else MaterialTheme.colorScheme.surfaceVariant)
+                .background(animateColorAsState(MaterialTheme.colorScheme.primary.copy(alpha = if (flash) 0.45f else 0f), label = "flash").value)
                 .then(
                     if (onLongPress == null) Modifier
                     else Modifier.combinedClickable(onLongClickLabel = "Message actions", onLongClick = onLongPress) {},
@@ -413,7 +451,9 @@ private fun BubbleBox(
 }
 
 @Composable
-private fun Bubble(chat: Chat, message: Message, meId: Long, onLongPress: () -> Unit) {
+private fun Bubble(
+    chat: Chat, message: Message, meId: Long, flash: Boolean, onQuote: (Long) -> Unit, onLongPress: () -> Unit,
+) {
     val mine = message.sender?.id == meId
     val colors = MaterialTheme.colorScheme
     val ink = if (mine) Color.White else colors.onSurface
@@ -421,6 +461,7 @@ private fun Bubble(chat: Chat, message: Message, meId: Long, onLongPress: () -> 
     BubbleBox(
         mine,
         onLongPress = onLongPress,
+        flash = flash,
         sender = if (chat.kind != "group" || mine) null else {
             {
                 val id = message.sender?.id ?: 0
@@ -434,6 +475,7 @@ private fun Bubble(chat: Chat, message: Message, meId: Long, onLongPress: () -> 
         message.replyTo?.takeUnless { message.deleted }?.let { quote ->
             Column(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(ink.copy(alpha = 0.12f))
+                    .clickable(onClickLabel = "Show the quoted message") { onQuote(quote.id) }
                     .padding(horizontal = 8.dp, vertical = 4.dp),
             ) {
                 Text(quoteName(chat, quote.senderId, meId), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = ink)
@@ -465,7 +507,7 @@ private fun Bubble(chat: Chat, message: Message, meId: Long, onLongPress: () -> 
 }
 
 @Composable
-private fun Waiting(item: Stored.Waiting, onRetry: () -> Unit) {
+private fun Waiting(item: Stored.Waiting, onRetry: () -> Unit, onDiscard: () -> Unit) {
     val soft = Color.White.copy(alpha = 0.75f)
     Column(horizontalAlignment = Alignment.End, modifier = Modifier.fillMaxWidth()) {
         BubbleBox(mine = true) {
@@ -473,11 +515,11 @@ private fun Waiting(item: Stored.Waiting, onRetry: () -> Unit) {
             if (!item.pending.failed) Orb(OrbState.Working, size = 20.dp, color = soft, label = "Sending")
         }
         if (item.pending.failed) {
-            Text(
-                "Not sent · Retry",
-                Modifier.minimumInteractiveComponentSize().clickable(role = Role.Button, onClick = onRetry).padding(horizontal = 8.dp, vertical = 12.dp),
-                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.error,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Not sent", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.error)
+                TextButton(onClick = onRetry) { Text("Retry") }
+                TextButton(onClick = onDiscard) { Text("Delete") }
+            }
         }
     }
 }
@@ -557,5 +599,41 @@ private fun Composer(
                 disabledContainerColor = colors.surfaceVariant, disabledContentColor = colors.onSurfaceVariant,
             ),
         ) { Icon(painterResource(R.drawable.ic_send), "Send") }
+    }
+}
+
+/** Who has your message, and who has read it. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun InfoSheet(engine: SyncEngine, chat: Chat, message: Message, onClose: () -> Unit) {
+    val result by produceState<Result<MessageInfo>?>(null, message.id) { value = engine.info(message.id) }
+    val colors = MaterialTheme.colorScheme
+    ModalBottomSheet(onDismissRequest = onClose) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+            Text("Message info", Modifier.semantics { heading() }.padding(bottom = 8.dp), style = MaterialTheme.typography.titleMedium)
+            val info = result?.getOrNull()
+            when {
+                result == null -> Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                    Orb(OrbState.Searching, size = 48.dp, color = colors.primary, label = "Loading")
+                }
+                info == null -> Text("Couldn't load this. Check your connection.", color = colors.onSurfaceVariant)
+                else -> {
+                    if (chat.kind == "group") {
+                        Text("Read by ${info.readCount} of ${info.entries.size}", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+                    }
+                    for (entry in info.entries) {
+                        fun at(yes: Boolean, time: String?, no: String) =
+                            if (!yes) no else time?.let { "${dayLabel(it)}, ${clockTime(it)}" } ?: "Yes"
+                        ListItem(
+                            headlineContent = { Text(personName(entry.user)) },
+                            supportingContent = {
+                                Text("Delivered: ${at(entry.delivered, entry.deliveredAt, "Not yet")}\nRead: ${at(entry.read, entry.readAt, "—")}")
+                            },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        )
+                    }
+                }
+            }
+        }
     }
 }

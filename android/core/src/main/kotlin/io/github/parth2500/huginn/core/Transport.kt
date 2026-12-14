@@ -8,6 +8,9 @@ sealed interface ServerEvent {
     data class Live(val update: Update) : ServerEvent
     /** Someone's name or photo changed; not numbered, so never replayed. */
     data class UserUpdated(val user: User) : ServerEvent
+    /** Who is online: never replayed. [replace] is the list sent on connecting. */
+    data class Presence(val ids: List<Long>, val online: Boolean, val replace: Boolean = false) : ServerEvent
+    data class Typing(val chatId: Long, val user: User) : ServerEvent
     data object Unauthorized : ServerEvent
     data object Disconnected : ServerEvent
 }

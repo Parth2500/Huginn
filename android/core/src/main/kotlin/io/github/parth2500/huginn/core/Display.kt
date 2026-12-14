@@ -161,3 +161,25 @@ fun canEdit(message: Message, meId: Long, now: java.time.Instant = java.time.Ins
 fun canDeleteForAll(chat: Chat, message: Message, meId: Long, now: java.time.Instant = java.time.Instant.now()) =
     !message.deleted && chat.kind != "self" &&
         ((chat.kind == "group" && chat.me.role in setOf("owner", "admin")) || canEdit(message, meId, now))
+
+/** Under a chat's name: who is typing, or else who is there. */
+fun statusLine(chat: Chat, meId: Long, online: Set<Long>, typing: List<String>): String {
+    when (typing.size) {
+        0 -> Unit
+        1 -> return "${typing[0]} is typing…"
+        2 -> return "${typing[0]} and ${typing[1]} are typing…"
+        else -> return "${typing.size} people are typing…"
+    }
+    if (chat.kind == "self") return "Only you can see this"
+    val others = chat.members.filter { it.id != meId }
+    if (chat.kind == "direct") {
+        val partner = others.firstOrNull() ?: return ""
+        return "@${partner.username} · ${if (partner.id in online) "online" else "offline"}"
+    }
+    val here = others.count { it.id in online }
+    return when {
+        here > 0 -> "$here of ${others.size} others online"
+        others.isEmpty() -> "1 member"
+        else -> "${others.size + 1} members"
+    }
+}

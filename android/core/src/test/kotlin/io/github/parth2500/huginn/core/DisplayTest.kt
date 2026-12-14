@@ -71,4 +71,19 @@ class DisplayTest {
         assertEquals(false, canDeleteForAll(direct.copy(kind = "self"), mine, 1, soon))
         assertEquals(false, canDeleteForAll(admin, mine.copy(deleted = true), 1, soon))
     }
+
+    @Test fun theHeaderSaysWhoIsOnlineAndTyping() {
+        val me = User(1, "me")
+        val maya = User(2, "maya")
+        val sam = User(3, "sam")
+        val direct = Chat(1, "direct", members = listOf(me, maya), me = ChatState(), lastActivityAt = "2026-12-14T10:00:00Z")
+        val group = direct.copy(kind = "group", members = listOf(me, maya, sam))
+        assertEquals("@maya · online", statusLine(direct, 1, setOf(2), emptyList()))
+        assertEquals("@maya · offline", statusLine(direct, 1, emptySet(), emptyList()))
+        assertEquals("1 of 2 others online", statusLine(group, 1, setOf(3), emptyList()))
+        assertEquals("3 members", statusLine(group, 1, emptySet(), emptyList()))
+        assertEquals("maya is typing…", statusLine(group, 1, emptySet(), listOf("maya")))
+        assertEquals("maya and sam are typing…", statusLine(group, 1, emptySet(), listOf("maya", "sam")))
+        assertEquals("3 people are typing…", statusLine(group, 1, emptySet(), listOf("a", "b", "c")))
+    }
 }

@@ -1,5 +1,7 @@
 package io.github.parth2500.huginn.core
 
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 import io.socket.client.Ack
 import io.socket.client.IO
 import io.socket.client.Socket
@@ -51,6 +53,26 @@ class SocketTransport(private val session: Session) : Transport {
                 read(args)?.let { data ->
                     runCatching { HuginnJson.decodeFromJsonElement(User.serializer(), data) }
                         .onSuccess { emitEvent(ServerEvent.UserUpdated(it)) }
+                }
+            }
+            fun ids(args: Array<out Any?>) = runCatching {
+                HuginnJson.decodeFromString(ListSerializer(Long.serializer()), args[0].toString())
+            }.getOrNull()
+            on("onlineUsers") { args -> ids(args)?.let { emitEvent(ServerEvent.Presence(it, online = true, replace = true)) } }
+            on("presenceBatch") { args -> ids(args)?.let { emitEvent(ServerEvent.Presence(it, online = true)) } }
+            on("presence") { args ->
+                read(args)?.let {
+                    emitEvent(ServerEvent.Presence(listOf(it.getValue("userId").jsonPrimitive.long), it.getValue("online").jsonPrimitive.boolean))
+                }
+            }
+            on("typing") { args ->
+                read(args)?.let { data ->
+                    runCatching {
+                        ServerEvent.Typing(
+                            data.getValue("chatId").jsonPrimitive.long,
+                            HuginnJson.decodeFromJsonElement(User.serializer(), data.getValue("user")),
+                        )
+                    }.onSuccess(::emitEvent)
                 }
             }
             on("unauthorized") { emitEvent(ServerEvent.Unauthorized) }

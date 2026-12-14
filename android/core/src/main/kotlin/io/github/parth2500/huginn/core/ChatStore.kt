@@ -42,6 +42,7 @@ interface ChatStore {
     suspend fun clearUpTo(chatId: Long, messageId: Long)
 
     suspend fun putPending(pending: Pending)
+    suspend fun removePending(clientMessageId: String)
     suspend fun pending(clientMessageId: String): Pending?
 
     /** Marks every pending message as not sent. */

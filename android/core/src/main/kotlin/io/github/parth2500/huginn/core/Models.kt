@@ -17,6 +17,19 @@ data class User(
     val role: String? = null,
 )
 
+/** How far one other person got with your message. Times are missing for people who hide them. */
+@Serializable
+data class InfoEntry(
+    val user: User,
+    val delivered: Boolean,
+    val deliveredAt: String? = null,
+    val read: Boolean,
+    val readAt: String? = null,
+)
+
+@Serializable
+data class MessageInfo(val entries: List<InfoEntry>, val readCount: Int)
+
 /** One class for every event: [type] says which of the optional fields are set. */
 @Serializable
 data class SystemEvent(

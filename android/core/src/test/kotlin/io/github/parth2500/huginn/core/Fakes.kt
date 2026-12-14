@@ -1,5 +1,6 @@
 package io.github.parth2500.huginn.core
 
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -60,6 +61,7 @@ class FakeStore : ChatStore {
     override suspend fun clearUpTo(chatId: Long, messageId: Long) {
         messageMap.value = messageMap.value.filterValues { it.chatId != chatId || it.id > messageId }
     }
+    override suspend fun removePending(clientMessageId: String) { pendingMap.update { it - clientMessageId } }
     override suspend fun putPending(pending: Pending) { pendingMap.value += pending.clientMessageId to pending }
     override suspend fun pending(clientMessageId: String) = pendingMap.value[clientMessageId]
     override suspend fun failSending() { pendingMap.value = pendingMap.value.mapValues { it.value.copy(failed = true) } }

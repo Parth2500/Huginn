@@ -67,6 +67,13 @@ class SyncEngine(
     private var session: CoroutineScope? = null
     private var retry: Job? = null
     private var openChat: Long? = null
+    private val _online = MutableStateFlow(emptySet<Long>())
+    val online: StateFlow<Set<Long>> = _online
+    /** Who is typing in the open chat, id to name. */
+    private val _typing = MutableStateFlow(emptyMap<Long, String>())
+    val typing: StateFlow<Map<Long, String>> = _typing
+    private val quiet = mutableMapOf<Long, Job>()
+    private var typed: Job? = null
     private val delivered = mutableMapOf<Long, Long>()
     private var deliveredJob: Job? = null
 
@@ -94,6 +101,7 @@ class SyncEngine(
 
     fun open(chatId: Long) {
         openChat = chatId
+        clearTyping()
         _hasOlder.value = false
         // A failure leaves the stored messages on screen; the next connect asks again.
         scope.launch { if (_status.value == Status.ONLINE) runCatching { refreshOpenChat() } }
@@ -103,6 +111,7 @@ class SyncEngine(
     fun close(chatId: Long) {
         if (openChat != chatId) return
         openChat = null
+        clearTyping()
         scope.launch { transport.request("chat.close", JsonObject(emptyMap())) }
     }
 
@@ -149,6 +158,42 @@ class SyncEngine(
             put("scope", if (forAll) "all" else "me")
         }).exceptionOrNull()?.message
 
+    /** Says you're typing in the open chat, at most every two seconds. */
+    fun typingNow() {
+        val chatId = openChat ?: return
+        if (typed?.isActive == true || _status.value != Status.ONLINE) return
+        typed = scope.launch { delay(2_000) }
+        scope.launch { transport.request("typing", data { put("chatId", chatId) }) }
+    }
+
+    suspend fun info(messageId: Long): Result<MessageInfo> =
+        transport.request("message.info", data { put("messageId", messageId) })
+            .mapCatching { decode(MessageInfo.serializer(), JsonObject(it - "ok")) }
+
+    /** Throws away a message that never got sent. */
+    suspend fun discard(clientMessageId: String) = store.transaction { store.removePending(clientMessageId) }
+
+    private fun isTyping(user: User) {
+        quiet.remove(user.id)?.cancel()
+        _typing.value += user.id to personName(user)
+        quiet[user.id] = scope.launch {
+            delay(3_500)
+            _typing.value -= user.id
+        }
+    }
+
+    private fun stoppedTyping(userId: Long) {
+        quiet.remove(userId)?.cancel()
+        _typing.value -= userId
+    }
+
+    private fun clearTyping() {
+        quiet.values.forEach { it.cancel() }
+        quiet.clear()
+        _typing.value = emptyMap()
+        typed?.cancel()
+    }
+
     fun retry(clientMessageId: String) {
         scope.launch {
             val pending = store.transaction {
@@ -183,8 +228,16 @@ class SyncEngine(
                 is ServerEvent.Hello -> onHello(event)
                 is ServerEvent.Live -> onLive(event.update)
                 is ServerEvent.UserUpdated -> rename(event.user)
+                is ServerEvent.Presence -> _online.value = when {
+                    event.replace -> event.ids.toSet()
+                    event.online -> _online.value + event.ids
+                    else -> _online.value - event.ids.toSet()
+                }
+                is ServerEvent.Typing -> if (event.chatId == openChat) isTyping(event.user)
                 ServerEvent.Unauthorized -> end(Status.SIGNED_OUT)
                 ServerEvent.Disconnected -> {
+                    _online.value = emptySet()
+                    clearTyping()
                     retry?.cancel()
                     _status.value = Status.OFFLINE
                 }
@@ -330,6 +383,7 @@ class SyncEngine(
             "message.new" -> {
                 val message = message()
                 val mine = message.sender?.id == meId
+                message.sender?.let { stoppedTyping(it.id) }
                 val looking = openChat == message.chatId
                 val known = add(message, countUnread = !mine && !looking)
                 if (!mine) queueDelivered(message.chatId, message.id)

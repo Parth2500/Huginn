@@ -1,5 +1,6 @@
 package io.github.parth2500.huginn.core
 
+import kotlinx.serialization.json.jsonObject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -358,5 +359,70 @@ class SyncEngineTest {
         transport.emit(newMessage(41, message(9, chatId = 2)))
         assertEquals(0, store.chat(2)?.unreadCount)
         assertTrue(transport.sent("chat.close").isEmpty())
+    }
+
+    private suspend fun TestScope.connected(engine: SyncEngine) {
+        cached(40, chat(1))
+        transport.reply = { event, _ -> if (event == "sync") syncReply(40) else ok() }
+        engine.start()
+        transport.emit(ServerEvent.Hello(1, 40))
+    }
+
+    @Test fun whoIsOnlineFollowsTheServerAndEmptiesWhenItDrops() = engineTest { engine ->
+        connected(engine)
+        transport.emit(ServerEvent.Presence(listOf(2, 3), online = true, replace = true))
+        transport.emit(ServerEvent.Presence(listOf(4), online = true))
+        transport.emit(ServerEvent.Presence(listOf(2), online = false))
+        assertEquals(setOf(3L, 4L), engine.online.value)
+        transport.emit(ServerEvent.Disconnected)
+        assertEquals(emptySet<Long>(), engine.online.value)
+    }
+
+    @Test fun typingShowsForTheOpenChatUntilItGoesQuietOrTheMessageArrives() = engineTest { engine ->
+        connected(engine)
+        engine.open(1)
+        transport.emit(ServerEvent.Typing(2, User(2, "other")))
+        assertTrue(engine.typing.value.isEmpty())
+        transport.emit(ServerEvent.Typing(1, User(2, "maya")))
+        assertEquals(setOf(2L), engine.typing.value.keys)
+        advanceTimeBy(3_600)
+        runCurrent()
+        assertTrue(engine.typing.value.isEmpty())
+        transport.emit(ServerEvent.Typing(1, User(2, "maya")))
+        transport.emit(newMessage(41, message(9, sender = 2)))
+        assertTrue(engine.typing.value.isEmpty())
+    }
+
+    @Test fun ourTypingIsSentAtMostEveryTwoSeconds() = engineTest { engine ->
+        connected(engine)
+        engine.open(1)
+        engine.typingNow()
+        engine.typingNow()
+        assertEquals(1, transport.sent("typing").size)
+        advanceTimeBy(2_100)
+        runCurrent()
+        engine.typingNow()
+        assertEquals(2, transport.sent("typing").size)
+    }
+
+    @Test fun anUnsentMessageCanBeThrownAway() = engineTest { engine ->
+        connected(engine)
+        transport.reply = { _, _ -> Result.failure(Exception("offline")) }
+        engine.send(1, "lost")
+        engine.discard(store.pendingMap.value.keys.single())
+        assertTrue(store.pendingMap.value.isEmpty())
+    }
+
+    @Test fun messageInfoReadsWhoGotIt() = engineTest { engine ->
+        connected(engine)
+        transport.reply = { _, _ ->
+            Result.success(HuginnJson.parseToJsonElement(
+                """{"ok":true,"readCount":1,"entries":[{"user":{"Id":2,"username":"maya"},"delivered":true,"deliveredAt":"2026-12-14T10:00:00.000Z","read":true,"readAt":null}]}""",
+            ).jsonObject)
+        }
+        val info = engine.info(5).getOrThrow()
+        assertEquals(1, info.readCount)
+        assertEquals("maya", info.entries.single().user.username)
+        assertTrue(info.entries.single().read)
     }
 }
