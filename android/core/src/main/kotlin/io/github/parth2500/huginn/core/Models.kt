@@ -1,0 +1,76 @@
+package io.github.parth2500.huginn.core
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+
+// The server's shapes (api/src/chat/chat.types.ts), only the fields used. Dates stay ISO-8601 text.
+val HuginnJson: Json = Json { ignoreUnknownKeys = true }
+
+@Serializable
+data class User(
+    @SerialName("Id") val id: Long,
+    val username: String,
+    val displayName: String? = null,
+    val role: String? = null,
+)
+
+/** One class for every event: [type] says which of the optional fields are set. */
+@Serializable
+data class SystemEvent(
+    val type: String,
+    val actorId: Long,
+    val names: Map<String, String>? = null,
+    val title: String? = null,
+    val setting: String? = null,
+    val value: String? = null,
+    val userIds: List<Long>? = null,
+    val userId: Long? = null,
+    val role: String? = null,
+)
+
+@Serializable
+data class Message(
+    val id: Long,
+    val chatId: Long,
+    val clientMessageId: String? = null,
+    val sender: User? = null,
+    val kind: String,
+    val text: String? = null,
+    val system: SystemEvent? = null,
+    val createdAt: String,
+    val editedAt: String? = null,
+    val deleted: Boolean = false,
+)
+
+@Serializable
+data class ChatState(
+    val pinnedAt: String? = null,
+    val pinOrder: Int? = null,
+    val archivedAt: String? = null,
+    val mutedUntil: String? = null,
+    val markedUnread: Boolean = false,
+    val lastReadMessageId: Long = 0,
+    val clearedBeforeMessageId: Long = 0,
+    val hiddenAt: String? = null,
+)
+
+@Serializable
+data class Receipts(val deliveredUpTo: Long = 0, val readUpTo: Long = 0)
+
+@Serializable
+data class Chat(
+    val id: Long,
+    val kind: String,
+    val title: String? = null,
+    val members: List<User>,
+    val lastMessage: Message? = null,
+    val unreadCount: Int = 0,
+    val me: ChatState,
+    val receipts: Receipts = Receipts(),
+    val lastActivityAt: String,
+)
+
+@Serializable
+data class Update(val seq: Long, val type: String, val data: JsonObject)
