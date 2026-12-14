@@ -40,7 +40,6 @@ import io.github.parth2500.huginn.core.SyncEngine
 import io.github.parth2500.huginn.core.visibleChats
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -48,7 +47,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.LaunchedEffect
@@ -173,18 +171,8 @@ fun ChatsScreen(
         }
     }
 
-    Scaffold(
-        containerColor = Color.Transparent, contentColor = colors.onBackground, contentWindowInsets = WindowInsets(0),
-        snackbarHost = { SnackbarHost(snackbar) },
-        floatingActionButton = {
-            if (!inArchive && term.isEmpty() && !selecting) {
-                FloatingActionButton(onClick = onNewChat, containerColor = IndigoBadge, contentColor = Color.White) {
-                    Icon(painterResource(R.drawable.ic_new_chat), "New chat")
-                }
-            }
-        },
-    ) { inside ->
-        Column(Modifier.fillMaxSize().padding(inside)) {
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
             if (selecting) {
                 SelectionBar(
                     chosen, all.orEmpty(), shown, inArchive, canMove = !inArchive && filter.value == ChatFilter.ALL,
@@ -280,6 +268,18 @@ fun ChatsScreen(
                     }
                 }
             }
+        }
+        // The message sits just above the tab bar, and the button rides up out of its way.
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), horizontalAlignment = Alignment.End) {
+            if (!inArchive && term.isEmpty() && !selecting) {
+                FloatingActionButton(
+                    onClick = onNewChat, modifier = Modifier.padding(16.dp),
+                    containerColor = IndigoBadge, contentColor = Color.White,
+                ) {
+                    Icon(painterResource(R.drawable.ic_new_chat), "New chat")
+                }
+            }
+            SnackbarHost(snackbar)
         }
     }
     confirming?.let { (targets, what) ->
