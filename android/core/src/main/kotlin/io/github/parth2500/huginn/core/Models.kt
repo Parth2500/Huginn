@@ -13,6 +13,7 @@ data class User(
     @SerialName("Id") val id: Long,
     val username: String,
     val displayName: String? = null,
+    val avatarUrl: String? = null,
     val role: String? = null,
 )
 

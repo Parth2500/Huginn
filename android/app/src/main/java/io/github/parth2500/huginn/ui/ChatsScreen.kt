@@ -35,6 +35,8 @@ import androidx.compose.ui.unit.dp
 import io.github.parth2500.huginn.R
 import io.github.parth2500.huginn.core.Chat
 import io.github.parth2500.huginn.core.ChatStore
+import io.github.parth2500.huginn.core.Session
+import io.github.parth2500.huginn.core.pictureUrl
 import io.github.parth2500.huginn.core.Status
 import io.github.parth2500.huginn.core.SyncEngine
 import io.github.parth2500.huginn.core.Tick
@@ -47,7 +49,7 @@ import io.github.parth2500.huginn.core.visibleChats
 import kotlinx.coroutines.flow.map
 
 @Composable
-fun ChatsScreen(store: ChatStore, engine: SyncEngine, meId: Long, onOpen: (Long) -> Unit) {
+fun ChatsScreen(store: ChatStore, engine: SyncEngine, session: Session, onOpen: (Long) -> Unit) {
     val chats by remember(store) { store.chats().map(::visibleChats) }.collectAsState(null)
     val status by engine.status.collectAsState()
 
@@ -70,14 +72,15 @@ fun ChatsScreen(store: ChatStore, engine: SyncEngine, meId: Long, onOpen: (Long)
                 )
             }
             else -> LazyColumn(Modifier.fillMaxSize()) {
-                items(list, key = { it.id }) { ChatRow(it, meId) { onOpen(it.id) } }
+                items(list, key = { it.id }) { ChatRow(it, session) { onOpen(it.id) } }
             }
         }
     }
 }
 
 @Composable
-private fun ChatRow(chat: Chat, meId: Long, onClick: () -> Unit) {
+private fun ChatRow(chat: Chat, session: Session, onClick: () -> Unit) {
+    val meId = session.userId
     val colors = MaterialTheme.colorScheme
     val title = chatTitle(chat, meId)
     Row(
@@ -89,7 +92,10 @@ private fun ChatRow(chat: Chat, meId: Long, onClick: () -> Unit) {
             NotesAvatar()
         } else {
             val partner = chat.members.find { it.id != meId }
-            Avatar(title, if (chat.kind == "direct") partner?.id ?: chat.id else chat.id)
+            Avatar(
+                title, if (chat.kind == "direct") partner?.id ?: chat.id else chat.id,
+                picture = partner?.takeIf { chat.kind == "direct" }?.let { pictureUrl(session.server, it.id, it.avatarUrl) },
+            )
         }
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

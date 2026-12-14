@@ -43,14 +43,14 @@ fun Navigation(app: HuginnApp, session: Session, engine: SyncEngine) {
 
     openChat?.let { chatId ->
         BackHandler { openChat = null }
-        ChatScreen(app.store, engine, session.userId, chatId) { openChat = null }
+        ChatScreen(app.store, engine, session, chatId) { openChat = null }
         return
     }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Box(Modifier.weight(1f)) {
             if (tab == 0) {
-                ChatsScreen(app.store, engine, session.userId) { openChat = it }
+                ChatsScreen(app.store, engine, session) { openChat = it }
             } else {
                 YouScreen(session, onLogOut = app::signOut)
             }

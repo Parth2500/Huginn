@@ -26,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.parth2500.huginn.R
 import io.github.parth2500.huginn.core.Session
+import io.github.parth2500.huginn.core.pictureUrl
 
 @Composable
 fun YouScreen(session: Session, onLogOut: () -> Unit) {
@@ -39,7 +40,7 @@ fun YouScreen(session: Session, onLogOut: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Avatar(session.name, session.userId, 68.dp)
+            Avatar(session.name, session.userId, 68.dp, pictureUrl(session.server, session.userId, session.avatarUrl))
             Column {
                 Text(
                     session.name, Modifier.semantics { heading() },

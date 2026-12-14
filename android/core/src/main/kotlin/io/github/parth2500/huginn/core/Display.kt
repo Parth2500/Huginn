@@ -144,3 +144,7 @@ fun tombstone(message: Message, meId: Long): String = when {
     message.deletedById != null && message.deletedById != message.sender?.id -> "Deleted by an admin"
     else -> "This message was deleted"
 }
+
+/** A person's photo, else the picture the server draws for their id. [server] ends in a slash. */
+fun pictureUrl(server: String, id: Long, avatarUrl: String?): String =
+    server + (avatarUrl?.removePrefix("/")?.ifEmpty { null } ?: "api/avatars/$id.svg")

@@ -69,6 +69,8 @@ import io.github.parth2500.huginn.R
 import io.github.parth2500.huginn.core.Chat
 import io.github.parth2500.huginn.core.ChatStore
 import io.github.parth2500.huginn.core.Message
+import io.github.parth2500.huginn.core.Session
+import io.github.parth2500.huginn.core.pictureUrl
 import io.github.parth2500.huginn.core.Status
 import io.github.parth2500.huginn.core.Stored
 import io.github.parth2500.huginn.core.SyncEngine
@@ -98,7 +100,8 @@ private val ReadTick = Color(0xFF7DD3FC)
 
 /** docs/mockups/pages/Chat.html, with what works today. */
 @Composable
-fun ChatScreen(store: ChatStore, engine: SyncEngine, meId: Long, chatId: Long, onBack: () -> Unit) {
+fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: Long, onBack: () -> Unit) {
+    val meId = session.userId
     val chat by remember(chatId) { store.chats().map { all -> all.find { it.id == chatId } } }.collectAsState(null)
     val stored by remember(chatId) { store.messages(chatId) }.collectAsState(null)
     val status by engine.status.collectAsState()
@@ -110,7 +113,7 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, meId: Long, chatId: Long, o
     }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-        Header(chat, meId, onBack)
+        Header(chat, session, onBack)
         StatusStrip(status)
         val list = stored
         val current = chat
@@ -142,7 +145,8 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, meId: Long, chatId: Long, o
 }
 
 @Composable
-private fun Header(chat: Chat?, meId: Long, onBack: () -> Unit) {
+private fun Header(chat: Chat?, session: Session, onBack: () -> Unit) {
+    val meId = session.userId
     val colors = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
@@ -163,7 +167,10 @@ private fun Header(chat: Chat?, meId: Long, onBack: () -> Unit) {
             if (chat.kind == "self") {
                 NotesAvatar(36.dp)
             } else {
-                Avatar(title, if (chat.kind == "direct") partner?.id ?: chat.id else chat.id, 36.dp)
+                Avatar(
+                    title, if (chat.kind == "direct") partner?.id ?: chat.id else chat.id, 36.dp,
+                    partner?.takeIf { chat.kind == "direct" }?.let { pictureUrl(session.server, it.id, it.avatarUrl) },
+                )
             }
             Column {
                 Text(

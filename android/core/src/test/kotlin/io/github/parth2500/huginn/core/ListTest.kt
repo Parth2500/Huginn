@@ -38,6 +38,11 @@ class ListTest {
         assertFalse(isMuted(chat("direct", null, "x", state = ChatState(mutedUntil = "2026-12-14T19:00:00.000Z")), now))
     }
 
+    @Test fun picturesComeFromTheSignedInServer() {
+        assertEquals("https://x.test/api/avatars/7.svg", pictureUrl("https://x.test/", 7, null))
+        assertEquals("https://x.test/api/uploads/avatars/7-a.webp", pictureUrl("https://x.test/", 7, "/api/uploads/avatars/7-a.webp"))
+    }
+
     @Test fun initialsAndTonesMatchTheWeb() {
         assertEquals("PN", initials("Priya Nair"))
         assertEquals("IN", initials("incident-0420"))

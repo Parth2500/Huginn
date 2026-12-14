@@ -8,6 +8,10 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.room.Room
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
+import coil3.svg.SvgDecoder
 import io.github.parth2500.huginn.core.AuthClient
 import io.github.parth2500.huginn.core.Session
 import io.github.parth2500.huginn.core.SocketTransport
@@ -26,7 +30,7 @@ import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 
 /** Holds what outlives a screen: who is signed in, the database, and the one sync engine. */
-class HuginnApp : Application() {
+class HuginnApp : Application(), SingletonImageLoader.Factory {
     val auth = AuthClient(OkHttpClient())
     lateinit var store: RoomStore
         private set
@@ -39,6 +43,10 @@ class HuginnApp : Application() {
         private set
     var engine by mutableStateOf<SyncEngine?>(null)
         private set
+
+    /** Photos and drawn avatars; Coil keeps them on disk, so they show offline too. */
+    override fun newImageLoader(context: PlatformContext): ImageLoader =
+        ImageLoader.Builder(context).components { add(SvgDecoder.Factory()) }.build()
 
     override fun onCreate() {
         super.onCreate()
