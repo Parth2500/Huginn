@@ -3,3 +3,6 @@
 
 # graphify knowledge-graph output (local, regenerable)
 graphify-out/
+
+# Production settings and secrets
+.env.prod

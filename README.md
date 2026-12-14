@@ -88,3 +88,20 @@ cd api && pnpm test          # unit tests
 cd api && pnpm run test:e2e  # API end-to-end tests against Postgres (see api/test/README.md)
 cd web && pnpm test          # component tests (Vitest)
 ```
+
+## Hosting it
+
+`docker-compose.prod.yml` runs the built app, the API and Postgres, listening on
+`127.0.0.1:8080`. Copy `.env.prod.example` to `.env.prod`, fill it in, then:
+
+```bash
+podman compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+```
+
+Phones need HTTPS. On a home machine, [Tailscale Serve](https://tailscale.com/kb/1312/serve)
+gives an address only your own devices can reach: `sudo tailscale serve --bg 8080`. Put that
+address in `HUGINN_URL` and run the command above again. A domain later is the same step.
+
+To start again after a reboot with rootless Podman:
+`systemctl --user enable --now podman-restart.service` and `loginctl enable-linger`
+(that service only restarts containers whose policy is `always`).
