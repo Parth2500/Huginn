@@ -99,7 +99,9 @@ class SyncEngine(
         scope.launch { if (_status.value == Status.ONLINE) runCatching { refreshOpenChat() } }
     }
 
-    fun close() {
+    /** A screen sliding away closes only its own chat, not one opened since. */
+    fun close(chatId: Long) {
+        if (openChat != chatId) return
         openChat = null
         scope.launch { transport.request("chat.close", JsonObject(emptyMap())) }
     }

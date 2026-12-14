@@ -346,4 +346,17 @@ class SyncEngineTest {
         assertEquals("Too late to delete that.", engine.delete(listOf(5), forAll = true))
         assertEquals("all", transport.sent("message.delete").single().getValue("scope").jsonPrimitive.content)
     }
+
+    @Test fun aChatClosingLateLeavesTheNewerOneOpen() = engineTest { engine ->
+        cached(40, chat(1), chat(2))
+        transport.reply = { event, _ -> if (event == "sync") syncReply(40) else ok() }
+        engine.start()
+        transport.emit(ServerEvent.Hello(1, 40))
+        engine.open(1)
+        engine.open(2)
+        engine.close(1)
+        transport.emit(newMessage(41, message(9, chatId = 2)))
+        assertEquals(0, store.chat(2)?.unreadCount)
+        assertTrue(transport.sent("chat.close").isEmpty())
+    }
 }

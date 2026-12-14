@@ -60,5 +60,6 @@ dependencies {
     implementation(libs.coil.svg)
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.messaging)
+    implementation(libs.thinking.orbs)
     testImplementation(libs.junit)
 }

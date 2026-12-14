@@ -1,5 +1,12 @@
 package io.github.parth2500.huginn.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import android.Manifest
 import android.content.Context
 import android.os.Build
@@ -25,7 +32,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -59,43 +65,52 @@ fun Navigation(app: HuginnApp, session: Session, engine: SyncEngine) {
         }
     }
 
-    openChat?.let { chatId ->
-        BackHandler { openChat = null }
-        LaunchedEffect(chatId) { cancel(context, chatId) }
-        key(chatId) { ChatScreen(app.store, engine, session, chatId) { openChat = null } }
-        return
-    }
-
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Box(Modifier.weight(1f)) {
-            if (tab == 0) {
-                ChatsScreen(app.store, engine, session) { openChat = it }
-            } else {
-                YouScreen(session, onLogOut = app::signOut)
-            }
-        }
-        Row(
-            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp)
-                .clip(RoundedCornerShape(32.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(32.dp))
-                .padding(4.dp)
-                .semantics { }.selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            listOf("Chats" to R.drawable.ic_chat, "You" to R.drawable.ic_you).forEachIndexed { index, (label, icon) ->
-                val selected = tab == index
-                val colors = MaterialTheme.colorScheme
-                Column(
-                    Modifier.weight(1f).clip(RoundedCornerShape(26.dp))
-                        .background(if (selected) colors.primaryContainer else colors.surfaceVariant)
-                        .selectable(selected, role = Role.Tab) { tab = index }
-                        .padding(vertical = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+    // A chat slides in over the list and back out.
+    AnimatedContent(
+        openChat,
+        transitionSpec = {
+            if (targetState != null) slideInHorizontally { it } togetherWith fadeOut()
+            else fadeIn() togetherWith slideOutHorizontally { it }
+        },
+        label = "chat",
+    ) { chatId ->
+        if (chatId != null) {
+            BackHandler { openChat = null }
+            LaunchedEffect(chatId) { cancel(context, chatId) }
+            ChatScreen(app.store, engine, session, chatId) { openChat = null }
+        } else {
+            Column(Modifier.fillMaxSize().statusBarsPadding()) {
+                Box(Modifier.weight(1f)) {
+                    if (tab == 0) {
+                        ChatsScreen(app.store, engine, session) { openChat = it }
+                    } else {
+                        YouScreen(session, onLogOut = app::signOut)
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp)
+                        .clip(RoundedCornerShape(32.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(32.dp))
+                        .padding(4.dp)
+                        .semantics { }.selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    val tint = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant
-                    Icon(painterResource(icon), null, tint = tint)
-                    Text(label, color = tint, style = MaterialTheme.typography.labelMedium)
+                    listOf("Chats" to R.drawable.ic_chat, "You" to R.drawable.ic_you).forEachIndexed { index, (label, icon) ->
+                        val selected = tab == index
+                        val colors = MaterialTheme.colorScheme
+                        Column(
+                            Modifier.weight(1f).clip(RoundedCornerShape(26.dp))
+                                .background(animateColorAsState(if (selected) colors.primaryContainer else colors.surfaceVariant, label = "tab").value)
+                                .selectable(selected, role = Role.Tab) { tab = index }
+                                .padding(vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            val tint = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant
+                            Icon(painterResource(icon), null, tint = tint)
+                            Text(label, color = tint, style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
                 }
             }
         }

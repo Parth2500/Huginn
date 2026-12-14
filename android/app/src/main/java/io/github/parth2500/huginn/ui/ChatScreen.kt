@@ -1,5 +1,8 @@
 package io.github.parth2500.huginn.ui
 
+import com.yogesharc.thinkingorbs.Orb
+import com.yogesharc.thinkingorbs.OrbState
+import androidx.compose.animation.AnimatedVisibility
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.widget.Toast
@@ -38,7 +41,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -142,10 +144,10 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
 
     DisposableEffect(chatId) {
         engine.open(chatId)
-        onDispose { engine.close() }
+        onDispose { engine.close(chatId) }
     }
 
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding().imePadding()) {
         Header(chat, session, onBack)
         StatusStrip(status)
         val list = stored
@@ -155,7 +157,7 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
                 // A chat with a preview has messages: still on their way, not "none".
                 list == null || current == null ||
                     (list.isEmpty() && (status == Status.CONNECTING || status == Status.ONLINE && current.lastMessage != null)) ->
-                    CircularProgressIndicator(Modifier.semantics { contentDescription = "Loading messages" })
+                    Orb(OrbState.Searching, size = 64.dp, color = MaterialTheme.colorScheme.primary, label = "Loading messages")
                 list.isEmpty() -> Text(
                     if (status == Status.ONLINE) "No messages yet. Say hello." else "No messages on this phone yet.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -319,7 +321,7 @@ private fun Messages(
             val item = rows[index]
             val day = dayLabel(item.at())
             val older = rows.getOrNull(index + 1)
-            Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+            Column(Modifier.animateItem().fillMaxWidth().padding(top = 8.dp)) {
                 if (older == null || dayLabel(older.at()) != day) Chip(day)
                 when (item) {
                     is Stored.Sent ->
@@ -468,7 +470,7 @@ private fun Waiting(item: Stored.Waiting, onRetry: () -> Unit) {
     Column(horizontalAlignment = Alignment.End, modifier = Modifier.fillMaxWidth()) {
         BubbleBox(mine = true) {
             Formatted(item.pending.text, Color.White)
-            Text(if (item.pending.failed) "" else "Sending…", style = MaterialTheme.typography.labelSmall, color = soft)
+            if (!item.pending.failed) Orb(OrbState.Working, size = 20.dp, color = soft, label = "Sending")
         }
         if (item.pending.failed) {
             Text(
@@ -515,7 +517,11 @@ private fun Composer(
     onSend: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    if (banner != null) {
+    // Kept while it animates away.
+    var shown by remember { mutableStateOf(banner) }
+    if (banner != null) shown = banner
+    AnimatedVisibility(banner != null) {
+        val banner = shown ?: return@AnimatedVisibility
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(banner.first, style = MaterialTheme.typography.labelLarge, color = colors.primary)

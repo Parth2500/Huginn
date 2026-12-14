@@ -44,6 +44,6 @@ class ChatScreenTest {
         assertEquals("Yesterday", day("2026-12-13T23:00:00.000Z"))
         assertEquals("1 December", day("2026-12-01T10:00:00.000Z"))
         assertEquals("1 December 2025", day("2025-12-01T10:00:00.000Z"))
-        assertEquals("3:05 pm", clockTime("2026-12-14T15:05:00.000Z", ZoneOffset.UTC))
+        assertEquals("3:05 PM", clockTime("2026-12-14T15:05:00.000Z", ZoneOffset.UTC))
     }
 }

@@ -1,5 +1,7 @@
 package io.github.parth2500.huginn.ui
 
+import com.yogesharc.thinkingorbs.Orb
+import com.yogesharc.thinkingorbs.OrbState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -14,7 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -63,7 +64,7 @@ fun ChatsScreen(store: ChatStore, engine: SyncEngine, session: Session, onOpen: 
         when {
             list == null || (list.isEmpty() && status == Status.CONNECTING) ->
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(Modifier.semantics { contentDescription = "Loading chats" })
+                    Orb(OrbState.Searching, size = 64.dp, color = MaterialTheme.colorScheme.primary, label = "Loading chats")
                 }
             list.isEmpty() -> Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
                 Text(
@@ -72,7 +73,7 @@ fun ChatsScreen(store: ChatStore, engine: SyncEngine, session: Session, onOpen: 
                 )
             }
             else -> LazyColumn(Modifier.fillMaxSize()) {
-                items(list, key = { it.id }) { ChatRow(it, session) { onOpen(it.id) } }
+                items(list, key = { it.id }) { Box(Modifier.animateItem()) { ChatRow(it, session) { onOpen(it.id) } } }
             }
         }
     }

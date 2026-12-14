@@ -24,8 +24,8 @@ class ListTest {
     @Test fun listTimesShortenWithAge() {
         val now = Instant.parse("2026-12-14T20:00:00Z")
         fun at(iso: String) = listTime(iso, now, ZoneOffset.UTC)
-        assertEquals("9:05 am", at("2026-12-14T09:05:00.000Z"))
-        assertEquals("12:30 pm", at("2026-12-14T12:30:00.000Z"))
+        assertEquals("9:05 AM", at("2026-12-14T09:05:00.000Z"))
+        assertEquals("12:30 PM", at("2026-12-14T12:30:00.000Z"))
         assertEquals("Yesterday", at("2026-12-13T23:59:00.000Z"))
         assertEquals("Thu", at("2026-12-10T10:00:00.000Z"))
         assertEquals("1 Dec", at("2026-12-01T10:00:00.000Z"))

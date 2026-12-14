@@ -116,9 +116,8 @@ fun initials(name: String): String {
 /** Which of the web's eight member colours: the same person, the same colour everywhere. */
 fun tone(id: Long): Int = (abs(id) % 8).toInt()
 
-/** English writes "AM"; the app says "am". */
 fun clockTime(iso: String, zone: ZoneId = ZoneId.systemDefault()): String =
-    Instant.parse(iso).atZone(zone).format(DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)).lowercase()
+    Instant.parse(iso).atZone(zone).format(DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH))
 
 fun dayLabel(iso: String, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String {
     val day = Instant.parse(iso).atZone(zone).toLocalDate()

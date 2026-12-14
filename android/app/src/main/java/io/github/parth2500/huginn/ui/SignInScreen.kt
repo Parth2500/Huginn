@@ -1,5 +1,9 @@
 package io.github.parth2500.huginn.ui
 
+import com.yogesharc.thinkingorbs.Orb
+import com.yogesharc.thinkingorbs.OrbState
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -99,7 +103,13 @@ fun SignInScreen(model: SignInViewModel) {
             modifier = Modifier.padding(vertical = 16.dp).fillMaxWidth().height(52.dp),
             shape = Shape,
             colors = ButtonDefaults.buttonColors(containerColor = IndigoBadge, contentColor = Color.White),
-        ) { Text(if (model.waiting) "Logging in…" else "Log in", style = MaterialTheme.typography.titleMedium) }
+        ) {
+            if (model.waiting) {
+                Orb(OrbState.Working, size = 24.dp, color = MaterialTheme.colorScheme.onSurface)
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(if (model.waiting) "Logging in…" else "Log in", style = MaterialTheme.typography.titleMedium)
+        }
     }
 }
 
