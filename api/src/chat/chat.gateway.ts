@@ -33,6 +33,7 @@ import {
   PROTOCOL_VERSION,
 } from './chat.types';
 import { ChatRuleError, ChatsService } from './chats.service';
+import { GroupChange, GroupsService } from './groups.service';
 import { MessagesService } from './messages.service';
 import {
   Notice,
@@ -81,6 +82,7 @@ export class ChatGateway
     private readonly userEvents: UserEventsService,
     private readonly notifications: NotificationsService,
     private readonly push: PushSender,
+    private readonly groups: GroupsService,
   ) {}
 
   onModuleInit() {
@@ -89,6 +91,9 @@ export class ChatGateway
         (user) => void this.onProfileUpdated(user),
       ),
       this.sessions.ended.subscribe((sessionId) => this.endSession(sessionId)),
+      this.groups.changed.subscribe(
+        (change) => void this.applyGroupChange(change),
+      ),
     );
   }
 
@@ -282,11 +287,12 @@ export class ChatGateway
   onChatOpen(socket: Socket, request: { chatId: number }) {
     return this.handle(socket, async (user) => {
       const chatId = Number(request?.chatId);
-      if (!(await this.chats.isActiveMember(chatId, user.Id))) {
-        throw new ChatRuleError("You're not a member of that chat.");
+      // Former members can read what they had; only members hear typing.
+      const page = await this.messages.page(chatId, user.Id);
+      if (await this.chats.isActiveMember(chatId, user.Id)) {
+        await this.openChannel(socket, chatId);
       }
-      await this.openChannel(socket, chatId);
-      return this.messages.page(chatId, user.Id);
+      return page;
     });
   }
 
@@ -495,6 +501,81 @@ export class ChatGateway
     });
   }
 
+  @SubscribeMessage('group.update')
+  onGroupUpdate(socket: Socket, request: Record<string, unknown>) {
+    return this.group(socket, (userId) =>
+      this.groups.update(userId, Number(request?.chatId), request ?? {}),
+    );
+  }
+
+  @SubscribeMessage('group.settings')
+  onGroupSettings(socket: Socket, request: Record<string, unknown>) {
+    return this.group(socket, (userId) =>
+      this.groups.settings(userId, Number(request?.chatId), request ?? {}),
+    );
+  }
+
+  @SubscribeMessage('group.add')
+  onGroupAdd(socket: Socket, request: { chatId?: unknown; userIds?: unknown }) {
+    return this.group(socket, (userId) =>
+      this.groups.add(
+        userId,
+        Number(request?.chatId),
+        Array.isArray(request?.userIds) ? request.userIds.map(Number) : [],
+      ),
+    );
+  }
+
+  @SubscribeMessage('group.remove')
+  onGroupRemove(
+    socket: Socket,
+    request: { chatId?: unknown; userId?: unknown },
+  ) {
+    return this.group(socket, (userId) =>
+      this.groups.remove(
+        userId,
+        Number(request?.chatId),
+        Number(request?.userId),
+      ),
+    );
+  }
+
+  @SubscribeMessage('group.role')
+  onGroupRole(
+    socket: Socket,
+    request: { chatId?: unknown; userId?: unknown; role?: unknown },
+  ) {
+    return this.group(socket, (userId) =>
+      this.groups.setRole(
+        userId,
+        Number(request?.chatId),
+        Number(request?.userId),
+        request?.role,
+      ),
+    );
+  }
+
+  @SubscribeMessage('group.leave')
+  onGroupLeave(
+    socket: Socket,
+    request: { chatId?: unknown; newOwnerId?: unknown },
+  ) {
+    return this.group(socket, (userId) =>
+      this.groups.leave(
+        userId,
+        Number(request?.chatId),
+        Number(request?.newOwnerId) || undefined,
+      ),
+    );
+  }
+
+  @SubscribeMessage('group.delete')
+  onGroupDelete(socket: Socket, request: { chatId?: unknown }) {
+    return this.group(socket, (userId) =>
+      this.groups.delete(userId, Number(request?.chatId)),
+    );
+  }
+
   @SubscribeMessage('typing')
   onTyping(socket: Socket, request: { chatId: number }) {
     const user = this.userOf(socket);
@@ -514,6 +595,32 @@ export class ChatGateway
           displayName: user.displayName ?? null,
         },
       });
+  }
+
+  private group(socket: Socket, run: (userId: number) => Promise<GroupChange>) {
+    return this.handle(socket, async (user) => {
+      await this.applyGroupChange(await run(user.Id));
+      return {};
+    });
+  }
+
+  private async applyGroupChange(change: GroupChange) {
+    // People who are out stop hearing the chat before anything else is sent.
+    for (const userId of change.gone) {
+      for (const socket of await this.server
+        .in(userChannel(userId))
+        .fetchSockets()) {
+        for (const room of socket.rooms) {
+          if (room.startsWith('chat:')) {
+            void socket.leave(room);
+          }
+        }
+      }
+    }
+    this.publish(change.updates);
+    if (change.joined.length) {
+      await this.sharePresence(change.memberIds);
+    }
   }
 
   /** Runs a request handler and turns its result into an acknowledgement. */

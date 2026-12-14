@@ -89,6 +89,11 @@ export class LocalDb {
     });
   }
 
+  /** A group deleted for everyone. */
+  deleteChat(chatId: number) {
+    return this.write('chats', (store) => store.delete(chatId));
+  }
+
   async getMessages(chatId: number): Promise<ChatMessage[]> {
     const db = await this.db;
     if (!db) {

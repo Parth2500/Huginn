@@ -1,19 +1,6 @@
 import { Chat } from 'src/app/models/chat.interface';
 import { IUser } from 'src/app/models/user.interface';
-import {
-  byActivity,
-  byListOrder,
-  chatPartner,
-  chatTitle,
-  draftTarget,
-  isHidden,
-  isMuted,
-  mutedForever,
-  personName,
-  plainText,
-  systemText,
-  withUpdatedUser,
-} from './chat-display';
+import { byActivity, byListOrder, chatPartner, chatTitle, composerNotice, draftTarget, isHidden, isMuted, mutedForever, personName, plainText, systemText, withUpdatedUser } from './chat-display';
 
 const me: IUser = { Id: 1, username: 'maya' };
 const sam: IUser = { Id: 2, username: 'sam', displayName: 'Sam Rivera' };
@@ -157,5 +144,23 @@ describe('chat list order and mute', () => {
     expect(isHidden(deleted('2026-10-21T12:00:00Z'))).toBe(true);
     expect(isHidden(deleted('2026-10-21T12:00:01Z'))).toBe(false);
     expect(isHidden(makeChat({}))).toBe(false);
+  });
+});
+
+describe('group lines and limits', () => {
+  const group = (status: string, role: string, send = 'all') =>
+    ({ id: 1, kind: 'group', me: { status, role }, policies: { send } }) as unknown as Chat;
+
+  it('words an event for its reader, naming people who have gone', () => {
+    const event = { type: 'group.removed', actorId: 1, userId: 2, names: { 2: 'Sam' } } as const;
+    expect(systemText(event, { Id: 1 }, [])).toBe('You removed Sam');
+    expect(systemText(event, { Id: 2 }, [{ Id: 1, username: 'maya' }])).toBe('maya removed you');
+  });
+
+  it('says why you cannot write', () => {
+    expect(composerNotice(group('active', 'member'))).toBeNull();
+    expect(composerNotice(group('active', 'member', 'admins'))).toBe('Only admins can send messages.');
+    expect(composerNotice(group('active', 'admin', 'admins'))).toBeNull();
+    expect(composerNotice(group('removed', 'member'))).toBe('You were removed from this group.');
   });
 });

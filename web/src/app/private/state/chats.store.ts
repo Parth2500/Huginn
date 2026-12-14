@@ -88,6 +88,15 @@ export class ChatsStore {
     void this.db.putChats(chats);
   }
 
+  remove(chatId: number) {
+    this.byId.update((map) => {
+      const copy = new Map(map);
+      copy.delete(chatId);
+      return copy;
+    });
+    void this.db.deleteChat(chatId);
+  }
+
   /** Adds an older page of chats from `chats.list`. */
   append(chats: Chat[], next: ChatCursor | null) {
     this.upsert(chats);

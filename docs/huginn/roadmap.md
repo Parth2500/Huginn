@@ -112,9 +112,9 @@ tested and demoable, never half-migrated.
 | 1.4 ✓ | **Message actions** (done 2026-10-24, [#4](https://github.com/Parth2500/Huginn/issues/4)) | Reply with quote and jump, edit (15 minutes, with "edited"), delete for me, delete for everyone (15 minutes; admins always), tombstones, copy, message info |
 | 1.5 ✓ | **Ticks** (done 2026-10-24, [#5](https://github.com/Parth2500/Huginn/issues/5); message info comes with 1.4) | Sent, delivered and read from watermarks; failed with retry; read-receipt privacy with reciprocity |
 | 1.6 ✓ | **Timeline polish** (done 2026-10-24, [#6](https://github.com/Parth2500/Huginn/issues/6); more system events come with 1.7) | Unread divider and scroll-to-first-unread, drafts per chat, simple formatting, system messages |
-| 1.7 | **Groups, full** | Group info drawer, edit name/photo/description, members list with roles, add and remove, promote and demote, group settings, leave (with owner transfer), delete for everyone, announcements mode |
+| 1.7 ✓ | **Groups, full** ([#7](https://github.com/Parth2500/Huginn/issues/7)) | Group info drawer, edit name/photo/description, members list with roles, add and remove, promote and demote, group settings, leave (with owner transfer), delete for everyone, announcements mode |
 | 1.8 | **Safety and presence** | Block and unblock, the blocked list, message requests (accept, delete, block), privacy settings (last seen, photo, groups), last seen with the 60-second grace period and watch-on-open presence |
-| 1.9 | **Notifications** | Permission banner, in-tab notifications, Web Push through the service worker, previews on/off, sounds, per-chat mute, mentions breaking mute, do-not-disturb, app badge |
+| 1.9 ✓ | **Notifications** (mentions arrive with 4.x; [#9](https://github.com/Parth2500/Huginn/issues/9)) | Permission banner, in-tab notifications, Web Push through the service worker, previews on/off, sounds, per-chat mute, mentions breaking mute, do-not-disturb, app badge |
 | 1.9b | **Grouped search** | Contacts, Groups and New people in one search box, from the server, with "Show all" |
 | 1.10 | **Search in chat** | Device-side index over the local store, highlighted matches with ↑/↓, a results list, "search older messages" |
 | 1.11 | **Settings** | All sections except Devices and security; theme switch; keyboard shortcuts |

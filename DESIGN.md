@@ -467,6 +467,17 @@ Quiet, solid and compact.
 ### Switch
 - `button.switch[role=switch]`: a 36×20 pill, Line Strong off and indigo on, with a 16px white knob that slides 160ms on the ease-out curve. First used for Read receipts under the profile editor's Privacy section.
 
+### Notification Banner
+- At the top of the rail, on the raised rail fill: one line with a bell, then "Turn on" (indigo) and "Not now" (outlined). After a refusal it becomes a short how-to-allow note with "Close".
+
+### Group Info
+- A modal dialog, 440px at most, with a sticky title and close button. Sections are separated by a line: photo and summary, name and description, members (with role as a muted label and text actions), owner settings as labelled selects, then Leave and Delete (danger).
+- A settings row may end in a select instead of a switch.
+- A group with a photo shows it wherever its initials avatar would be.
+
+### Closed Composer
+- When you can't write (left, removed, admins only), one centred muted line replaces the composer.
+
 ### Pin Reordering
 - In the full main list (no filter), pinned rows drag with a mouse or pen (Angular CDK, vertical only, `grab` cursor). The lifted row takes Slate Rail Raised, the Float shadow and no chevron; its slot stays at 35% opacity, and the other rows slide 200ms on the ease-out curve. On touch screens the long-press menu does it instead.
 

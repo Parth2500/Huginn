@@ -24,9 +24,11 @@ import { ChatSearchComponent } from '../../components/chat-search/chat-search.co
 import { CreateRoomComponent, NewGroup } from '../../components/create-room/create-room.component';
 import { ProfileEditComponent } from '../../components/profile-edit/profile-edit.component';
 import { ProfilePanelComponent } from '../../components/profile-panel/profile-panel.component';
+import { NotifyBannerComponent } from '../../components/notify-banner/notify-banner.component';
 import { StartChatComponent } from '../../components/start-chat/start-chat.component';
 import { chatPartner, isHidden } from '../../helpers/chat-display';
 import { ChatService } from '../../services/chat.service';
+import { NotificationsService } from '../../services/notifications.service';
 import { ChatsStore } from '../../state/chats.store';
 
 const APP_TITLE = 'Huginn';
@@ -51,10 +53,12 @@ type Selection = { chatId: number } | { draft: IUser } | null;
     StartChatComponent,
     ProfilePanelComponent,
     DisplayNamePipe,
+    NotifyBannerComponent,
   ],
 })
 export class DashboardComponent {
   private chatService = inject(ChatService);
+  private notifications = inject(NotificationsService);
   private store = inject(ChatsStore);
   private auth = inject(AuthService);
   private toast = inject(ToastService);
@@ -140,15 +144,36 @@ export class DashboardComponent {
     effect(() => {
       const total = this.store.totalUnread();
       this.title.setTitle(total > 0 ? `(${total}) ${APP_TITLE}` : APP_TITLE);
+      // The installed app's icon badge, where there is one.
+      void navigator.setAppBadge?.(total).catch(() => undefined);
     });
-    destroyRef.onDestroy(() => this.title.setTitle(APP_TITLE));
+    destroyRef.onDestroy(() => {
+      this.title.setTitle(APP_TITLE);
+      void navigator.clearAppBadge?.().catch(() => undefined);
+    });
+
+    // A clicked notification: in this tab, or `?chat=` when it opened a new one.
+    this.notifications.open.pipe(takeUntilDestroyed()).subscribe((chatId) => this.showChat(chatId));
+    const clicked = Number(route.snapshot.queryParamMap.get('chat'));
+    if (clicked) {
+      this.showChat(clicked);
+      void this.router.navigate([], { queryParams: {}, replaceUrl: true });
+    }
 
     void this.chatService.start(this.user());
+    void this.notifications.start();
   }
 
   selectChat(chat: Chat) {
     this.closePanels();
     this.selection.set({ chatId: chat.id });
+  }
+
+  private showChat(chatId: number) {
+    if (chatId) {
+      this.closePanels();
+      this.selection.set({ chatId });
+    }
   }
 
   closeChat() {
@@ -234,6 +259,7 @@ export class DashboardComponent {
 
   async logout() {
     const { provider, redirectTo } = await this.auth.logout();
+    await this.notifications.stop().catch(() => undefined);
     if (redirectTo) {
       // Heimdall ends its own session, then sends the browser back to the sign-in page.
       await this.chatService.signOut();
@@ -245,6 +271,7 @@ export class DashboardComponent {
 
   /** Signed out here or elsewhere: this account's data leaves the device. */
   private async leave(queryParams: Record<string, string> = {}) {
+    await this.notifications.stop().catch(() => undefined);
     await this.chatService.signOut();
     void this.router.navigate(['/public/login'], { queryParams });
   }

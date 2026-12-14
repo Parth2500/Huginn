@@ -70,3 +70,5 @@
   .strip-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); b { color: var(--text); font-weight: 600; } }
   .icon-btn { width: 32px; height: 32px; color: var(--text-2); }
 }
+.composer-closed { margin: 0; text-align: center; color: var(--text-2); }
+img.avatar { object-fit: cover; }

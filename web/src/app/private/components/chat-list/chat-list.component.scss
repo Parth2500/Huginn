@@ -198,3 +198,5 @@
   &:hover:not(:disabled) { background: var(--side-bg-2); color: var(--side-text); }
   &:disabled { opacity: 0.6; }
 }
+
+img.avatar { object-fit: cover; }

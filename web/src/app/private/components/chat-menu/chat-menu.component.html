@@ -56,7 +56,7 @@
     <app-icon name="eraser" />
     Clear chat…
   </button>
-  @if (chat().kind !== 'group') {
+  @if (chat().kind !== 'group' || chat().me.status !== 'active') {
     <button type="button" role="menuitem" class="danger" (click)="pick({ delete: true })">
       <app-icon name="trash" />
       Delete chat…

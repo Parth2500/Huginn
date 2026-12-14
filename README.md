@@ -48,7 +48,8 @@ paths to the API from the same host. API settings for sessions:
 ### Web Push (optional)
 
 Notifications reach a closed Huginn through Web Push when these are set in `api/.env`. Without
-them, open tabs are still notified.
+them, open tabs are still notified. Notifications need a secure context: use `localhost` or HTTPS,
+not a LAN IP.
 
 | Variable | Example |
 |---|---|

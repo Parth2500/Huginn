@@ -68,6 +68,8 @@ export class ChatService {
   });
   /** A new message worth telling you about. NotificationsService decides how. */
   readonly notify = new Subject<Notice>();
+  /** A chat was read, here or elsewhere: its notification can go. */
+  readonly read = new Subject<number>();
 
   private me: IUser | null = null;
   private seq = 0;
@@ -366,11 +368,23 @@ export class ChatService {
     return result.chat;
   }
 
+  /** A `group.*` change. Returns null when it worked, or the reason it didn't. */
+  async group(event: string, data: { chatId: number } & Record<string, unknown>): Promise<string | null> {
+    const result = await this.socket.request(`group.${event}`, data);
+    if (result.ok) {
+      return null;
+    }
+    return result.error === 'offline'
+      ? "You're offline. Try again when the connection is back."
+      : result.error;
+  }
+
   // ---- Messages ------------------------------------------------------------------------------
 
   /** The chat pane opened a chat: show the cache, then the server's latest page. */
   async openChat(chatId: number) {
     this.viewingChatId = chatId;
+    this.read.next(chatId);
     await this.messages.restore(chatId);
     await this.refreshOpenChat();
   }
@@ -415,6 +429,7 @@ export class ChatService {
 
   /** Marks the chat read up to its newest message (when it's on screen and the tab is visible). */
   markRead(chatId: number) {
+    this.read.next(chatId);
     const chat = this.chats.get(chatId);
     const newest = this.messages.history(chatId)?.messages.at(-1)?.id ?? chat?.lastMessage?.id;
     if (!chat || newest === undefined) {
@@ -549,6 +564,13 @@ export class ChatService {
         }
         return;
       }
+      case 'chat.removed': {
+        const { chatId } = update.data;
+        this.chats.remove(chatId);
+        this.messages.clearUpTo(chatId, Number.MAX_SAFE_INTEGER);
+        this.read.next(chatId);
+        return;
+      }
       case 'message.new': {
         const message = update.data.message;
         this.messages.add(message);
@@ -602,6 +624,9 @@ export class ChatService {
   private applyState(chatId: number, me: MyChatState, unreadCount: number) {
     const before = this.chats.get(chatId)?.me.clearedBeforeMessageId ?? 0;
     this.chats.applyState(chatId, me, unreadCount);
+    if (unreadCount === 0 && !me.markedUnread) {
+      this.read.next(chatId);
+    }
     if (me.clearedBeforeMessageId > before) {
       this.messages.clearUpTo(chatId, me.clearedBeforeMessageId);
     }
