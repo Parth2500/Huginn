@@ -359,6 +359,9 @@ export class ChatGateway
           await this.openChannel(socket, result.chatId);
         }
         this.publish(result.updates);
+        if (result.createdChat) {
+          await this.sharePresence([user.Id, Number(request.toUserId)]);
+        }
         if (!result.duplicate) {
           void this.notify(result.message);
         }

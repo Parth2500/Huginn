@@ -67,6 +67,13 @@ describe('chats over Socket.IO', () => {
     directId = sent.chatId;
 
     await pause(300);
+    // New contacts learn at once who is online, not only at their next connect.
+    const sharedWith = (client: typeof s) =>
+      client.events
+        .filter((e) => e.name === 'presenceBatch')
+        .map((e) => e.data);
+    expect(sharedWith(s)).toEqual([[maya.id]]);
+    expect(sharedWith(m)).toEqual([[sam.id]]);
     const types = s.updates().map((u) => `${u.seq}:${u.type}`);
     expect(types).toEqual(['1:chat.new', '2:message.new']);
     const chat = s.updates()[0].data.chat;
