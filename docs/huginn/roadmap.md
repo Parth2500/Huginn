@@ -106,18 +106,22 @@ tested and demoable, never half-migrated.
 
 | # | Milestone | Includes |
 |---|---|---|
-| 1.1 | **Chat list power** (in progress: pin, mute, read/unread, archive and the row menu done 2026-10-22; clear and delete chat, the filters, Undo, pin reordering and swipe actions done 2026-10-24; message requests come with 1.8; tracked in [#1](https://github.com/Parth2500/Huginn/issues/1)) | Pin (limit 5, drag to reorder), the Archived and Message requests folders, mute (8h, 1 week, always), mark read/unread, delete chat, clear chat, filters (All, Unread, Groups), row menus, swipe actions, Undo snackbars |
+| 1.1 ✓ | **Chat list power** (done 2026-10-24, [#1](https://github.com/Parth2500/Huginn/issues/1); the Message requests folder comes with 1.8a) | Pin (limit 5, drag to reorder), the Archived and Message requests folders, mute (8h, 1 week, always), mark read/unread, delete chat, clear chat, filters (All, Unread, Groups), row menus, swipe actions, Undo snackbars |
 | 1.2 ✓ | **Multi-select** (done 2026-10-24, [#2](https://github.com/Parth2500/Huginn/issues/2); deleting groups in bulk waits for leaving, 1.7) | Selection mode for chats (bulk archive, mute, read, pin, delete) and for messages (copy, delete) |
 | 1.3 ✓ | **Notes to self** (done 2026-10-24, [#3](https://github.com/Parth2500/Huginn/issues/3)) | Self chat kind, auto-pin, search entry |
 | 1.4 ✓ | **Message actions** (done 2026-10-24, [#4](https://github.com/Parth2500/Huginn/issues/4)) | Reply with quote and jump, edit (15 minutes, with "edited"), delete for me, delete for everyone (15 minutes; admins always), tombstones, copy, message info |
 | 1.5 ✓ | **Ticks** (done 2026-10-24, [#5](https://github.com/Parth2500/Huginn/issues/5); message info comes with 1.4) | Sent, delivered and read from watermarks; failed with retry; read-receipt privacy with reciprocity |
 | 1.6 ✓ | **Timeline polish** (done 2026-10-24, [#6](https://github.com/Parth2500/Huginn/issues/6); more system events come with 1.7) | Unread divider and scroll-to-first-unread, drafts per chat, simple formatting, system messages |
 | 1.7 ✓ | **Groups, full** ([#7](https://github.com/Parth2500/Huginn/issues/7)) | Group info drawer, edit name/photo/description, members list with roles, add and remove, promote and demote, group settings, leave (with owner transfer), delete for everyone, announcements mode |
-| 1.8 | **Safety and presence** | Block and unblock, the blocked list, message requests (accept, delete, block), privacy settings (last seen, photo, groups), last seen with the 60-second grace period and watch-on-open presence |
+| 1.8a | **Blocking and message requests** ([#8](https://github.com/Parth2500/Huginn/issues/8)) | Block and unblock, the blocked list, message requests (accept, delete, block) |
+| 1.8b | **Privacy and last seen** ([#64](https://github.com/Parth2500/Huginn/issues/64)) | Privacy settings (last seen, photo, groups), last seen with the 60-second grace period and watch-on-open presence |
 | 1.9 ✓ | **Notifications** (mentions arrive with 4.x; [#9](https://github.com/Parth2500/Huginn/issues/9)) | Permission banner, in-tab notifications, Web Push through the service worker, previews on/off, sounds, per-chat mute, mentions breaking mute, do-not-disturb, app badge |
 | 1.9b | **Grouped search** | Contacts, Groups and New people in one search box, from the server, with "Show all" |
 | 1.10 | **Search in chat** | Device-side index over the local store, highlighted matches with ↑/↓, a results list, "search older messages" |
-| 1.11 | **Settings** | All sections except Devices and security; theme switch; keyboard shortcuts |
+| 1.11 | **Settings** | All sections; signed-in devices with sign out; theme switch; keyboard shortcuts |
+| 1.12 | **Phone layout** ([#66](https://github.com/Parth2500/Huginn/issues/66); built before 1.9b to 1.11) | A bottom bar (Chats, People, You), New message as a full screen, New group in two steps |
+
+Phase 1 also sets up Playwright tests in CI ([#65](https://github.com/Parth2500/Huginn/issues/65)), which the definition of done asks for. What is left over from 1.7 and 1.9 is in [#63](https://github.com/Parth2500/Huginn/issues/63).
 
 **Showpiece checkpoint A:** a 5-minute demo covers every feature you listed, live, across two
 browsers.
