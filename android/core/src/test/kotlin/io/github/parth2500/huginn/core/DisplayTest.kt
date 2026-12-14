@@ -78,12 +78,28 @@ class DisplayTest {
         val sam = User(3, "sam")
         val direct = Chat(1, "direct", members = listOf(me, maya), me = ChatState(), lastActivityAt = "2026-12-14T10:00:00Z")
         val group = direct.copy(kind = "group", members = listOf(me, maya, sam))
-        assertEquals("@maya · online", statusLine(direct, 1, setOf(2), emptyList()))
-        assertEquals("@maya · offline", statusLine(direct, 1, emptySet(), emptyList()))
+        assertEquals("Online", statusLine(direct, 1, setOf(2), emptyList()))
+        assertEquals("Offline", statusLine(direct, 1, emptySet(), emptyList()))
         assertEquals("1 of 2 others online", statusLine(group, 1, setOf(3), emptyList()))
         assertEquals("3 members", statusLine(group, 1, emptySet(), emptyList()))
         assertEquals("maya is typing…", statusLine(group, 1, emptySet(), listOf("maya")))
         assertEquals("maya and sam are typing…", statusLine(group, 1, emptySet(), listOf("maya", "sam")))
         assertEquals("3 people are typing…", statusLine(group, 1, emptySet(), listOf("a", "b", "c")))
+    }
+
+    @Test fun messagesFromOnePersonWithinFiveMinutesShareARun() {
+        val zone = java.time.ZoneOffset.UTC
+        fun sent(at: String, sender: Long = 2, kind: String = "text") =
+            Stored.Sent(Message(1, 1, sender = User(sender, "u$sender"), kind = kind, text = "x", createdAt = at))
+        val first = sent("2026-12-14T10:00:00Z")
+        assertEquals(true, sameRun(first, sent("2026-12-14T10:04:59Z"), 1, zone))
+        assertEquals(false, sameRun(first, sent("2026-12-14T10:05:00Z"), 1, zone))
+        assertEquals(false, sameRun(first, sent("2026-12-14T10:01:00Z", sender = 3), 1, zone))
+        assertEquals(false, sameRun(first, sent("2026-12-14T10:01:00Z", kind = "system"), 1, zone))
+        assertEquals(false, sameRun(sent("2026-12-14T23:59:00Z"), sent("2026-12-15T00:01:00Z"), 1, zone))
+        assertEquals(false, sameRun(null, first, 1, zone))
+        val waiting = Stored.Waiting(Pending("a", 1, "x", "2026-12-14T10:01:00Z", failed = false))
+        assertEquals(true, sameRun(sent("2026-12-14T10:00:00Z", sender = 1), waiting, 1, zone))
+        assertEquals(false, sameRun(first, waiting, 1, zone))
     }
 }

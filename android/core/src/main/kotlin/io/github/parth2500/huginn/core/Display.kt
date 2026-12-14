@@ -174,7 +174,7 @@ fun statusLine(chat: Chat, meId: Long, online: Set<Long>, typing: List<String>):
     val others = chat.members.filter { it.id != meId }
     if (chat.kind == "direct") {
         val partner = others.firstOrNull() ?: return ""
-        return "@${partner.username} · ${if (partner.id in online) "online" else "offline"}"
+        return if (partner.id in online) "Online" else "Offline"
     }
     val here = others.count { it.id in online }
     return when {
@@ -182,4 +182,18 @@ fun statusLine(chat: Chat, meId: Long, online: Set<Long>, typing: List<String>):
         others.isEmpty() -> "1 member"
         else -> "${others.size + 1} members"
     }
+}
+
+private const val RUN_SECONDS = 5 * 60L
+
+/** Whether [b] continues the run [a] started: same person, same day, within five minutes (as on the web). */
+fun sameRun(a: Stored?, b: Stored?, meId: Long, zone: ZoneId = ZoneId.systemDefault()): Boolean {
+    fun parts(item: Stored) = when (item) {
+        is Stored.Sent -> item.message.takeIf { it.kind != "system" }?.let { it.sender?.id to Instant.parse(it.createdAt) }
+        is Stored.Waiting -> meId to Instant.parse(item.pending.createdAt)
+    }
+    val (from, at) = a?.let(::parts) ?: return false
+    val (next, later) = b?.let(::parts) ?: return false
+    return from == next && later.epochSecond - at.epochSecond < RUN_SECONDS &&
+        at.atZone(zone).toLocalDate() == later.atZone(zone).toLocalDate()
 }

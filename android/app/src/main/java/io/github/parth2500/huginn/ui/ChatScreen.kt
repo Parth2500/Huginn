@@ -1,5 +1,14 @@
 package io.github.parth2500.huginn.ui
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import io.github.parth2500.huginn.core.sameRun
+import kotlin.math.abs
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -158,7 +167,10 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
     }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding().imePadding()) {
-        Header(chat, session, onBack, chat?.let { statusLine(it, meId, online, typing.values.toList()) }, typing.isNotEmpty())
+        Header(
+            chat, session, onBack, chat?.let { statusLine(it, meId, online, typing.values.toList()) }, typing.isNotEmpty(),
+            here = chat?.members?.any { it.id != meId && it.id in online } == true,
+        )
         StatusStrip(status)
         val list = stored
         val current = chat
@@ -268,7 +280,7 @@ private fun quoteName(chat: Chat, senderId: Long?, meId: Long) =
     if (senderId == meId) "You" else personName(chat.members.find { it.id == senderId })
 
 @Composable
-private fun Header(chat: Chat?, session: Session, onBack: () -> Unit, status: String?, typing: Boolean) {
+private fun Header(chat: Chat?, session: Session, onBack: () -> Unit, status: String?, typing: Boolean, here: Boolean) {
     val meId = session.userId
     val colors = MaterialTheme.colorScheme
     Row(
@@ -297,11 +309,16 @@ private fun Header(chat: Chat?, session: Session, onBack: () -> Unit, status: St
             }
             Column {
                 Text(
-                    title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall,
+                    title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (typing) Orb(OrbState.Reasoning, size = 20.dp, color = colors.primary)
+                    if (typing) {
+                        TypingDots(colors.primary)
+                    } else if (chat.kind != "self") {
+                        val dot = if (here) OnlineGreen else colors.outline
+                        Box(Modifier.padding(end = 2.dp).size(8.dp).background(dot, CircleShape))
+                    }
                     status?.let {
                         Text(it, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
@@ -341,7 +358,9 @@ private fun Messages(
             val item = rows[index]
             val day = dayLabel(item.at())
             val older = rows.getOrNull(index + 1)
-            Column(Modifier.animateItem().fillMaxWidth().padding(top = 8.dp)) {
+            val first = !sameRun(older, item, meId)
+            val last = !sameRun(item, rows.getOrNull(index - 1), meId)
+            Column(Modifier.animateItem().fillMaxWidth().padding(top = if (first) 8.dp else 2.dp)) {
                 if (older == null || dayLabel(older.at()) != day) Chip(day)
                 when (item) {
                     is Stored.Sent ->
@@ -349,7 +368,7 @@ private fun Messages(
                             Note(systemText(item.message.system, meId, chat.members))
                         } else {
                             Bubble(
-                                chat, item.message, meId, flash == item.message.id,
+                                chat, item.message, meId, first, last, flash == item.message.id,
                                 onQuote = { id ->
                                     val at = rows.indexOfFirst { it is Stored.Sent && it.message.id == id }
                                     // shortcut: only what's already on screen's list; older quotes need "Load earlier messages".
@@ -363,7 +382,7 @@ private fun Messages(
                             ) { onActions(item.message) }
                         }
                     is Stored.Waiting -> Waiting(
-                        item,
+                        item, first, last,
                         onRetry = { engine.retry(item.pending.clientMessageId) },
                         onDiscard = { scope.launch { engine.discard(item.pending.clientMessageId) } },
                     )
@@ -422,13 +441,16 @@ private fun Note(text: String) {
 /** The bubble's shape and side; [content] flows so a short message keeps its time beside it. */
 @Composable
 private fun BubbleBox(
-    mine: Boolean, sender: (@Composable () -> Unit)? = null, onLongPress: (() -> Unit)? = null, flash: Boolean = false,
+    mine: Boolean, first: Boolean = true, last: Boolean = true, sender: (@Composable () -> Unit)? = null, onLongPress: (() -> Unit)? = null, flash: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     Box(Modifier.fillMaxWidth(), contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
+        // The sender's side: tight where bubbles of a run touch, and the tail only on the last.
+        val top = if (first) 18.dp else 6.dp
+        val bottom = if (last) 4.dp else 6.dp
         val shape = RoundedCornerShape(
-            topStart = 18.dp, topEnd = 18.dp,
-            bottomStart = if (mine) 18.dp else 4.dp, bottomEnd = if (mine) 4.dp else 18.dp,
+            topStart = if (mine) 18.dp else top, topEnd = if (mine) top else 18.dp,
+            bottomStart = if (mine) 18.dp else bottom, bottomEnd = if (mine) bottom else 18.dp,
         )
         Column(
             Modifier.widthIn(max = 310.dp).clip(shape)
@@ -452,7 +474,7 @@ private fun BubbleBox(
 
 @Composable
 private fun Bubble(
-    chat: Chat, message: Message, meId: Long, flash: Boolean, onQuote: (Long) -> Unit, onLongPress: () -> Unit,
+    chat: Chat, message: Message, meId: Long, first: Boolean, last: Boolean, flash: Boolean, onQuote: (Long) -> Unit, onLongPress: () -> Unit,
 ) {
     val mine = message.sender?.id == meId
     val colors = MaterialTheme.colorScheme
@@ -460,9 +482,11 @@ private fun Bubble(
     val soft = if (mine) Color.White.copy(alpha = 0.75f) else colors.onSurfaceVariant
     BubbleBox(
         mine,
+        first = first,
+        last = last,
         onLongPress = onLongPress,
         flash = flash,
-        sender = if (chat.kind != "group" || mine) null else {
+        sender = if (chat.kind != "group" || mine || !first) null else {
             {
                 val id = message.sender?.id ?: 0
                 Text(
@@ -507,10 +531,10 @@ private fun Bubble(
 }
 
 @Composable
-private fun Waiting(item: Stored.Waiting, onRetry: () -> Unit, onDiscard: () -> Unit) {
+private fun Waiting(item: Stored.Waiting, first: Boolean, last: Boolean, onRetry: () -> Unit, onDiscard: () -> Unit) {
     val soft = Color.White.copy(alpha = 0.75f)
     Column(horizontalAlignment = Alignment.End, modifier = Modifier.fillMaxWidth()) {
-        BubbleBox(mine = true) {
+        BubbleBox(mine = true, first = first, last = last) {
             Formatted(item.pending.text, Color.White)
             if (!item.pending.failed) Orb(OrbState.Working, size = 20.dp, color = soft, label = "Sending")
         }
@@ -634,6 +658,22 @@ private fun InfoSheet(engine: SyncEngine, chat: Chat, message: Message, onClose:
                     }
                 }
             }
+        }
+    }
+}
+
+private val OnlineGreen = Color(0xFF22C55E)
+
+/** Three dots that light in turn: no taller than the line of text they sit in. */
+@Composable
+private fun TypingDots(color: Color) {
+    val wave by rememberInfiniteTransition(label = "typing").animateFloat(
+        0f, 3f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "wave",
+    )
+    Canvas(Modifier.padding(end = 2.dp).size(width = 22.dp, height = 6.dp)) {
+        repeat(3) { dot ->
+            val lit = 1f - minOf(1f, abs((wave - dot + 1.5f) % 3f - 1.5f))
+            drawCircle(color, size.height / 2, Offset(size.height / 2 + dot * size.height * 4 / 3, size.height / 2), alpha = 0.3f + 0.7f * lit)
         }
     }
 }

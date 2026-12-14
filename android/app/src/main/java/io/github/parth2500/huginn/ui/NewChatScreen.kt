@@ -132,7 +132,7 @@ fun NewChatScreen(auth: AuthClient, engine: SyncEngine, session: Session, onOpen
                 items(if (searching) emptyList() else people, key = { it.id }) { user ->
                     ListItem(
                         headlineContent = { Text(personName(user)) },
-                        supportingContent = { Text("@${user.username}") },
+                        supportingContent = if (personName(user) == user.username) null else { { Text("@${user.username}") } },
                         leadingContent = { Avatar(personName(user), user.id, 40.dp, pictureUrl(session.server, user.id, user.avatarUrl)) },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         modifier = Modifier.clickable(enabled = !busy) {
