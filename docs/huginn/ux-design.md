@@ -496,26 +496,26 @@ only on things that float over content).
 ## 11. Proposed changes from the mockups
 
 [`docs/mockups/`](../mockups/README.md) draws every screen, on phone and desktop. **Nothing in
-this section is decided or built.** Sections 1 to 10 and `/DESIGN.md` stay in force until an item
-is accepted.
+this section is built, and only what is marked *accepted* is decided.** Sections 1 to 10 and
+`/DESIGN.md` stay in force for the rest.
 
 ### 11.1 New, filling gaps
 
 - **Getting in:** a first screen (*Create account*, *Log in*, *Continue with Heimdall*), then one
   question per step: email and password, username, name and photo, notifications. Heimdall users
   skip to choosing a username.
-- **New message** is a full screen: *New group*, *Notes to self*, then your contacts.
-- **New group** takes two steps: pick people, then name it. Leaving part way asks before
+- **New message** (accepted 2026-12-14, #66) is a full screen: *New group*, *Notes to self*, then your contacts.
+- **New group** (accepted 2026-12-14, #66) takes two steps: pick people, then name it. Leaving part way asks before
   discarding.
 - **Settings:** Notifications, Privacy and security, Chats and appearance, Data and storage,
   Devices, Account. Storage used and media screens wait for Phase 3.
-- **Devices** lists signed-in sessions with *Sign out*. Linking a device stays as in §7.
+- **Devices** (accepted 2026-12-14, #12) lists signed-in sessions with *Sign out*. Linking a device stays as in §7.
 
 ### 11.2 Changes to what sections 1 to 6 say
 
 | Topic | Today | Mockups |
 |---|---|---|
-| Phone navigation (§1.2) | List, chat and info stack; no tabs | A floating bar: Chats, Calls, People, You |
+| Phone navigation (§1.2) | List, chat and info stack; no tabs | **Accepted (#66):** a floating bar with Chats, People, You; Calls joins in Phase 6 |
 | Desktop rail (§1.1) | One 300px rail with the account bar at the bottom | An icon strip (Chats, Calls, People) beside the list |
 | Selection actions (§2.3, built) | A bar at the bottom | A bar at the top |
 | Group info (§4.2, built as a dialog) | Over the chat | A full screen on a phone, a side pane on desktop |

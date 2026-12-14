@@ -430,7 +430,8 @@ Each of your messages shows one state:
 | Notifications | 6.2, plus permission status |
 | Chats | Enter to send (on), Keep chats archived (on), font size (small/default/large) |
 | Appearance | Theme: system, light, dark |
-| Devices and security (Phase 2) | Linked devices, your security code, encrypted backup, sign out other devices |
+| Devices | Signed-in devices: sign one out, or all others |
+| Security (Phase 2) | Linked devices, your security code, encrypted backup |
 | Account | "Sign-in is managed by Heimdall" with a link; export my data (Phase 5); delete my account (Phase 5) |
 
 ---
