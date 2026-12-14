@@ -57,6 +57,25 @@ not a LAN IP.
 | `VAPID_SUBJECT` | `mailto:you@example.com`: push services write here about problems |
 | `PUSH_SERVICE_HOSTS` | optional: comma-separated host suffixes that replace the built-in list of browser push services |
 
+### Android app
+
+`android/` is a native app (Android 10 or newer). It needs JDK 21 and the Android SDK.
+
+```sh
+cd android
+./gradlew :app:assembleDebug     # app/build/outputs/apk/debug/
+./gradlew :app:assembleRelease   # app/build/outputs/apk/release/
+adb install -r app/build/outputs/apk/release/app-release.apk
+```
+
+A release build is signed only when `android/keystore.properties` exists, with `storeFile` (the
+path to a PKCS12 key outside the repo, alias `huginn`) and `password`. Keep a copy of both
+somewhere safe: without them no update can be installed over the app. A debug and a release build
+are signed differently, so switching between them means uninstalling first.
+
+For notifications, put your Firebase `google-services.json` in `android/app/` and set up the
+server as below.
+
 ### Android notifications (optional)
 
 The Android app is notified through Firebase Cloud Messaging when `FIREBASE_SERVICE_ACCOUNT` is

@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -19,6 +21,18 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "0.1.0"
+    }
+    // Without android/keystore.properties (CI, a fresh clone) release builds are unsigned.
+    val keystore = rootProject.file("keystore.properties")
+    if (keystore.exists()) {
+        val key = Properties().apply { keystore.inputStream().use(::load) }
+        signingConfigs.create("release") {
+            storeFile = file(key.getProperty("storeFile"))
+            storePassword = key.getProperty("password")
+            keyAlias = "huginn"
+            keyPassword = key.getProperty("password")
+        }
+        buildTypes.getByName("release").signingConfig = signingConfigs.getByName("release")
     }
     buildFeatures.compose = true
     compileOptions {

@@ -480,6 +480,9 @@ Built for 1.9 ([#9](https://github.com/Parth2500/Huginn/issues/9)) in `api/src/n
    session, and the subscription goes with it. Only endpoints at the browsers' push services are
    accepted (FCM, Mozilla, Apple, Windows), so nobody can point Huginn's server at another
    address. A 404 or 410 from the push service deletes the subscription.
+   - An Android app with no open connection gets an **FCM** push: data only, high priority, with
+     the same notice. Its token is saved per session (`PUT /api/notifications/device`, table
+     `device_token`), so signing out removes it. Google can read the preview until Phase 2.
 5. **Settings** travel with `settings.get` and `settings.update`, next to read receipts:
    `notifyPreviews`, `notifySounds`, `groupNotifyMode` (`all` or `mentions`), `mentionsBreakMute`,
    and `dndUntil`. Every tab of the person gets the new `settings`.
