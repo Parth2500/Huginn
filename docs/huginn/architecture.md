@@ -483,9 +483,11 @@ Built for 1.9 ([#9](https://github.com/Parth2500/Huginn/issues/9)) in `api/src/n
 5. **Settings** travel with `settings.get` and `settings.update`, next to read receipts:
    `notifyPreviews`, `notifySounds`, `groupNotifyMode` (`all` or `mentions`), `mentionsBreakMute`,
    and `dndUntil`. Every tab of the person gets the new `settings`.
-6. **The service worker:**
+6. **The service worker** (`web/public/sw.js`, with the tab's side in `NotificationsService`):
+   - a hidden tab passes its `notify` to the worker, which drops it while any window is visible
    - shows the notification with `tag = chatId`, so each chat replaces its own notification
    - opens or focuses the chat when clicked
+   - a tab showing Huginn but another chat only plays the sound, once across tabs (Web Locks)
 7. **Badges:** the app badge (PWA) and tab title count unread messages in unmuted chats.
 8. **Not yet:** pushes go out from the API process right after the send. A queue and a separate
    push worker come with scaling (Phase 5).
@@ -508,8 +510,10 @@ Built for 1.9 ([#9](https://github.com/Parth2500/Huginn/issues/9)) in `api/src/n
 
 ## 10. Permissions (Phase 1)
 
-There's one policy function on the server, `can(user, action, chat)`, used by REST and socket
-handlers alike. The UI mirrors it to hide controls, but never relies on that.
+There's one policy function on the server, `can(action, role, group)` in `chat/group-policy.ts`.
+Group changes are `group.*` socket events (the photo is `POST chats/:id/photo`), and each posts a
+system line. Someone who leaves or is removed keeps history up to that line
+(`leftAfterMessageId`); a deleted group sends `chat.removed`. The UI mirrors it to hide controls, but never relies on that.
 
 | Action | Owner | Admin | Member |
 |---|---|---|---|
