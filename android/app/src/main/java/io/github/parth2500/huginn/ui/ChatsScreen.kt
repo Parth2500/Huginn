@@ -193,6 +193,12 @@ fun ChatsScreen(
                 ListHeader(
                     inArchive, onBack = { archived.value = false },
                     onSelect = if (term.isEmpty() && shown.isNotEmpty()) { { picked = emptySet() } } else null,
+                    // In the menu, not the list: an archived chat should be out of sight.
+                    archivedLabel = if (inArchive || term.isNotEmpty() || away.isEmpty()) null else {
+                        val unread = away.count(::isUnread)
+                        if (unread > 0) "Archived · $unread unread" else "Archived (${away.size})"
+                    },
+                    onArchived = { archived.value = true },
                 )
             }
             StatusStrip(status)
@@ -216,20 +222,12 @@ fun ChatsScreen(
                         shown.isNotEmpty() -> null
                         filter.value == ChatFilter.UNREAD -> "No unread chats" to "You're all caught up."
                         filter.value == ChatFilter.GROUPS -> "No groups yet" to "Use New group on the web to start one with two or more people."
-                        else -> null
+                        else -> "All your chats are archived" to "Open Archived from the ⋮ menu."
                     }
                     // Keyed, so each folder and filter starts at its top.
                     key(inArchive, filter.value) {
                         // Room for the floating button under the last row.
                         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
-                            if (!inArchive && filter.value == ChatFilter.ALL && away.isNotEmpty()) {
-                                item("archived") {
-                                    ArchivedRow(away.size, away.count(::isUnread)) {
-                                        picked = null
-                                        archived.value = true
-                                    }
-                                }
-                            }
                             if (inArchive) {
                                 item("note") {
                                     Text(
@@ -302,7 +300,9 @@ fun ChatsScreen(
 }
 
 @Composable
-private fun ListHeader(inArchive: Boolean, onBack: () -> Unit, onSelect: (() -> Unit)?) {
+private fun ListHeader(
+    inArchive: Boolean, onBack: () -> Unit, onSelect: (() -> Unit)?, archivedLabel: String?, onArchived: () -> Unit,
+) {
     var menu by remember { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = if (inArchive) 4.dp else 16.dp, end = 4.dp),
@@ -315,11 +315,16 @@ private fun ListHeader(inArchive: Boolean, onBack: () -> Unit, onSelect: (() -> 
             if (inArchive) "Archived" else "Huginn", Modifier.weight(1f).semantics { heading() },
             style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
         )
-        if (onSelect != null) {
+        if (onSelect != null || archivedLabel != null) {
             Box {
                 IconButton(onClick = { menu = true }) { Icon(painterResource(R.drawable.ic_more), "More options") }
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("Select chats") }, onClick = { menu = false; onSelect() })
+                    if (archivedLabel != null) {
+                        DropdownMenuItem(text = { Text(archivedLabel) }, onClick = { menu = false; onArchived() })
+                    }
+                    if (onSelect != null) {
+                        DropdownMenuItem(text = { Text("Select chats") }, onClick = { menu = false; onSelect() })
+                    }
                 }
             }
         }
@@ -356,28 +361,6 @@ private fun FilterPills(filter: MutableState<ChatFilter>) {
                 label = { Text(it.label) }, shape = CircleShape,
             )
         }
-    }
-}
-
-@Composable
-private fun ArchivedRow(count: Int, unread: Int, onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Row(
-        Modifier.fillMaxWidth().clickable(onClickLabel = "Open archived chats", onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(50.dp), contentAlignment = Alignment.Center) {
-            Icon(painterResource(R.drawable.ic_archive), null, tint = colors.onSurfaceVariant)
-        }
-        Text(
-            "Archived", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-        )
-        Text(
-            if (unread > 0) "$unread unread" else "$count ${if (count == 1) "chat" else "chats"}",
-            style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant,
-        )
     }
 }
 
