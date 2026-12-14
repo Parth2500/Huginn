@@ -149,6 +149,8 @@ fun Navigation(app: HuginnApp, session: Session, engine: SyncEngine) {
                 onBack = { newChat = false },
             )
         } else {
+            // Back from another tab goes to Chats first. Declared before the tabs, so their own back comes first.
+            BackHandler(enabled = tab != 0) { tab = 0 }
             Column(Modifier.fillMaxSize().statusBarsPadding()) {
                 Box(Modifier.weight(1f)) {
                     if (tab == 1) {
