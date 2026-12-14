@@ -434,7 +434,7 @@ Delete message?
   shield-alert icon. It's never alarming red, since it usually just means a new device.
 - **Linking a device:** the new browser shows "Approve this device from a device you already
   use", with a QR code and a short code. The existing device shows "New device wants to
-  link · Chrome on Linux · near Ahmedabad (approximate)" with **Approve** and **Deny**.
+  link · Chrome on Linux · near Lisbon (approximate)" with **Approve** and **Deny**.
 - **Backup** offers to turn on encrypted backup, then shows a 64-character recovery key once,
   with *Copy* and *Download*. The user must confirm "I've saved my recovery key" before it
   finishes.
@@ -492,3 +492,36 @@ only on things that float over content).
 - No exclamation marks in system text, and no blame in errors.
 - Never reveal a block: a blocked sender sees an ordinary single tick, with no error and no
   "you've been blocked" text.
+
+## 11. Proposed changes from the mockups
+
+[`docs/mockups/`](../mockups/README.md) draws every screen, on phone and desktop. **Nothing in
+this section is decided or built.** Sections 1 to 10 and `/DESIGN.md` stay in force until an item
+is accepted.
+
+### 11.1 New, filling gaps
+
+- **Getting in:** a first screen (*Create account*, *Log in*, *Continue with Heimdall*), then one
+  question per step: email and password, username, name and photo, notifications. Heimdall users
+  skip to choosing a username.
+- **New message** is a full screen: *New group*, *Notes to self*, then your contacts.
+- **New group** takes two steps: pick people, then name it. Leaving part way asks before
+  discarding.
+- **Settings:** Notifications, Privacy and security, Chats and appearance, Data and storage,
+  Devices, Account. Storage used and media screens wait for Phase 3.
+- **Devices** lists signed-in sessions with *Sign out*. Linking a device stays as in §7.
+
+### 11.2 Changes to what sections 1 to 6 say
+
+| Topic | Today | Mockups |
+|---|---|---|
+| Phone navigation (§1.2) | List, chat and info stack; no tabs | A floating bar: Chats, Calls, People, You |
+| Desktop rail (§1.1) | One 300px rail with the account bar at the bottom | An icon strip (Chats, Calls, People) beside the list |
+| Selection actions (§2.3, built) | A bar at the bottom | A bar at the top |
+| Group info (§4.2, built as a dialog) | Over the chat | A full screen on a phone, a side pane on desktop |
+| Settings (§6) | A section list beside the section | A list of rows, each opening a screen |
+| Light theme (`/DESIGN.md`, Two Grounds) | The rail stays slate | The rail is light |
+| Draft preview | Accent ink | Red, which elsewhere means danger |
+
+The last two are probably mistakes in the mockups rather than changes to adopt.
+
