@@ -1,5 +1,20 @@
 package io.github.parth2500.huginn.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.widget.Toast
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.ui.platform.LocalContext
+import io.github.parth2500.huginn.core.canDeleteForAll
+import io.github.parth2500.huginn.core.canEdit
+import io.github.parth2500.huginn.core.plainText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -101,6 +116,7 @@ private val LightNames = listOf(0xFFB91C1C, 0xFF0F766E, 0xFF92400E, 0xFF7E22CE, 
 private val ReadTick = Color(0xFF22D3EE)
 
 /** docs/mockups/pages/Chat.html, with what works today. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: Long, onBack: () -> Unit) {
     val meId = session.userId
@@ -108,6 +124,21 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
     val stored by remember(chatId) { store.messages(chatId) }.collectAsState(null)
     val status by engine.status.collectAsState()
     val hasOlder by engine.hasOlder.collectAsState()
+
+    var actionsFor by remember(chatId) { mutableStateOf<Message?>(null) }
+    var deleting by remember(chatId) { mutableStateOf<Message?>(null) }
+    var replyingTo by rememberSaveable(chatId) { mutableStateOf<Long?>(null) }
+    var editing by rememberSaveable(chatId) { mutableStateOf<Long?>(null) }
+    var draft by rememberSaveable(chatId) { mutableStateOf("") }
+    var editText by rememberSaveable(chatId) { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    fun report(problem: String?) {
+        if (problem == null) return
+        val text = if (problem == "Not connected" || problem == "Timed out") "No connection. Try again when you're back." else problem
+        Toast.makeText(context, text, Toast.LENGTH_LONG).show()
+    }
+    fun find(id: Long?) = stored?.filterIsInstance<Stored.Sent>()?.find { it.message.id == id }?.message
 
     DisposableEffect(chatId) {
         engine.open(chatId)
@@ -129,7 +160,7 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
                     if (status == Status.ONLINE) "No messages yet. Say hello." else "No messages on this phone yet.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                else -> Messages(current, list, meId, engine, hasOlder && status == Status.ONLINE)
+                else -> Messages(current, list, meId, engine, hasOlder && status == Status.ONLINE) { actionsFor = it }
             }
         }
         if (current != null) {
@@ -140,11 +171,80 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
                     color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
                 )
             } else {
-                Composer(chatId) { engine.send(chatId, it) }
+                val edited = find(editing)
+                val quoted = find(replyingTo)
+                Composer(
+                    text = if (edited != null) editText else draft,
+                    onText = { if (edited != null) editText = it else draft = it },
+                    banner = when {
+                        edited != null -> "Editing" to plainText(edited.text.orEmpty())
+                        quoted != null -> "Replying to ${quoteName(current, quoted.sender?.id, meId)}" to plainText(quoted.text.orEmpty())
+                        else -> null
+                    },
+                    onCancel = { editing = null; replyingTo = null },
+                ) {
+                    if (edited != null) {
+                        val text = editText
+                        scope.launch {
+                            val problem = engine.edit(edited.id, text)
+                            if (problem == null) editing = null else report(problem)
+                        }
+                    } else {
+                        engine.send(chatId, draft, quoted?.id)
+                        draft = ""
+                        replyingTo = null
+                    }
+                }
             }
         }
     }
+
+    val current = chat
+    val picked = actionsFor
+    if (current != null && picked != null) {
+        ModalBottomSheet(onDismissRequest = { actionsFor = null }) {
+            @Composable
+            fun action(label: String, onClick: () -> Unit) = ListItem(
+                headlineContent = { Text(label) },
+                modifier = Modifier.clickable(role = Role.Button) { actionsFor = null; onClick() },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            )
+            if (!picked.deleted) {
+                if (composerNotice(current) == null) action("Reply") { editing = null; replyingTo = picked.id }
+                action("Copy text") {
+                    context.getSystemService(ClipboardManager::class.java)
+                        .setPrimaryClip(ClipData.newPlainText("Message", picked.text.orEmpty()))
+                }
+                if (canEdit(picked, meId)) {
+                    action("Edit") { replyingTo = null; editText = picked.text.orEmpty(); editing = picked.id }
+                }
+            }
+            action("Delete") { deleting = picked }
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+    val doomed = deleting
+    if (current != null && doomed != null) {
+        fun delete(forAll: Boolean) {
+            deleting = null
+            scope.launch { report(engine.delete(listOf(doomed.id), forAll)) }
+        }
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Delete this message?") },
+            confirmButton = {
+                Column(horizontalAlignment = Alignment.End) {
+                    if (canDeleteForAll(current, doomed, meId)) TextButton(onClick = { delete(true) }) { Text("Delete for everyone") }
+                    TextButton(onClick = { delete(false) }) { Text("Delete for me") }
+                    TextButton(onClick = { deleting = null }) { Text("Cancel") }
+                }
+            },
+        )
+    }
 }
+
+private fun quoteName(chat: Chat, senderId: Long?, meId: Long) =
+    if (senderId == meId) "You" else personName(chat.members.find { it.id == senderId })
 
 @Composable
 private fun Header(chat: Chat?, session: Session, onBack: () -> Unit) {
@@ -191,7 +291,9 @@ private fun Header(chat: Chat?, session: Session, onBack: () -> Unit) {
 }
 
 @Composable
-private fun Messages(chat: Chat, list: List<Stored>, meId: Long, engine: SyncEngine, showOlder: Boolean) {
+private fun Messages(
+    chat: Chat, list: List<Stored>, meId: Long, engine: SyncEngine, showOlder: Boolean, onActions: (Message) -> Unit,
+) {
     val state = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var loading by remember(chat.id) { mutableStateOf(false) }
@@ -224,7 +326,7 @@ private fun Messages(chat: Chat, list: List<Stored>, meId: Long, engine: SyncEng
                         if (item.message.kind == "system") {
                             Note(systemText(item.message.system, meId, chat.members))
                         } else {
-                            Bubble(chat, item.message, meId)
+                            Bubble(chat, item.message, meId) { onActions(item.message) }
                         }
                     is Stored.Waiting -> Waiting(item, onRetry = { engine.retry(item.pending.clientMessageId) })
                 }
@@ -281,7 +383,9 @@ private fun Note(text: String) {
 
 /** The bubble's shape and side; [content] flows so a short message keeps its time beside it. */
 @Composable
-private fun BubbleBox(mine: Boolean, sender: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
+private fun BubbleBox(
+    mine: Boolean, sender: (@Composable () -> Unit)? = null, onLongPress: (() -> Unit)? = null, content: @Composable () -> Unit,
+) {
     Box(Modifier.fillMaxWidth(), contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
         val shape = RoundedCornerShape(
             topStart = 18.dp, topEnd = 18.dp,
@@ -290,6 +394,10 @@ private fun BubbleBox(mine: Boolean, sender: (@Composable () -> Unit)? = null, c
         Column(
             Modifier.widthIn(max = 310.dp).clip(shape)
                 .background(if (mine) IndigoBadge else MaterialTheme.colorScheme.surfaceVariant)
+                .then(
+                    if (onLongPress == null) Modifier
+                    else Modifier.combinedClickable(onLongClickLabel = "Message actions", onLongClick = onLongPress) {},
+                )
                 .padding(horizontal = 12.dp, vertical = 8.dp)
                 .semantics(mergeDescendants = true) { },
         ) {
@@ -303,13 +411,14 @@ private fun BubbleBox(mine: Boolean, sender: (@Composable () -> Unit)? = null, c
 }
 
 @Composable
-private fun Bubble(chat: Chat, message: Message, meId: Long) {
+private fun Bubble(chat: Chat, message: Message, meId: Long, onLongPress: () -> Unit) {
     val mine = message.sender?.id == meId
     val colors = MaterialTheme.colorScheme
     val ink = if (mine) Color.White else colors.onSurface
     val soft = if (mine) Color.White.copy(alpha = 0.75f) else colors.onSurfaceVariant
     BubbleBox(
         mine,
+        onLongPress = onLongPress,
         sender = if (chat.kind != "group" || mine) null else {
             {
                 val id = message.sender?.id ?: 0
@@ -320,6 +429,18 @@ private fun Bubble(chat: Chat, message: Message, meId: Long) {
             }
         },
     ) {
+        message.replyTo?.takeUnless { message.deleted }?.let { quote ->
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(ink.copy(alpha = 0.12f))
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            ) {
+                Text(quoteName(chat, quote.senderId, meId), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = ink)
+                Text(
+                    quote.excerpt?.let(::plainText) ?: "Deleted message", color = soft,
+                    style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
         if (message.deleted) {
             Text(tombstone(message, meId), color = soft, fontStyle = FontStyle.Italic)
         } else {
@@ -386,16 +507,30 @@ private fun Formatted(text: String, color: Color) {
 }
 
 @Composable
-private fun Composer(chatId: Long, onSend: (String) -> Unit) {
+private fun Composer(
+    text: String,
+    onText: (String) -> Unit,
+    banner: Pair<String, String>?,
+    onCancel: () -> Unit,
+    onSend: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
-    var text by rememberSaveable(chatId) { mutableStateOf("") }
+    if (banner != null) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(banner.first, style = MaterialTheme.typography.labelLarge, color = colors.primary)
+                Text(banner.second, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            TextButton(onClick = onCancel) { Text("Cancel") }
+        }
+    }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.Bottom,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         OutlinedTextField(
-            text, { text = it.take(MAX_LENGTH) },
+            text, { onText(it.take(MAX_LENGTH)) },
             Modifier.weight(1f).semantics { contentDescription = "Message" },
             placeholder = { Text("Message") },
             maxLines = 5,
@@ -408,10 +543,7 @@ private fun Composer(chatId: Long, onSend: (String) -> Unit) {
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
         )
         IconButton(
-            onClick = {
-                onSend(text)
-                text = ""
-            },
+            onClick = onSend,
             enabled = text.isNotBlank(),
             modifier = Modifier.size(56.dp),
             colors = IconButtonDefaults.iconButtonColors(

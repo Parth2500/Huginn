@@ -57,7 +57,7 @@ class RoomStore(private val db: HuginnDatabase) : ChatStore {
     override suspend fun clearUpTo(chatId: Long, messageId: Long) = dao.clearUpTo(chatId, messageId)
 
     override suspend fun putPending(pending: Pending) = with(pending) {
-        dao.putPending(PendingRow(clientMessageId, chatId, text, createdAt, failed))
+        dao.putPending(PendingRow(clientMessageId, chatId, text, createdAt, failed, replyTo))
     }
 
     override suspend fun pending(clientMessageId: String) = dao.pendingById(clientMessageId)?.pending()
@@ -77,5 +77,5 @@ class RoomStore(private val db: HuginnDatabase) : ChatStore {
 
     private fun ChatRow.chat() = HuginnJson.decodeFromString(Chat.serializer(), json)
     private fun MessageRow.message() = HuginnJson.decodeFromString(Message.serializer(), json)
-    private fun PendingRow.pending() = Pending(clientMessageId, chatId, text, createdAt, failed)
+    private fun PendingRow.pending() = Pending(clientMessageId, chatId, text, createdAt, failed, replyTo)
 }

@@ -148,3 +148,17 @@ fun tombstone(message: Message, meId: Long): String = when {
 /** A person's photo, else the picture the server draws for their id. [server] ends in a slash. */
 fun pictureUrl(server: String, id: Long, avatarUrl: String?): String =
     server + (avatarUrl?.removePrefix("/")?.ifEmpty { null } ?: "api/avatars/$id.svg")
+
+private const val CHANGE_MINUTES = 15L
+
+private fun recent(message: Message, now: java.time.Instant) =
+    java.time.Instant.parse(message.createdAt).plusSeconds(CHANGE_MINUTES * 60) >= now
+
+/** Your own text message, under 15 minutes old: the server's rule, so the menu doesn't offer a refusal. */
+fun canEdit(message: Message, meId: Long, now: java.time.Instant = java.time.Instant.now()) =
+    message.kind == "text" && !message.deleted && message.sender?.id == meId && recent(message, now)
+
+/** Yours and recent, or anyone's in a group you run. */
+fun canDeleteForAll(chat: Chat, message: Message, meId: Long, now: java.time.Instant = java.time.Instant.now()) =
+    !message.deleted && chat.kind != "self" &&
+        ((chat.kind == "group" && chat.me.role in setOf("owner", "admin")) || canEdit(message, meId, now))

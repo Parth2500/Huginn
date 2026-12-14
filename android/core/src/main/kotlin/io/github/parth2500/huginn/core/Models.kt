@@ -44,7 +44,12 @@ data class Message(
     val editedAt: String? = null,
     val deleted: Boolean = false,
     val deletedById: Long? = null,
+    val replyTo: Reply? = null,
 )
+
+/** What a reply quotes; no excerpt once the original is deleted. */
+@Serializable
+data class Reply(val id: Long, val senderId: Long? = null, val excerpt: String? = null)
 
 @Serializable
 data class ChatState(

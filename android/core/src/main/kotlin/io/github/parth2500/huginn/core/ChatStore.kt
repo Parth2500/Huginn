@@ -9,6 +9,7 @@ data class Pending(
     val text: String,
     val createdAt: String,
     val failed: Boolean,
+    val replyTo: Long? = null,
 )
 
 sealed interface Stored {

@@ -13,10 +13,12 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -32,7 +34,7 @@ private const val RETRY_MS = 5_000L
 private const val DELIVERED_BATCH_MS = 500L
 
 /** Raise when a stored model changes shape or gains a field: the cache is then loaded afresh. */
-const val CACHE_VERSION = 1L
+const val CACHE_VERSION = 2L
 
 /** Drops a cache written by another version, keeping unsent messages. Returns the version now stored. */
 suspend fun upgradeCache(store: ChatStore, stored: Long?): Long {
@@ -120,15 +122,30 @@ class SyncEngine(
         store.transaction { store.putMessages(messages) }
     }
 
-    fun send(chatId: Long, text: String) {
+    fun send(chatId: Long, text: String, replyTo: Long? = null) {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return
-        val pending = Pending(UUID.randomUUID().toString(), chatId, trimmed, Instant.now().toString(), failed = false)
+        val pending = Pending(UUID.randomUUID().toString(), chatId, trimmed, Instant.now().toString(), failed = false, replyTo = replyTo)
         scope.launch {
             store.putPending(pending)
             deliver(pending)
         }
     }
+
+    /** Changes the text of your own message. Returns why not, or null when done. */
+    suspend fun edit(messageId: Long, text: String): String? {
+        val reply = transport.request("message.edit", data { put("messageId", messageId); put("text", text.trim()) })
+        val message = reply.getOrElse { return it.message }.getValue("message")
+        store.transaction { write("message.edited", data { put("message", message) }) }
+        return null
+    }
+
+    /** For you only, or for everyone. The change itself arrives as an update. Returns why not, or null. */
+    suspend fun delete(messageIds: List<Long>, forAll: Boolean): String? =
+        transport.request("message.delete", data {
+            put("messageIds", JsonArray(messageIds.map(::JsonPrimitive)))
+            put("scope", if (forAll) "all" else "me")
+        }).exceptionOrNull()?.message
 
     fun retry(clientMessageId: String) {
         scope.launch {
@@ -144,6 +161,7 @@ class SyncEngine(
             put("chatId", pending.chatId)
             put("clientMessageId", pending.clientMessageId)
             put("text", pending.text)
+            pending.replyTo?.let { put("replyToMessageId", it) }
         })
         val message = reply.getOrNull()?.get("message")?.let { decode<Message>(it) }
         store.transaction {

@@ -56,4 +56,19 @@ class DisplayTest {
         val r = Receipts(deliveredUpTo = 10, readUpTo = 5)
         assertEquals(listOf(Tick.READ, Tick.DELIVERED, Tick.SENT), listOf(5L, 10L, 11L).map { tick(it, r) })
     }
+
+    @Test fun editAndDeleteForEveryoneEndAfterFifteenMinutes() {
+        val sent = java.time.Instant.parse("2026-12-14T10:00:00Z")
+        val mine = Message(1, 1, sender = User(1, "me"), kind = "text", text = "x", createdAt = sent.toString())
+        val theirs = mine.copy(sender = User(2, "them"))
+        val direct = Chat(1, "direct", members = emptyList(), me = ChatState(), lastActivityAt = sent.toString())
+        val admin = direct.copy(kind = "group", me = ChatState(role = "admin"))
+        val soon = sent.plusSeconds(14 * 60)
+        val late = sent.plusSeconds(16 * 60)
+        assertEquals(listOf(true, false, false), listOf(canEdit(mine, 1, soon), canEdit(mine, 1, late), canEdit(theirs, 1, soon)))
+        assertEquals(listOf(true, false, false), listOf(canDeleteForAll(direct, mine, 1, soon), canDeleteForAll(direct, mine, 1, late), canDeleteForAll(direct, theirs, 1, soon)))
+        assertEquals(true, canDeleteForAll(admin, theirs, 1, late))
+        assertEquals(false, canDeleteForAll(direct.copy(kind = "self"), mine, 1, soon))
+        assertEquals(false, canDeleteForAll(admin, mine.copy(deleted = true), 1, soon))
+    }
 }

@@ -313,4 +313,37 @@ class SyncEngineTest {
         assertTrue(store.chatMap.value.isEmpty())
         assertNotNull(store.pending("p"))
     }
+
+    @Test fun aReplyCarriesTheQuotedMessageAndKeepsItForRetry() = engineTest { engine ->
+        cached(40, chat(1))
+        transport.reply = { event, _ -> if (event == "sync") syncReply(40) else Result.failure(Exception("offline")) }
+        engine.start()
+        transport.emit(ServerEvent.Hello(1, 40))
+        engine.send(1, "yes", replyTo = 5)
+        val pending = store.pendingMap.value.values.single()
+        assertEquals(5L, pending.replyTo)
+        engine.retry(pending.clientMessageId)
+        assertEquals(listOf("5", "5"), transport.sent("message.send").map { it.getValue("replyToMessageId").jsonPrimitive.content })
+    }
+
+    @Test fun anEditReplacesTheStoredTextAndARefusalIsReported() = engineTest { engine ->
+        cached(40, chat(1).copy(lastMessage = message(5, sender = 1)))
+        store.putMessages(listOf(message(5, sender = 1)))
+        transport.reply = { event, _ ->
+            when (event) {
+                "sync" -> syncReply(40)
+                "message.edit" -> ok("message" to message(5, sender = 1).copy(text = "fixed").element())
+                "message.delete" -> Result.failure(Exception("Too late to delete that."))
+                else -> ok()
+            }
+        }
+        engine.start()
+        transport.emit(ServerEvent.Hello(1, 40))
+        assertNull(engine.edit(5, " fixed "))
+        assertEquals("fixed", store.message(5)?.text)
+        assertEquals("fixed", store.chat(1)?.lastMessage?.text)
+        assertEquals("fixed", transport.sent("message.edit").single().getValue("text").jsonPrimitive.content)
+        assertEquals("Too late to delete that.", engine.delete(listOf(5), forAll = true))
+        assertEquals("all", transport.sent("message.delete").single().getValue("scope").jsonPrimitive.content)
+    }
 }

@@ -1,5 +1,6 @@
 package io.github.parth2500.huginn.data
 
+import androidx.room.AutoMigration
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -25,6 +26,7 @@ data class PendingRow(
     val text: String,
     val createdAt: String,
     val failed: Boolean,
+    val replyTo: Long? = null,
 )
 
 @Entity(tableName = "meta")
@@ -58,7 +60,7 @@ interface HuginnDao {
     @Query("DELETE FROM meta WHERE `key` = :key") suspend fun removeMeta(key: String)
 }
 
-@Database(entities = [ChatRow::class, MessageRow::class, PendingRow::class, MetaRow::class], version = 1, exportSchema = true)
+@Database(entities = [ChatRow::class, MessageRow::class, PendingRow::class, MetaRow::class], version = 2, exportSchema = true, autoMigrations = [AutoMigration(from = 1, to = 2)])
 abstract class HuginnDatabase : RoomDatabase() {
     abstract fun dao(): HuginnDao
 }
