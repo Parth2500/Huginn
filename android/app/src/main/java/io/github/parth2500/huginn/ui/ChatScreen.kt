@@ -301,15 +301,15 @@ private fun Header(chat: Chat?, session: Session, onBack: () -> Unit, status: St
         val title = chatTitle(chat, meId)
         val partner = chat.members.find { it.id != meId }
         Row(
-            Modifier.weight(1f).background(colors.surface, CircleShape).border(1.dp, colors.outlineVariant, CircleShape).heightIn(min = 56.dp).padding(start = 1.dp, top = 1.dp, bottom = 1.dp, end = 12.dp),
+            Modifier.weight(1f).background(colors.surface, CircleShape).border(1.dp, colors.outlineVariant, CircleShape).heightIn(min = 56.dp).padding(start = 4.dp, top = 4.dp, bottom = 4.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (chat.kind == "self") {
-                NotesAvatar(54.dp)
+                NotesAvatar(48.dp)
             } else {
                 Avatar(
-                    title, if (chat.kind == "direct") partner?.id ?: chat.id else chat.id, 54.dp,
+                    title, if (chat.kind == "direct") partner?.id ?: chat.id else chat.id, 48.dp,
                     partner?.takeIf { chat.kind == "direct" }?.let { pictureUrl(session.server, it.id, it.avatarUrl) },
                 )
             }
