@@ -136,6 +136,28 @@ class DisplayTest {
         assertEquals(null, undoOf(ChatChange.Delete, plain, now))
     }
 
+    @Test fun aGroupWithoutAPhotoGetsItsOwnDrawing() {
+        assertEquals("https://x.test/api/avatars/group/7.svg", groupPictureUrl("https://x.test/", 7, null))
+        assertEquals("https://x.test/api/uploads/avatars/g.webp", groupPictureUrl("https://x.test/", 7, "/api/uploads/avatars/g.webp"))
+    }
+
+    @Test fun groupRulesMatchTheServers() {
+        val strict = Policies(send = "admins", editInfo = "admins", addMember = "admins")
+        val open = Policies(send = "all", editInfo = "all", addMember = "all")
+        val owner = GroupAction.entries.filter { can(it, "owner", strict) }
+        assertEquals(GroupAction.entries.toList(), owner)
+        assertEquals(
+            listOf(GroupAction.SEND, GroupAction.EDIT_INFO, GroupAction.ADD_MEMBER, GroupAction.REMOVE_MEMBER),
+            GroupAction.entries.filter { can(it, "admin", strict, target = "member") },
+        )
+        assertEquals(false, can(GroupAction.REMOVE_MEMBER, "admin", strict, target = "admin"))
+        assertEquals(emptyList<GroupAction>(), GroupAction.entries.filter { can(it, "member", strict) })
+        assertEquals(
+            listOf(GroupAction.SEND, GroupAction.EDIT_INFO, GroupAction.ADD_MEMBER),
+            GroupAction.entries.filter { can(it, "member", open, target = "member") },
+        )
+    }
+
     @Test fun theSelectionRefusesWhatTheServerWould() {
         val pinned = ChatState(pinnedAt = "2026-12-14T09:00:00Z")
         val five = (1L..5L).map { listed(it, me = pinned) }

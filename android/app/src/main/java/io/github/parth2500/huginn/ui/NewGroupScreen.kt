@@ -230,9 +230,11 @@ fun NewGroupScreen(
 
 /** Those you already chat with, and anyone found by username. */
 @Composable
-private fun People(
+internal fun People(
     store: ChatStore, auth: AuthClient, session: Session, query: String, onQuery: (String) -> Unit,
     picked: List<User>, onPicked: (List<User>) -> Unit, onRemove: (User) -> Unit,
+    // Set when adding to a group that already has these: no chips, and they can't be picked.
+    taken: Set<Long>? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val contacts by remember(store) {
@@ -265,13 +267,13 @@ private fun People(
         singleLine = true, shape = RoundedCornerShape(28.dp),
         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
     )
-    if (picked.isNotEmpty()) {
+    if (taken == null && picked.isNotEmpty()) {
         Chips(picked, session, onRemove)
         HorizontalDivider()
     }
     val note = when {
         found == null -> "Couldn't search. Check your connection."
-        picked.size < 2 -> "Pick at least two people."
+        taken == null && picked.size < 2 -> "Pick at least two people."
         else -> null
     }
     note?.let { Text(it, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant) }
@@ -279,9 +281,10 @@ private fun People(
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
         items(people, key = { it.id }) { user ->
             val on = picked.any { it.id == user.id }
+            val already = taken?.contains(user.id) == true
             Row(
                 Modifier.fillMaxWidth()
-                    .toggleable(on, role = Role.Checkbox) { add -> onPicked(if (add) picked + user else picked.filter { it.id != user.id }) }
+                    .toggleable(on, enabled = !already, role = Role.Checkbox) { add -> onPicked(if (add) picked + user else picked.filter { it.id != user.id }) }
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -296,7 +299,7 @@ private fun People(
                 Avatar(personName(user), user.id, 44.dp, pictureUrl(session.server, user.id, user.avatarUrl))
                 Column {
                     Text(personName(user), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text("@${user.username}", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                    Text(if (already) "Already in this group" else "@${user.username}", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                 }
             }
         }
@@ -339,29 +342,8 @@ private fun Details(
     picked: List<User>, session: Session, onRemove: (User) -> Unit, problem: String?,
 ) {
     val colors = MaterialTheme.colorScheme
-    val sentences = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 88.dp)) {
-        Row(
-            Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Box(
-                Modifier.size(64.dp).clip(CircleShape).border(1.dp, colors.outline, CircleShape)
-                    .clickable(onClickLabel = "Choose", role = Role.Button, onClick = onPhoto),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(painterResource(R.drawable.ic_camera), "Group photo")
-                if (photo != null) AsyncImage(photo, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            }
-            OutlinedTextField(
-                name, { onName(it.take(60)) }, Modifier.weight(1f),
-                label = { Text("Group name") }, singleLine = true, keyboardOptions = sentences,
-            )
-        }
-        OutlinedTextField(
-            description, { onDescription(it.take(140)) }, Modifier.fillMaxWidth().padding(16.dp),
-            label = { Text("Description") }, keyboardOptions = sentences, maxLines = 3,
-        )
+        NameAndPhoto(name, onName, description, onDescription, photo, onPhoto)
         Row(
             Modifier.padding(horizontal = 12.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(colors.surface)
                 .clickable(role = Role.Button, onClick = onPermissions).padding(16.dp),
@@ -381,7 +363,39 @@ private fun Details(
 }
 
 @Composable
-private fun Permission(title: String, hint: String?, adminsOnly: Boolean, onChange: (Boolean) -> Unit) {
+internal fun NameAndPhoto(
+    name: String, onName: (String) -> Unit, description: String, onDescription: (String) -> Unit,
+    /** A picked picture or the current one's address. */
+    photo: Any?, onPhoto: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val sentences = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)
+    Row(
+        Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            Modifier.size(64.dp).clip(CircleShape).border(1.dp, colors.outline, CircleShape)
+                .clickable(onClickLabel = "Choose", role = Role.Button, onClick = onPhoto),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(painterResource(R.drawable.ic_camera), "Group photo")
+            if (photo != null) AsyncImage(photo, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
+        OutlinedTextField(
+            name, { onName(it.take(60)) }, Modifier.weight(1f),
+            label = { Text("Group name") }, singleLine = true, keyboardOptions = sentences,
+        )
+    }
+    OutlinedTextField(
+        // The mockup's 140; a longer one written on the web is left as it is until edited.
+        description, { onDescription(it.take(maxOf(140, description.length))) }, Modifier.fillMaxWidth().padding(16.dp),
+        label = { Text("Description") }, keyboardOptions = sentences, maxLines = 3,
+    )
+}
+
+@Composable
+internal fun Permission(title: String, hint: String?, adminsOnly: Boolean, onChange: (Boolean) -> Unit) {
     val colors = MaterialTheme.colorScheme
     ListItem(
         headlineContent = { Text(title) },
@@ -394,7 +408,7 @@ private fun Permission(title: String, hint: String?, adminsOnly: Boolean, onChan
 }
 
 /** The picked picture at most 512 px across, comfortably under the server's 512 KB. Null if unreadable. */
-private suspend fun smallJpeg(context: Context, uri: Uri): ByteArray? = withContext(Dispatchers.IO) {
+internal suspend fun smallJpeg(context: Context, uri: Uri): ByteArray? = withContext(Dispatchers.IO) {
     runCatching {
         val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
             val scale = minOf(1f, 512f / maxOf(info.size.width, info.size.height))

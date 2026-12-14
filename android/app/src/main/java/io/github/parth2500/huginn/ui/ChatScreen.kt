@@ -13,6 +13,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
+import io.github.parth2500.huginn.core.groupPictureUrl
 import io.github.parth2500.huginn.core.sameRun
 import kotlin.math.abs
 import androidx.compose.animation.animateColorAsState
@@ -142,7 +143,7 @@ private val ReadTick = Color(0xFF22D3EE)
 /** docs/mockups/pages/Chat.html, with what works today. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: Long, onBack: () -> Unit) {
+fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: Long, onInfo: (Chat) -> Unit, onBack: () -> Unit) {
     val meId = session.userId
     val chat by remember(chatId) { store.chats().map { all -> all.find { it.id == chatId } } }.collectAsState(null)
     val stored by remember(chatId) { store.messages(chatId) }.collectAsState(null)
@@ -176,6 +177,7 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
         Header(
             chat, session, onBack, chat?.let { statusLine(it, meId, online, typing.values.toList()) }, typing.isNotEmpty(),
             here = chat?.members?.any { it.id != meId && it.id in online } == true,
+            onInfo = onInfo,
         )
         StatusStrip(status)
         val list = stored
@@ -286,7 +288,7 @@ private fun quoteName(chat: Chat, senderId: Long?, meId: Long) =
     if (senderId == meId) "You" else personName(chat.members.find { it.id == senderId })
 
 @Composable
-private fun Header(chat: Chat?, session: Session, onBack: () -> Unit, status: String?, typing: Boolean, here: Boolean) {
+private fun Header(chat: Chat?, session: Session, onBack: () -> Unit, status: String?, typing: Boolean, here: Boolean, onInfo: (Chat) -> Unit) {
     val meId = session.userId
     val colors = MaterialTheme.colorScheme
     Row(
@@ -301,7 +303,8 @@ private fun Header(chat: Chat?, session: Session, onBack: () -> Unit, status: St
         val title = chatTitle(chat, meId)
         val partner = chat.members.find { it.id != meId }
         Row(
-            Modifier.weight(1f).background(colors.surface, CircleShape).border(1.dp, colors.outlineVariant, CircleShape).heightIn(min = 56.dp).padding(start = 4.dp, top = 4.dp, bottom = 4.dp, end = 12.dp),
+            Modifier.weight(1f).clip(CircleShape).background(colors.surface).border(1.dp, colors.outlineVariant, CircleShape)
+                .clickable(enabled = chat.kind != "self", onClickLabel = "Details") { onInfo(chat) }.heightIn(min = 56.dp).padding(start = 4.dp, top = 4.dp, bottom = 4.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -311,7 +314,7 @@ private fun Header(chat: Chat?, session: Session, onBack: () -> Unit, status: St
                 Avatar(
                     title, if (chat.kind == "direct") partner?.id ?: chat.id else chat.id, 48.dp,
                     partner?.takeIf { chat.kind == "direct" }?.let { pictureUrl(session.server, it.id, it.avatarUrl) }
-                        ?: chat.avatarUrl?.let { pictureUrl(session.server, chat.id, it) },
+                        ?: groupPictureUrl(session.server, chat.id, chat.avatarUrl),
                 )
             }
             Column {

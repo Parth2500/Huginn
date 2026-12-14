@@ -80,6 +80,28 @@ class AuthClient(private val http: OkHttpClient) {
         }
     }
 
+    suspend fun removeGroupPhoto(session: Session, chatId: Long): Boolean = withContext(Dispatchers.IO) {
+        val url = session.server.toHttpUrlOrNull()?.resolve("api/chats/$chatId/photo") ?: return@withContext false
+        try {
+            http.newCall(Request.Builder().url(url).header("Cookie", session.cookie).delete().build()).execute().use { it.isSuccessful }
+        } catch (_: IOException) {
+            false
+        }
+    }
+
+    /** Null when it couldn't be loaded. */
+    suspend fun profile(session: Session, userId: Long): Profile? = withContext(Dispatchers.IO) {
+        val url = session.server.toHttpUrlOrNull()?.resolve("api/users/$userId/profile") ?: return@withContext null
+        try {
+            http.newCall(Request.Builder().url(url).header("Cookie", session.cookie).build()).execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                runCatching { HuginnJson.decodeFromString<Profile>(response.body.string()) }.getOrNull()
+            }
+        } catch (_: IOException) {
+            null
+        }
+    }
+
     /** People whose username contains [query]. Null when the search couldn't be made. */
     suspend fun searchUsers(session: Session, query: String): List<User>? = withContext(Dispatchers.IO) {
         val url = session.server.toHttpUrlOrNull()?.resolve("api/users/search")

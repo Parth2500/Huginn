@@ -37,6 +37,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,6 +65,16 @@ fun Navigation(app: HuginnApp, session: Session, engine: SyncEngine) {
     var newChat by rememberSaveable { mutableStateOf(false) }
     var newGroup by rememberSaveable { mutableStateOf(false) }
     var writeTo by remember { mutableStateOf<User?>(null) }
+    // Over the open chat: its group's info, and a person's profile above that.
+    var info by rememberSaveable { mutableStateOf(false) }
+    var person by remember { mutableStateOf<User?>(null) }
+    // Keeps a chat's draft and scroll while its info is on screen.
+    val kept = rememberSaveableStateHolder()
+    fun show(chatId: Long?) {
+        openChat = chatId
+        info = false
+        person = null
+    }
     // The list leaves the screen while a chat is open, so what it was showing is kept here.
     val filter = rememberSaveable { mutableStateOf(ChatFilter.ALL) }
     val archived = rememberSaveable { mutableStateOf(false) }
@@ -74,7 +85,7 @@ fun Navigation(app: HuginnApp, session: Session, engine: SyncEngine) {
     AskForNotifications(app)
     LaunchedEffect(app.requestedChat) {
         app.requestedChat?.let {
-            openChat = it
+            show(it)
             newChat = false
             newGroup = false
             app.requestedChat = null
@@ -91,9 +102,40 @@ fun Navigation(app: HuginnApp, session: Session, engine: SyncEngine) {
         label = "chat",
     ) { chatId ->
         if (chatId != null) {
-            BackHandler { openChat = null }
-            LaunchedEffect(chatId) { cancel(context, chatId) }
-            ChatScreen(app.store, engine, session, chatId) { openChat = null }
+            val shown = person
+            if (shown != null) {
+                ProfileScreen(
+                    app.store, app.auth, engine, session, shown,
+                    onMessage = { direct ->
+                        if (direct != null) {
+                            show(direct)
+                        } else {
+                            show(null)
+                            writeTo = shown
+                            newChat = true
+                        }
+                    },
+                    onOpenGroup = { show(it) },
+                    onBack = { person = null },
+                )
+            } else if (info) {
+                GroupInfoScreen(
+                    app.store, app.auth, engine, session, chatId,
+                    onPerson = { person = it }, onGone = { show(null) }, onBack = { info = false },
+                )
+            } else {
+                BackHandler { openChat = null }
+                LaunchedEffect(chatId) { cancel(context, chatId) }
+                kept.SaveableStateProvider(chatId) {
+                    ChatScreen(
+                        app.store, engine, session, chatId,
+                        onInfo = { chat ->
+                            if (chat.kind == "group") info = true
+                            else person = chat.members.find { it.id != session.userId }
+                        },
+                    ) { openChat = null }
+                }
+            }
         } else if (newGroup) {
             NewGroupScreen(
                 app.store, app.auth, engine, session,

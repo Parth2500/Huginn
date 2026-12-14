@@ -488,6 +488,22 @@ class SyncEngineTest {
         )
     }
 
+    @Test fun groupChangesAreSentAsTheServerWordsThem() = engineTest { engine ->
+        connected(engine)
+        transport.reply = { _, _ -> ok() }
+        listOf(
+            GroupChange.Info("Trek ", " "), GroupChange.Add(listOf(2, 3)), GroupChange.Remove(2),
+            GroupChange.Role(3, admin = true), GroupChange.Leave(3), GroupChange.Leave(null), GroupChange.Delete,
+        ).forEach { assertNull(engine.changeGroup(9, it)) }
+        fun sent(event: String) = transport.sent(event).map { it.toString() }
+        assertEquals(listOf("""{"chatId":9,"title":"Trek","description":""}"""), sent("group.update"))
+        assertEquals(listOf("""{"chatId":9,"userIds":[2,3]}"""), sent("group.add"))
+        assertEquals(listOf("""{"chatId":9,"userId":2}"""), sent("group.remove"))
+        assertEquals(listOf("""{"chatId":9,"userId":3,"role":"admin"}"""), sent("group.role"))
+        assertEquals(listOf("""{"chatId":9,"newOwnerId":3}""", """{"chatId":9}"""), sent("group.leave"))
+        assertEquals(listOf("""{"chatId":9}"""), sent("group.delete"))
+    }
+
     @Test fun archivedChatsAreLoadedToo() = engineTest { engine ->
         transport.reply = { event, data ->
             when {

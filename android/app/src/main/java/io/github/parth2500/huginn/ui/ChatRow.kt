@@ -29,6 +29,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.parth2500.huginn.R
+import io.github.parth2500.huginn.core.groupPictureUrl
 import io.github.parth2500.huginn.core.Chat
 import io.github.parth2500.huginn.core.Session
 import io.github.parth2500.huginn.core.Tick
@@ -71,7 +72,7 @@ fun ChatRow(
                 Avatar(
                     title, partner?.id ?: chat.id,
                     picture = partner?.let { pictureUrl(session.server, it.id, it.avatarUrl) }
-                        ?: chat.avatarUrl?.let { pictureUrl(session.server, chat.id, it) },
+                        ?: groupPictureUrl(session.server, chat.id, chat.avatarUrl),
                 )
             }
             // The tick takes the online dot's corner while the chat is selected.

@@ -35,7 +35,7 @@ private const val RETRY_MS = 5_000L
 private const val DELIVERED_BATCH_MS = 500L
 
 /** Raise when a stored model changes shape or gains a field: the cache is then loaded afresh. */
-const val CACHE_VERSION = 2L
+const val CACHE_VERSION = 3L
 
 /** Drops a cache written by another version, keeping unsent messages. Returns the version now stored. */
 suspend fun upgradeCache(store: ChatStore, stored: Long?): Long {
@@ -222,6 +222,36 @@ class SyncEngine(
             store.transaction { store.putChats(listOf(chat)) }
             chat.id
         }
+
+    /** The changed group arrives as updates. Returns why not, or null. */
+    suspend fun changeGroup(chatId: Long, change: GroupChange): String? {
+        val (event, fields) = when (change) {
+            is GroupChange.Info -> "group.update" to data {
+                put("chatId", chatId)
+                put("title", change.title.trim())
+                put("description", change.description.trim())
+            }
+            is GroupChange.Add -> "group.add" to data {
+                put("chatId", chatId)
+                put("userIds", JsonArray(change.userIds.map(::JsonPrimitive)))
+            }
+            is GroupChange.Remove -> "group.remove" to data {
+                put("chatId", chatId)
+                put("userId", change.userId)
+            }
+            is GroupChange.Role -> "group.role" to data {
+                put("chatId", chatId)
+                put("userId", change.userId)
+                put("role", if (change.admin) "admin" else "member")
+            }
+            is GroupChange.Leave -> "group.leave" to data {
+                put("chatId", chatId)
+                change.newOwnerId?.let { put("newOwnerId", it) }
+            }
+            GroupChange.Delete -> "group.delete" to data { put("chatId", chatId) }
+        }
+        return transport.request(event, fields).exceptionOrNull()?.message
+    }
 
     /** Who may change the group's info, add people and send. Returns why not, or null. */
     suspend fun groupPermissions(chatId: Long, editInfoAdmins: Boolean, addMemberAdmins: Boolean, sendAdmins: Boolean): String? {

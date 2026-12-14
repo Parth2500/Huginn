@@ -7,11 +7,7 @@
   </header>
 
   <div class="identity">
-    @if (chat().avatarUrl) {
-      <img class="avatar lg" [src]="chat().avatarUrl" alt="" />
-    } @else {
-      <span class="avatar lg" [ngClass]="chat().id | tone">{{ chat().title | initials }}</span>
-    }
+    <img class="avatar lg" [src]="chat().avatarUrl || '/api/avatars/group/' + chat().id + '.svg'" alt="" />
     @if (canEdit()) {
       <label class="btn btn-quiet">
         {{ chat().avatarUrl ? 'Change photo' : 'Add photo' }}

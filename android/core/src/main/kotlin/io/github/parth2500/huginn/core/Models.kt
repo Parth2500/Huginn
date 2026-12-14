@@ -93,9 +93,31 @@ data class ChatState(
 @Serializable
 data class Receipts(val deliveredUpTo: Long = 0, val readUpTo: Long = 0)
 
-/** Who may send in a group: "all" or "admins". */
+/** Who may do each thing in a group: "all" or "admins". The defaults are the server's. */
 @Serializable
-data class Policies(val send: String = "all")
+data class Policies(val send: String = "all", val editInfo: String = "admins", val addMember: String = "admins")
+
+/** One change to a group. */
+sealed interface GroupChange {
+    data class Info(val title: String, val description: String) : GroupChange
+    data class Add(val userIds: List<Long>) : GroupChange
+    data class Remove(val userId: Long) : GroupChange
+    data class Role(val userId: Long, val admin: Boolean) : GroupChange
+    /** An owner with others left behind names who takes over. */
+    data class Leave(val newOwnerId: Long?) : GroupChange
+    data object Delete : GroupChange
+}
+
+/** What anyone may see about a person. */
+@Serializable
+data class Profile(
+    @SerialName("Id") val id: Long,
+    val username: String,
+    val displayName: String? = null,
+    val avatarUrl: String? = null,
+    val bio: String? = null,
+    @SerialName("created_at") val createdAt: String? = null,
+)
 
 @Serializable
 data class Chat(
@@ -110,6 +132,8 @@ data class Chat(
     val policies: Policies = Policies(),
     val lastActivityAt: String,
     val avatarUrl: String? = null,
+    val description: String? = null,
+    val createdAt: String? = null,
 )
 
 @Serializable

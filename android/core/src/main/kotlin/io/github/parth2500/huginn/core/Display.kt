@@ -130,6 +130,21 @@ fun dayLabel(iso: String, now: Instant = Instant.now(), zone: ZoneId = ZoneId.sy
 }
 
 /** Why the message box is closed, or null when you may send. */
+enum class GroupAction { SEND, EDIT_INFO, ADD_MEMBER, REMOVE_MEMBER, SET_ROLE, SETTINGS, DELETE }
+
+/** Who may do what in a group: the server's rules (api/src/chat/group-policy.ts), to hide what it would refuse. */
+fun can(action: GroupAction, role: String, policies: Policies, target: String? = null): Boolean {
+    if (role == "owner") return true
+    val admin = role == "admin"
+    return when (action) {
+        GroupAction.SEND -> admin || policies.send == "all"
+        GroupAction.EDIT_INFO -> admin || policies.editInfo == "all"
+        GroupAction.ADD_MEMBER -> admin || policies.addMember == "all"
+        GroupAction.REMOVE_MEMBER -> admin && target == "member"
+        else -> false
+    }
+}
+
 fun composerNotice(chat: Chat): String? = when {
     chat.kind != "group" -> null
     chat.me.status == "left" -> "You left this group."
@@ -147,6 +162,10 @@ fun tombstone(message: Message, meId: Long): String = when {
 /** A person's photo, else the picture the server draws for their id. [server] ends in a slash. */
 fun pictureUrl(server: String, id: Long, avatarUrl: String?): String =
     server + (avatarUrl?.removePrefix("/")?.ifEmpty { null } ?: "api/avatars/$id.svg")
+
+/** A group's photo, else the landscape the server draws for it. */
+fun groupPictureUrl(server: String, chatId: Long, avatarUrl: String?): String =
+    server + (avatarUrl?.removePrefix("/")?.ifEmpty { null } ?: "api/avatars/group/$chatId.svg")
 
 private const val CHANGE_MINUTES = 15L
 

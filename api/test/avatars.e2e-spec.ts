@@ -25,6 +25,19 @@ describe('generated avatars', () => {
     expect(await other.text()).not.toBe(svg);
   });
 
+  it('draws a landscape for a group, apart from the person with the same number', async () => {
+    const [group, again, person] = await Promise.all(
+      ['group/7.svg', 'group/7.svg', '7.svg'].map(get),
+    );
+    expect(group.status).toBe(200);
+    expect(group.headers.get('content-type')).toContain('image/svg+xml');
+    const svg = await group.text();
+    expect(svg).toContain('<svg');
+    expect(await again.text()).toBe(svg);
+    expect(await person.text()).not.toBe(svg);
+    expect((await get('group/abc.svg')).status).toBe(400);
+  });
+
   it('refuses anything but a user id', async () => {
     expect((await get('abc.svg')).status).toBe(400);
   });
