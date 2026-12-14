@@ -116,7 +116,9 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, meId: Long, chatId: Long, o
         val current = chat
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             when {
-                list == null || current == null || (list.isEmpty() && status == Status.CONNECTING) ->
+                // A chat with a preview has messages: still on their way, not "none".
+                list == null || current == null ||
+                    (list.isEmpty() && (status == Status.CONNECTING || status == Status.ONLINE && current.lastMessage != null)) ->
                     CircularProgressIndicator(Modifier.semantics { contentDescription = "Loading messages" })
                 list.isEmpty() -> Text(
                     if (status == Status.ONLINE) "No messages yet. Say hello." else "No messages on this phone yet.",
