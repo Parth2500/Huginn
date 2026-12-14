@@ -51,6 +51,9 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.ime
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
@@ -415,7 +418,8 @@ private fun SearchResults(
     val listed = chats.filter { it.kind == "direct" }.flatMap { chat -> chat.members.map { it.id } }.toSet()
     val people = if (searching) emptyList() else found.orEmpty().filter { it.id != session.userId && it.id !in listed }
 
-    LazyColumn(Modifier.fillMaxSize()) {
+    // Room to scroll the last results up past the keyboard.
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = WindowInsets.ime.asPaddingValues()) {
         if (chats.isNotEmpty()) item("chats") { Section("Chats") }
         items(chats, key = { it.id }) { ChatRow(it, session, online, onClick = { onOpen(it.id) }) }
         if (people.isNotEmpty()) item("people") { Section("People") }
