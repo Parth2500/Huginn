@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<verification-metadata xmlns="https://schema.gradle.org/dependency-verification">
+   <configuration>
+      <verify-metadata>true</verify-metadata>
+      <verify-signatures>false</verify-signatures>
+      <!-- Only the JitPack library is pinned; Google and Maven Central are trusted as before. -->
+      <trusted-artifacts>
+         <trust group="^(?!com\.github\.yogesharc$).*" regex="true"/>
+      </trusted-artifacts>
+   </configuration>
+   <components>
+      <component group="com.github.yogesharc" name="thinking-orbs" version="0.1.3">
+         <artifact name="thinking-orbs-0.1.3.aar">
+            <sha256 value="c82cae06e37c6f676a46f4db3cb100453ffcdf46ee01ed953476d58f053c1d67"/>
+         </artifact>
+         <artifact name="thinking-orbs-0.1.3.pom">
+            <sha256 value="f42308c3a9112d3b2a931fb488e85e23537ef3dd31699ae5aad1d5f816a87431"/>
+         </artifact>
+         <artifact name="thinking-orbs-0.1.3.module">
+            <sha256 value="b8b59c001fd403256fd4b1551ca6c07be408fde182356df96a0e3e11fd0d7a2e"/>
+         </artifact>
+      </component>
+   </components>
+</verification-metadata>

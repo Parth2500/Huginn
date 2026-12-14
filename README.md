@@ -130,3 +130,9 @@ address in `HUGINN_URL` and run the command above again. A domain later is the s
 To start again after a reboot with rootless Podman:
 `systemctl --user enable --now podman-restart.service` and `loginctl enable-linger`
 (that service only restarts containers whose policy is `always`).
+
+## Third-party code
+
+The Android app includes [thinking-orbs](https://github.com/yogesharc/thinking-orbs) (MIT) for its
+loading indicators. It comes from JitPack and is pinned by checksum in
+`android/gradle/verification-metadata.xml`: after changing its version, update the checksums there.
