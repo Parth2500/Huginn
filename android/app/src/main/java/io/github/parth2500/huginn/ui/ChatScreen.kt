@@ -1,5 +1,7 @@
 package io.github.parth2500.huginn.ui
 
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -350,6 +352,19 @@ private fun Messages(
         if (mine || state.firstVisibleItemIndex <= 1) state.scrollToItem(0)
     }
 
+    // The day of the topmost message stays pinned (as on the web) once its own label has scrolled away.
+    val pinned by remember(rows) {
+        derivedStateOf {
+            val layout = state.layoutInfo
+            val top = layout.visibleItemsInfo.lastOrNull { it.index < rows.size } ?: return@derivedStateOf null
+            val day = dayLabel(rows[top.index].at())
+            val startsDay = rows.getOrNull(top.index + 1)?.let { dayLabel(it.at()) } != day
+            val labelInView = top.offset + top.size <= layout.viewportEndOffset - layout.beforeContentPadding
+            if (startsDay && labelInView) null else day
+        }
+    }
+
+    Box(Modifier.fillMaxSize()) {
     LazyColumn(
         Modifier.fillMaxSize(), state = state, reverseLayout = true,
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
@@ -405,6 +420,8 @@ private fun Messages(
                 }
             }
         }
+    }
+    pinned?.let { Box(Modifier.align(Alignment.TopCenter).padding(top = 4.dp).clearAndSetSemantics { }) { Chip(it) } }
     }
 }
 
