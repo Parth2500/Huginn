@@ -1,5 +1,9 @@
 package io.github.parth2500.huginn.ui
 
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.animation.core.LinearEasing
@@ -290,22 +294,22 @@ private fun Header(chat: Chat?, session: Session, onBack: () -> Unit, status: St
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        IconButton(onClick = onBack, Modifier.background(colors.surface, CircleShape).border(1.dp, colors.outlineVariant, CircleShape)) {
+        IconButton(onClick = onBack, Modifier.size(56.dp).background(colors.surface, CircleShape).border(1.dp, colors.outlineVariant, CircleShape)) {
             Icon(painterResource(R.drawable.ic_back), "Back")
         }
         if (chat == null) return@Row
         val title = chatTitle(chat, meId)
         val partner = chat.members.find { it.id != meId }
         Row(
-            Modifier.weight(1f).background(colors.surface, CircleShape).border(1.dp, colors.outlineVariant, CircleShape).padding(8.dp),
+            Modifier.weight(1f).background(colors.surface, CircleShape).border(1.dp, colors.outlineVariant, CircleShape).heightIn(min = 56.dp).padding(start = 1.dp, top = 1.dp, bottom = 1.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (chat.kind == "self") {
-                NotesAvatar(36.dp)
+                NotesAvatar(54.dp)
             } else {
                 Avatar(
-                    title, if (chat.kind == "direct") partner?.id ?: chat.id else chat.id, 36.dp,
+                    title, if (chat.kind == "direct") partner?.id ?: chat.id else chat.id, 54.dp,
                     partner?.takeIf { chat.kind == "direct" }?.let { pictureUrl(session.server, it.id, it.avatarUrl) },
                 )
             }
@@ -361,6 +365,15 @@ private fun Messages(
             val startsDay = rows.getOrNull(top.index + 1)?.let { dayLabel(it.at()) } != day
             val labelInView = top.offset + top.size <= layout.viewportEndOffset - layout.beforeContentPadding
             if (startsDay && labelInView) null else day
+        }
+    }
+
+    var scrolled by remember(chat.id) { mutableStateOf(false) }
+    LaunchedEffect(state.isScrollInProgress) {
+        if (state.isScrollInProgress) scrolled = true
+        else if (scrolled) {
+            delay(2_500)
+            scrolled = false
         }
     }
 
@@ -421,7 +434,10 @@ private fun Messages(
             }
         }
     }
-    pinned?.let { Box(Modifier.align(Alignment.TopCenter).padding(top = 4.dp).clearAndSetSemantics { }) { Chip(it) } }
+    AnimatedVisibility(
+        scrolled, Modifier.align(Alignment.TopCenter).offset(y = (-4).dp).clearAndSetSemantics { },
+        enter = fadeIn(), exit = fadeOut(),
+    ) { pinned?.let { Chip(it) } }
     }
 }
 
