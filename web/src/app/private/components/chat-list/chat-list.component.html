@@ -123,7 +123,7 @@
     (done)="endSelection()" (more)="openMenuFor($event)" (closesOpen)="onBulkTouches($event)" />
 }
 @if (menu(); as open) {
-  <app-chat-menu [chat]="open.chat" [at]="open.at" [moves]="pinMoves(open.chat)"
+  <app-chat-menu [chat]="open.chat" [extrasOnly]="!!open.extrasOnly" [at]="open.at" [moves]="pinMoves(open.chat)"
     (choose)="onMenuChoice(open.chat, $event)" (move)="movePin(open.chat, $event)" (close)="closeMenu()" />
 }
 @if (confirming(); as pending) {

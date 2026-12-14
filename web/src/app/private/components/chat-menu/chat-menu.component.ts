@@ -47,6 +47,8 @@ export class ChatMenuComponent implements AfterViewInit {
   readonly at = input.required<{ x: number; y: number }>();
   /** For a pinned chat in the main list: whether it can move up or down among the pins. */
   readonly moves = input({ up: false, down: false });
+  /** Opened from the selection bar: only what the bar doesn't already have. */
+  readonly extrasOnly = input(false);
   readonly choose = output<ChatStateChange>();
   readonly move = output<'up' | 'down'>();
   readonly close = output<void>();

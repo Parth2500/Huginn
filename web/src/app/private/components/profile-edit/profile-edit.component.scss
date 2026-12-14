@@ -132,3 +132,8 @@
 
 .privacy { margin-top: 8px; }
 .choice { width: auto; flex: none; }
+
+.log-out { display: none; }
+@media (max-width: 767px) {
+  .log-out { display: inline-flex; width: 100%; height: 44px; margin-top: 24px; color: var(--danger); }
+}

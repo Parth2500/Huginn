@@ -1,7 +1,10 @@
-import { AfterViewInit, Component, ElementRef, input, output, viewChild, ChangeDetectionStrategy } from '@angular/core';
+import { Component, ElementRef, Injector, afterNextRender, afterRenderEffect, inject, input, output, signal, viewChild, ChangeDetectionStrategy } from '@angular/core';
 import { FormArray, FormControl, FormGroup, Validators, FormsModule, ReactiveFormsModule } from '@angular/forms';
 import { IUser } from 'src/app/models/user.interface';
+import { ConfirmDialogComponent } from '../../../shared/confirm-dialog/confirm-dialog.component';
+import { AvatarComponent } from '../../../shared/avatar/avatar.component';
 import { IconComponent } from '../../../shared/icon/icon.component';
+import { DisplayNamePipe } from '../../../shared/pipes/display-name.pipe';
 
 import { SelectUsersComponent } from '../select-users/select-users.component';
 
@@ -21,12 +24,19 @@ export interface NewGroup {
     IconComponent,
     FormsModule,
     ReactiveFormsModule,
-    SelectUsersComponent
+    SelectUsersComponent,
+    ConfirmDialogComponent,
+    AvatarComponent,
+    DisplayNamePipe
 ],
 })
-export class CreateRoomComponent implements AfterViewInit {
+export class CreateRoomComponent {
   readonly me = input<IUser>({});
   readonly onlineIds = input<Set<number> | null>(null);
+  /** People to tick off without searching. */
+  readonly contacts = input<IUser[]>([]);
+  private readonly picker = viewChild('picker', { read: ElementRef });
+  private readonly backButton = viewChild<ElementRef<HTMLButtonElement>>('backButton');
   private readonly nameInput = viewChild<ElementRef<HTMLInputElement>>('nameInput');
   readonly created = output<NewGroup>();
   readonly cancel = output<void>();
@@ -38,15 +48,77 @@ export class CreateRoomComponent implements AfterViewInit {
     users: new FormArray<FormControl<IUser>>([], [Validators.required, Validators.minLength(2)]),
   });
 
+  private readonly injector = inject(Injector);
+  /** Pick people, then name the group. */
+  readonly step = signal<'people' | 'name'>('people');
+  readonly confirmingDiscard = signal(false);
+  /** Someone is picked, so leaving has to ask. */
+  readonly hasPicks = signal(false);
+  peopleSubmitted = false;
   submitted = false;
   /** True while the picker is looking up or offering a person, so the empty-people error waits. */
   peoplePending = false;
 
-  ngAfterViewInit() {
-    setTimeout(() => this.nameInput()?.nativeElement.focus());
+  constructor() {
+    // Each step starts in its first field.
+    afterRenderEffect(() => {
+      // On a touch screen, focusing the search would cover the contacts with the keyboard.
+      const search = matchMedia('(pointer: coarse)').matches
+        ? this.backButton()?.nativeElement
+        : this.picker()?.nativeElement.querySelector('input');
+      (this.nameInput()?.nativeElement ?? search)?.focus();
+    });
+  }
+
+  picked(user: IUser): boolean {
+    return this.users.value.some((u: IUser) => u.Id === user.Id);
+  }
+
+  toggle(user: IUser) {
+    if (this.picked(user)) {
+      this.removeUser(user);
+    } else {
+      this.addUser(user);
+    }
+  }
+
+  keepGroup() {
+    this.confirmingDiscard.set(false);
+    // Everything outside a modal dialog is inert, so focus moves once the dialog has gone.
+    afterNextRender(() => this.backButton()?.nativeElement.focus(), { injector: this.injector });
+  }
+
+  next() {
+    this.peopleSubmitted = true;
+    if (this.users.valid) {
+      this.step.set('name');
+    }
+  }
+
+  /** The back arrow: one step back, then out, asking first if people were picked. */
+  back() {
+    if (this.step() === 'name') {
+      this.step.set('people');
+    } else {
+      this.leave();
+    }
+  }
+
+  // shortcut: leaving through the desktop sidebar discards without asking; needs a route guard.
+  leave() {
+    if (this.users.length > 0) {
+      this.confirmingDiscard.set(true);
+    } else {
+      this.cancel.emit();
+    }
   }
 
   create() {
+    // Enter in the people search submits the form too: that only moves on.
+    if (this.step() === 'people') {
+      this.next();
+      return;
+    }
     this.submitted = true;
     if (this.form.invalid) {
       this.form.markAllAsTouched();
@@ -66,18 +138,20 @@ export class CreateRoomComponent implements AfterViewInit {
     this.users.push(
       new FormControl<IUser>({ Id: user.Id, username: user.username }, { nonNullable: true })
     );
+    this.hasPicks.set(true);
   }
 
   removeUser(user: IUser) {
     const index = this.users.value.findIndex((u: IUser) => u.Id === user.Id);
     if (index > -1) {
       this.users.removeAt(index);
+      this.hasPicks.set(this.users.length > 0);
     }
   }
 
   showError(control: FormControl | FormArray): boolean {
-    // The people list has no blur of its own, so it only complains after a submit.
-    const engaged = control instanceof FormArray ? this.submitted : control.touched || this.submitted;
+    // The people list has no blur of its own, so it only complains after Next.
+    const engaged = control instanceof FormArray ? this.peopleSubmitted : control.touched || this.submitted;
     return control.invalid && engaged;
   }
 

@@ -35,6 +35,40 @@
 .label { font-weight: 600; font-size: 14px; }
 .optional { font-weight: 400; color: var(--text-2); margin-left: 4px; }
 
+.picked { margin-left: auto; font-size: 14px; color: var(--text-2); }
+
+.pick-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  button {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 8px;
+    border: 0;
+    border-radius: var(--radius-m);
+    background: transparent;
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+    &:hover, &[aria-pressed='true'] { background: var(--surface-2); }
+  }
+  .pick-name { display: grid; flex: 1; min-width: 0; font-weight: 600; line-height: 1.3; }
+  small { font-weight: 400; font-size: 13px; color: var(--text-2); }
+  .tick {
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border: 2px solid var(--line-2);
+    border-radius: 99px;
+    app-icon { width: 14px; height: 14px; }
+  }
+  [aria-pressed='true'] .tick { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+}
+
 .actions {
   display: flex;
   gap: 10px;

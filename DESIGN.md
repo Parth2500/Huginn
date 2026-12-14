@@ -378,7 +378,7 @@ The rail head is followed by a 40px "Search people and chats" field (12px inset)
 
 The profile drawer is a 360px panel anchored to the right edge of the detail pane, over a scrim that covers only that pane; the rail stays usable. The profile editor ("Your profile") replaces the detail pane like create-group does, with a 64px header and a 560px measure padded 32px by 40px.
 
-Breakpoints: at 767px and below the rail and the room become separate screens with a back control in the room header, the member stack and composer hint hide, toasts move to the bottom, the profile drawer goes full width without its left hairline, and the profile editor stacks its photo block centred with full-width 44px actions. While the rail search holds a query on a phone with no rooms, the results replace the start-chat guide. A phone with no rooms yet shows one screen instead: the rail head, the start-chat guide (top-aligned, padded 24px by 16px), then the account bar. From 768px to 1023px the header avatar stack shows two avatars plus the "+n" overflow. The auth split (5fr slate showcase, 7fr form) collapses to a single form column at 900px. Safe-area insets pad the composer and the rail footer.
+Breakpoints: at 767px and below the rail and the room become separate screens with a back control in the room header, the account bar and New group button give way to the tab bar and New message button (see Phone Navigation), the member stack and composer hint hide, toasts move to the bottom, above the tab bar, the profile drawer goes full width without its left hairline, and the profile editor stacks its photo block centred with full-width 44px actions. While the rail search holds a query on a phone with no rooms, the results replace the start-chat guide. A phone with no rooms yet shows one screen instead: the rail head, the start-chat guide (top-aligned, padded 24px by 16px), then the tab bar. From 768px to 1023px the header avatar stack shows two avatars plus the "+n" overflow. The auth split (5fr slate showcase, 7fr form) collapses to a single form column at 900px. Safe-area insets pad the composer, the tab bar and the rail footer.
 
 ## Elevation & Depth
 
@@ -430,7 +430,7 @@ Quiet, solid and compact.
 - Destructive items (Clear chat…, Delete chat…) sit below a 1px divider in danger ink, icon included, and fill with danger-wash on hover. A trailing "…" means a confirmation follows.
 
 ### Selection Bar
-- Docked under the list on the slate rail, above the account bar, with a hairline above: equal-width icon-over-label buttons (18px icon, 11px 600 label) for Archive, Mute (an inline menu of durations, or Unmute), Read / Unread, Pin / Unpin, Delete (rose ink) and, for one chat, More. Disabled actions drop to 40% and say why in a tooltip and to screen readers.
+- Docked under the list on the slate rail, above the account bar, with a hairline above: equal-width icon-over-label buttons (18px icon, 11px 600 label) for Archive, Mute (an inline menu of durations, or Unmute), Read / Unread, Pin / Unpin, Delete (rose ink) and, for one chat, More, which holds only what the bar lacks: Clear chat, and Move up or down for a pinned chat. Touch screens show no row chevron. Disabled actions drop to 40% and say why in a tooltip and to screen readers.
 - The list title becomes "✕ N selected" with a light-indigo "Select all"; rows lead with an 18px checkbox (4px radius, indigo fill and check when on) and picked rows take a 22% indigo wash. The row chevron hides.
 
 ### Selecting Messages
@@ -479,7 +479,7 @@ Quiet, solid and compact.
 - When you can't write (left, removed, admins only), one centred muted line replaces the composer.
 
 ### Pin Reordering
-- In the full main list (no filter), pinned rows drag with a mouse or pen (Angular CDK, vertical only, `grab` cursor). The lifted row takes Slate Rail Raised, the Float shadow and no chevron; its slot stays at 35% opacity, and the other rows slide 200ms on the ease-out curve. On touch screens the long-press menu does it instead.
+- In the full main list (no filter), pinned rows drag with a mouse or pen (Angular CDK, vertical only, `grab` cursor). The lifted row takes Slate Rail Raised, the Float shadow and no chevron; its slot stays at 35% opacity, and the other rows slide 200ms on the ease-out curve. On touch screens, long-press and use More instead.
 
 ### Swipe Actions (phones)
 - A touch row follows the finger sideways after 10px (vertical moves stay scrolls) and snaps back over 200ms on the ease-out curve. While it moves, the row takes the rail colour so it covers what it uncovers.
@@ -522,6 +522,15 @@ Quiet, solid and compact.
 - **Unread:** a 20px indigo pill badge (capped at "99+") and emphasis by brightness, not weight: the name goes white and the preview lifts to Slate Rail Text. On the active row the badge inverts to white with Indigo Ink text at its light value (#3730a3) in both schemes; the night build currently inherits the pale night Indigo Ink there, which is a defect, not the rule.
 - **Direct rooms:** a two-person room shows the partner's display name and avatar (photo or initials) with presence instead of the room name and initials.
 - **Mobile:** the rail is the whole screen; opening a room replaces it and shows a back control.
+
+### Phone Navigation (767px and below)
+- **Tab bar:** a floating 99px-radius surface pill inset 12px, with Chats (unread badge), People and You (your avatar): 18px-plus icon over an 11px 600 label, the current one on Accent Soft. It hides in a chat, on New message and on New group. The strip behind it takes the colour of the screen above.
+- **New message button:** a 56px Signal Indigo square with a large radius, bottom right of the chat list; hidden while searching or selecting.
+- **New message:** a full screen with New group, Notes to self, then People.
+- **People:** a New group row, the username search, then everyone you share a chat with, by name: "Online now" and "Everyone", or "Your contacts" when nobody is online.
+- **You:** the profile editor, ending in a Sign out button. Connection trouble shows in the rail head.
+- **System back:** closes one screen at a time (name step, New group, New message, You, a profile panel, the chat, search, the row menu, selection, the Archived folder, then People) before it leaves the app.
+- **New group (all widths):** two steps, "Add people" (search, or tick contacts; the head counts them) then name the group. Backing out with people picked asks "Discard group?".
 
 ### Message Bubble (signature)
 - Incoming bubbles are white with ink text. In groups, the first message of a run carries a 13px sender name in the member tone and the last carries a 32px sender avatar to the bubble's left (earlier ones hold its space); both open the sender's profile. Direct chats show neither. Own bubbles are indigo with white text.

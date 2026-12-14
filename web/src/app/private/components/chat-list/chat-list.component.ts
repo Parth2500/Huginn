@@ -145,9 +145,12 @@ export class ChatListComponent {
   );
   readonly loadingMore = signal(false);
   /** The open row menu, where it opened, and what gets focus back when it closes. */
-  readonly menu = signal<{ chat: Chat; at: { x: number; y: number }; returnFocus: HTMLElement } | null>(
-    null,
-  );
+  readonly menu = signal<{
+    chat: Chat;
+    at: { x: number; y: number };
+    returnFocus: HTMLElement;
+    extrasOnly?: boolean;
+  } | null>(null);
   /** Clear or delete, waiting for the dialog's answer. */
   readonly confirming = signal<{ chat: Chat; action: 'clear' | 'delete'; focus: HTMLElement } | null>(
     null,
@@ -159,6 +162,21 @@ export class ChatListComponent {
   readonly swipe = signal<{ chat: Chat; offset: number; revealed: boolean } | null>(null);
   private swipeStart: { chat: Chat; x: number; y: number; base: number } | null = null;
   private swiping = false;
+
+  /** How many things the phone's back button can close here: a menu, selection, Archived. */
+  readonly backLayers = computed(
+    () => (this.menu() ? 1 : 0) + (this.selecting() ? 1 : 0) + (this.folder() === 'archived' ? 1 : 0),
+  );
+
+  goBack() {
+    if (this.menu()) {
+      this.closeMenu();
+    } else if (this.selecting()) {
+      this.endSelection();
+    } else {
+      this.showMain();
+    }
+  }
 
   // ---- Folders and paging --------------------------------------------------------------------
 
@@ -393,12 +411,12 @@ export class ChatListComponent {
     this.anchor = undefined;
   }
 
-  /** The bar's More, for exactly one chat: its full row menu. */
+  /** The bar's More, for exactly one chat: what its row menu has beyond the bar. */
   openMenuFor(button: HTMLElement) {
     const chat = this.pickedChats()[0];
     if (chat) {
       const rect = button.getBoundingClientRect();
-      this.menu.set({ chat, at: { x: rect.left, y: rect.top - 8 }, returnFocus: button });
+      this.menu.set({ chat, at: { x: rect.left, y: rect.top - 8 }, returnFocus: button, extrasOnly: true });
     }
   }
 
