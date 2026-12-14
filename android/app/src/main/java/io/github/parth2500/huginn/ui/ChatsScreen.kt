@@ -1,5 +1,6 @@
 package io.github.parth2500.huginn.ui
 
+import androidx.compose.material3.IconButton
 import com.yogesharc.thinkingorbs.Orb
 import com.yogesharc.thinkingorbs.OrbState
 import androidx.compose.foundation.background
@@ -50,15 +51,18 @@ import io.github.parth2500.huginn.core.visibleChats
 import kotlinx.coroutines.flow.map
 
 @Composable
-fun ChatsScreen(store: ChatStore, engine: SyncEngine, session: Session, onOpen: (Long) -> Unit) {
+fun ChatsScreen(store: ChatStore, engine: SyncEngine, session: Session, onNewChat: () -> Unit, onOpen: (Long) -> Unit) {
     val chats by remember(store) { store.chats().map(::visibleChats) }.collectAsState(null)
     val status by engine.status.collectAsState()
 
     Column(Modifier.fillMaxSize()) {
-        Text(
-            "Huginn", Modifier.padding(16.dp).semantics { heading() },
-            style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
-        )
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Huginn", Modifier.weight(1f).semantics { heading() },
+                style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
+            )
+            IconButton(onClick = onNewChat) { Icon(painterResource(R.drawable.ic_new_chat), "New chat") }
+        }
         StatusStrip(status)
         val list = chats
         when {
@@ -68,7 +72,7 @@ fun ChatsScreen(store: ChatStore, engine: SyncEngine, session: Session, onOpen: 
                 }
             list.isEmpty() -> Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
                 Text(
-                    if (status == Status.ONLINE) "No chats yet. Start one on the web for now." else "No chats on this phone yet.",
+                    if (status == Status.ONLINE) "No chats yet. Tap + to start one." else "No chats on this phone yet.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
                 )
             }

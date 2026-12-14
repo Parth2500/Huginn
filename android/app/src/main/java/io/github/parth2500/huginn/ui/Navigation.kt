@@ -55,12 +55,14 @@ import io.github.parth2500.huginn.push.cancel
 fun Navigation(app: HuginnApp, session: Session, engine: SyncEngine) {
     var tab by rememberSaveable { mutableStateOf(0) }
     var openChat by rememberSaveable { mutableStateOf<Long?>(null) }
+    var newChat by rememberSaveable { mutableStateOf(false) }
 
     val context = LocalContext.current
     AskForNotifications(app)
     LaunchedEffect(app.requestedChat) {
         app.requestedChat?.let {
             openChat = it
+            newChat = false
             app.requestedChat = null
         }
     }
@@ -78,11 +80,17 @@ fun Navigation(app: HuginnApp, session: Session, engine: SyncEngine) {
             BackHandler { openChat = null }
             LaunchedEffect(chatId) { cancel(context, chatId) }
             ChatScreen(app.store, engine, session, chatId) { openChat = null }
+        } else if (newChat) {
+            NewChatScreen(
+                app.auth, engine, session,
+                onOpen = { newChat = false; openChat = it },
+                onBack = { newChat = false },
+            )
         } else {
             Column(Modifier.fillMaxSize().statusBarsPadding()) {
                 Box(Modifier.weight(1f)) {
                     if (tab == 0) {
-                        ChatsScreen(app.store, engine, session) { openChat = it }
+                        ChatsScreen(app.store, engine, session, onNewChat = { newChat = true }) { openChat = it }
                     } else {
                         YouScreen(session, onLogOut = app::signOut)
                     }

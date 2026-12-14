@@ -1,5 +1,6 @@
 package io.github.parth2500.huginn.core
 
+import kotlinx.serialization.json.jsonObject
 import java.time.Instant
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
@@ -169,6 +170,27 @@ class SyncEngine(
     suspend fun info(messageId: Long): Result<MessageInfo> =
         transport.request("message.info", data { put("messageId", messageId) })
             .mapCatching { decode(MessageInfo.serializer(), JsonObject(it - "ok")) }
+
+    /** Your direct chat with someone, or null when the first message is still to be sent. */
+    suspend fun openDirect(userId: Long): Result<Long?> =
+        transport.request("direct.open", data { put("userId", userId) }).mapCatching { reply ->
+            if (reply["partner"]?.jsonObject?.get("online")?.jsonPrimitive?.boolean == true) _online.value += userId
+            val chat = reply["chat"]?.takeUnless { it is JsonNull }?.let { decode(Chat.serializer(), it) }
+            chat?.also { store.transaction { store.putChats(listOf(it)) } }?.id
+        }
+
+    /** Sends the message that creates a direct chat. Returns the new chat's id. */
+    suspend fun sendFirst(userId: Long, text: String): Result<Long> =
+        transport.request("message.send", data {
+            put("toUserId", userId)
+            put("clientMessageId", UUID.randomUUID().toString())
+            put("text", text.trim())
+        }).mapCatching { reply ->
+            val chatId = reply.getValue("chatId").jsonPrimitive.long
+            // The message is sent either way; the chat itself also arrives as an update.
+            runCatching { fetchChat(chatId) }
+            chatId
+        }
 
     /** Throws away a message that never got sent. */
     suspend fun discard(clientMessageId: String) = store.transaction { store.removePending(clientMessageId) }

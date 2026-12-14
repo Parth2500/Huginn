@@ -75,4 +75,16 @@ class AuthTest {
         assertEquals("/api/auth/logout", sent.path)
         assertEquals("huginn_session=abc", sent.getHeader("Cookie"))
     }
+
+    @Test fun searchesPeopleWithTheSession() {
+        server.enqueue(MockResponse().setBody("""[{"Id":2,"username":"maya","displayName":"Maya","email":"x"}]"""))
+        val session = Session(server.url("/").toString(), "huginn_session=abc", 1, "Asha")
+        val found = runBlocking { auth.searchUsers(session, "ma y") }
+        assertEquals(listOf("maya"), found?.map { it.username })
+        val sent = server.takeRequest()
+        assertEquals("/api/users/search?q=ma%20y", sent.path)
+        assertEquals("huginn_session=abc", sent.getHeader("Cookie"))
+        server.enqueue(MockResponse().setResponseCode(500))
+        assertNull(runBlocking { auth.searchUsers(session, "m") })
+    }
 }

@@ -425,4 +425,31 @@ class SyncEngineTest {
         assertEquals("maya", info.entries.single().user.username)
         assertTrue(info.entries.single().read)
     }
+
+    @Test fun openingSomeoneFindsTheirChatAndWhetherTheyAreOnline() = engineTest { engine ->
+        connected(engine)
+        transport.reply = { _, data ->
+            val known = data.getValue("userId").jsonPrimitive.content == "2"
+            ok(
+                "partner" to json("Id" to JsonPrimitive(2), "username" to JsonPrimitive("maya"), "online" to JsonPrimitive(known)),
+                "chat" to if (known) HuginnJson.encodeToJsonElement(Chat.serializer(), chat(7)) else JsonNull,
+            )
+        }
+        assertEquals(7L, engine.openDirect(2).getOrThrow())
+        assertTrue(store.chatMap.value.containsKey(7L))
+        assertTrue(2L in engine.online.value)
+        assertNull(engine.openDirect(3).getOrThrow())
+    }
+
+    @Test fun theFirstMessageMakesTheChat() = engineTest { engine ->
+        connected(engine)
+        transport.reply = { event, _ ->
+            if (event == "message.send") ok("chatId" to JsonPrimitive(7), "message" to message(9, chatId = 7).element())
+            else ok("chat" to HuginnJson.encodeToJsonElement(Chat.serializer(), chat(7)))
+        }
+        assertEquals(7L, engine.sendFirst(2, " hi ").getOrThrow())
+        assertTrue(store.chatMap.value.containsKey(7L))
+        val sent = transport.sent("message.send").single()
+        assertEquals("2" to "hi", sent.getValue("toUserId").jsonPrimitive.content to sent.getValue("text").jsonPrimitive.content)
+    }
 }

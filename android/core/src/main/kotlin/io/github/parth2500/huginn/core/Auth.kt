@@ -65,6 +65,21 @@ class AuthClient(private val http: OkHttpClient) {
             }
         }
 
+    /** People whose username contains [query]. Null when the search couldn't be made. */
+    suspend fun searchUsers(session: Session, query: String): List<User>? = withContext(Dispatchers.IO) {
+        val url = session.server.toHttpUrlOrNull()?.resolve("api/users/search")
+            ?.newBuilder()?.addQueryParameter("q", query)?.build() ?: return@withContext null
+        val request = Request.Builder().url(url).header("Cookie", session.cookie).build()
+        try {
+            http.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                runCatching { HuginnJson.decodeFromString<List<User>>(response.body.string()) }.getOrNull()
+            }
+        } catch (_: IOException) {
+            null
+        }
+    }
+
     /** Ends the session on the server. Offline, it just expires there later. */
     suspend fun signOut(session: Session): Unit = withContext(Dispatchers.IO) {
         val url = session.server.toHttpUrlOrNull()?.resolve("api/auth/logout") ?: return@withContext
