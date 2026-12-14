@@ -179,11 +179,12 @@ class SyncEngine(
             chat?.also { store.transaction { store.putChats(listOf(it)) } }?.id
         }
 
-    /** Sends the message that creates a direct chat. Returns the new chat's id. */
-    suspend fun sendFirst(userId: Long, text: String): Result<Long> =
+    /** Sends the message that creates a direct chat. Returns the new chat's id.
+     *  Trying again with the same [clientMessageId] can't send it twice. */
+    suspend fun sendFirst(userId: Long, text: String, clientMessageId: String): Result<Long> =
         transport.request("message.send", data {
             put("toUserId", userId)
-            put("clientMessageId", UUID.randomUUID().toString())
+            put("clientMessageId", clientMessageId)
             put("text", text.trim())
         }).mapCatching { reply ->
             val chatId = reply.getValue("chatId").jsonPrimitive.long

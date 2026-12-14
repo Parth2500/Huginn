@@ -61,7 +61,7 @@ not a LAN IP.
 
 `android/` is a native app (Android 10 or newer). It needs JDK 21 and the Android SDK. It sends,
 replies, edits and deletes, starts direct chats, and shows typing, online status and message info.
-Groups, search, folders, settings and sign-up are still done on the web.
+Groups, chat search, folders, settings and sign-up are still done on the web.
 
 ```sh
 cd android

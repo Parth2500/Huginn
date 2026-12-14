@@ -50,6 +50,7 @@ import io.github.parth2500.huginn.core.SyncEngine
 import io.github.parth2500.huginn.core.User
 import io.github.parth2500.huginn.core.personName
 import io.github.parth2500.huginn.core.pictureUrl
+import java.util.UUID
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -68,6 +69,8 @@ fun NewChatScreen(auth: AuthClient, engine: SyncEngine, session: Session, onOpen
     var message by rememberSaveable { mutableStateOf("") }
     var problem by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    // One id per person, so tapping Send again after a timeout can't send it twice.
+    val sendId = remember(person?.id) { UUID.randomUUID().toString() }
 
     fun back() {
         if (person != null) {
@@ -162,7 +165,7 @@ fun NewChatScreen(auth: AuthClient, engine: SyncEngine, session: Session, onOpen
                         busy = true
                         problem = null
                         scope.launch {
-                            engine.sendFirst(chosen.id, message)
+                            engine.sendFirst(chosen.id, message, sendId)
                                 .onSuccess { onOpen(it) }
                                 .onFailure { problem = "Not sent. Check your connection and try again." }
                             busy = false

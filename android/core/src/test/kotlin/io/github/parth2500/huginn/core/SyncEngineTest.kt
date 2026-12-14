@@ -447,9 +447,10 @@ class SyncEngineTest {
             if (event == "message.send") ok("chatId" to JsonPrimitive(7), "message" to message(9, chatId = 7).element())
             else ok("chat" to HuginnJson.encodeToJsonElement(Chat.serializer(), chat(7)))
         }
-        assertEquals(7L, engine.sendFirst(2, " hi ").getOrThrow())
+        assertEquals(7L, engine.sendFirst(2, " hi ", "abc").getOrThrow())
         assertTrue(store.chatMap.value.containsKey(7L))
         val sent = transport.sent("message.send").single()
+        assertEquals("abc", sent.getValue("clientMessageId").jsonPrimitive.content)
         assertEquals("2" to "hi", sent.getValue("toUserId").jsonPrimitive.content to sent.getValue("text").jsonPrimitive.content)
     }
 }
