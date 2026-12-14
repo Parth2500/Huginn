@@ -26,6 +26,9 @@ android {
 
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 
+// Android has org.json built in; socket.io would bundle a second copy.
+configurations.configureEach { exclude(group = "org.json", module = "json") }
+
 dependencies {
     implementation(project(":core"))
     implementation(platform(libs.compose.bom))
