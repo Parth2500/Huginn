@@ -50,11 +50,11 @@ fun SignInScreen(model: SignInViewModel) {
     var reveal by rememberSaveable { mutableStateOf(false) }
     val ready = !model.waiting && model.server.isNotBlank() && model.email.isNotBlank() && model.password.isNotEmpty()
 
-    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 24.dp)) {
+    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 16.dp)) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             Text(
                 "Welcome back",
-                Modifier.padding(top = 48.dp, bottom = 6.dp).semantics { heading() },
+                Modifier.padding(top = 48.dp, bottom = 8.dp).semantics { heading() },
                 style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
             )
             Text("Log in with your email.", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -118,7 +118,7 @@ private fun Field(
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
-    Text(label, Modifier.padding(top = 20.dp, bottom = 6.dp), style = MaterialTheme.typography.titleSmall)
+    Text(label, Modifier.padding(top = 20.dp, bottom = 8.dp), style = MaterialTheme.typography.titleSmall)
     OutlinedTextField(
         value, onChange,
         modifier.fillMaxWidth().semantics { contentDescription = label },

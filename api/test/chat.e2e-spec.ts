@@ -1,3 +1,4 @@
+import { io } from 'socket.io-client';
 import { randomUUID } from 'crypto';
 import {
   Account,
@@ -254,5 +255,31 @@ describe('chats over Socket.IO', () => {
     const sync = await ask(back.socket, 'sync', { sinceSeq: since });
     expect(sync.reset).toBe(true);
     expect(sync.seq).toBe(since + 1);
+  });
+});
+
+describe('a server fault while connecting', () => {
+  let t: TestApp;
+  beforeAll(async () => {
+    t = await startApp();
+  });
+  afterAll(() => t.close());
+
+  it('drops the connection to be retried, without signing the client out', async () => {
+    const account = await register(t.base, 'blip.connect');
+    vi.spyOn(t.app.get(UpdatesService), 'currentSeq').mockRejectedValueOnce(
+      new Error('database blip'),
+    );
+    const socket = io(t.base, {
+      extraHeaders: { cookie: account.cookie },
+      transports: ['websocket'],
+    });
+    const events: string[] = [];
+    socket.onAny((name: string) => events.push(name));
+    const reason = await new Promise((done) => socket.on('disconnect', done));
+    expect(events).not.toContain('unauthorized');
+    // Socket.IO reconnects by itself after this reason, not after "io server disconnect".
+    expect(reason).toBe('transport close');
+    socket.disconnect();
   });
 });

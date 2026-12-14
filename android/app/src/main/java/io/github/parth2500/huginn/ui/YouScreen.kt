@@ -41,13 +41,13 @@ import io.github.parth2500.huginn.core.pictureUrl
 fun YouScreen(session: Session, onLogOut: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 16.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Row(
-            Modifier.padding(horizontal = 6.dp),
+            Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Avatar(session.name, session.userId, 68.dp, pictureUrl(session.server, session.userId, session.avatarUrl))
             Column {
@@ -61,7 +61,7 @@ fun YouScreen(session: Session, onLogOut: () -> Unit) {
         NotificationsOff()
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(colors.surface)
-                .clickable(role = Role.Button, onClick = onLogOut).padding(18.dp),
+                .clickable(role = Role.Button, onClick = onLogOut).padding(16.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Icon(painterResource(R.drawable.ic_back), null, tint = colors.error)
@@ -91,7 +91,7 @@ private fun NotificationsOff() {
                         .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
                 )
             }
-            .padding(18.dp),
+            .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text("Notifications are off", fontWeight = FontWeight.SemiBold)

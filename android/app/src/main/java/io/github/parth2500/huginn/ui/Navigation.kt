@@ -75,13 +75,13 @@ fun Navigation(app: HuginnApp, session: Session, engine: SyncEngine) {
             }
         }
         Row(
-            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 12.dp)
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp)
                 .clip(RoundedCornerShape(32.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant)
                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(32.dp))
-                .padding(6.dp)
+                .padding(4.dp)
                 .semantics { }.selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             listOf("Chats" to R.drawable.ic_chat, "You" to R.drawable.ic_you).forEachIndexed { index, (label, icon) ->
                 val selected = tab == index

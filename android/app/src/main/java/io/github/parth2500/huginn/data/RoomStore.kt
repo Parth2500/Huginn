@@ -7,12 +7,14 @@ import io.github.parth2500.huginn.core.HuginnJson
 import io.github.parth2500.huginn.core.Message
 import io.github.parth2500.huginn.core.Pending
 import io.github.parth2500.huginn.core.Stored
+import io.github.parth2500.huginn.core.upgradeCache
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 
 private const val SEQ = "seq"
 private const val USER = "userId"
+private const val CACHE = "cacheVersion"
 
 class RoomStore(private val db: HuginnDatabase) : ChatStore {
     private val dao = db.dao()
@@ -20,6 +22,9 @@ class RoomStore(private val db: HuginnDatabase) : ChatStore {
     /** Whose messages these are, so another person's sign-in can wipe them. */
     suspend fun userId(): Long? = dao.meta(USER)
     suspend fun setUserId(id: Long) = dao.putMeta(MetaRow(USER, id))
+
+    /** Before anything reads the cache: see [CACHE_VERSION]. */
+    suspend fun upgrade() = transaction { dao.putMeta(MetaRow(CACHE, upgradeCache(this, dao.meta(CACHE)))) }
 
     override suspend fun <T> transaction(block: suspend () -> T): T = db.withTransaction { block() }
 

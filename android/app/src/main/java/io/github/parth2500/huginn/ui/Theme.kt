@@ -44,6 +44,10 @@ private val Dark = darkColorScheme(
     outline = Color(0xFF36445F), outlineVariant = Color(0xFF243049),
 )
 
+/** The read tick on the page: cyan, so it stands apart from the grey of "delivered". */
+@Composable
+fun readTick() = if (isSystemInDarkTheme()) Color(0xFF22D3EE) else Color(0xFF0284C7)
+
 @OptIn(ExperimentalTextApi::class)
 private val Figtree = FontFamily(
     listOf(400, 500, 600, 700).map { weight ->

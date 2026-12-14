@@ -32,6 +32,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -96,7 +97,8 @@ private val DarkNames = listOf(0xFFFCA5A5, 0xFF5EEAD4, 0xFFFCD34D, 0xFFD8B4FE, 0
     .map(::Color)
 private val LightNames = listOf(0xFFB91C1C, 0xFF0F766E, 0xFF92400E, 0xFF7E22CE, 0xFF15803D, 0xFFBE185D, 0xFF0369A1, 0xFFC2410C)
     .map(::Color)
-private val ReadTick = Color(0xFF7DD3FC)
+// Bright enough to tell from the plain tick at arm's length.
+private val ReadTick = Color(0xFF22D3EE)
 
 /** docs/mockups/pages/Chat.html, with what works today. */
 @Composable
@@ -149,9 +151,9 @@ private fun Header(chat: Chat?, session: Session, onBack: () -> Unit) {
     val meId = session.userId
     val colors = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         IconButton(onClick = onBack, Modifier.background(colors.surface, CircleShape).border(1.dp, colors.outlineVariant, CircleShape)) {
             Icon(painterResource(R.drawable.ic_back), "Back")
@@ -160,9 +162,9 @@ private fun Header(chat: Chat?, session: Session, onBack: () -> Unit) {
         val title = chatTitle(chat, meId)
         val partner = chat.members.find { it.id != meId }
         Row(
-            Modifier.weight(1f).background(colors.surface, CircleShape).border(1.dp, colors.outlineVariant, CircleShape).padding(6.dp),
+            Modifier.weight(1f).background(colors.surface, CircleShape).border(1.dp, colors.outlineVariant, CircleShape).padding(8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (chat.kind == "self") {
                 NotesAvatar(36.dp)
@@ -209,13 +211,13 @@ private fun Messages(chat: Chat, list: List<Stored>, meId: Long, engine: SyncEng
 
     LazyColumn(
         Modifier.fillMaxSize(), state = state, reverseLayout = true,
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
     ) {
         items(rows.size, key = { rows[it].key() }) { index ->
             val item = rows[index]
             val day = dayLabel(item.at())
             val older = rows.getOrNull(index + 1)
-            Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+            Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
                 if (older == null || dayLabel(older.at()) != day) Chip(day)
                 when (item) {
                     is Stored.Sent ->
@@ -293,7 +295,7 @@ private fun BubbleBox(mine: Boolean, sender: (@Composable () -> Unit)? = null, c
         ) {
             sender?.invoke()
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                 itemVerticalAlignment = Alignment.Bottom,
             ) { content() }
         }
@@ -312,7 +314,7 @@ private fun Bubble(chat: Chat, message: Message, meId: Long) {
             {
                 val id = message.sender?.id ?: 0
                 Text(
-                    personName(message.sender), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
+                    personName(chat.members.find { it.id == id } ?: message.sender), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
                     color = (if (isSystemInDarkTheme()) DarkNames else LightNames)[tone(id)],
                 )
             }
@@ -325,13 +327,13 @@ private fun Bubble(chat: Chat, message: Message, meId: Long) {
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             val edited = if (message.editedAt != null && !message.deleted) " · edited" else ""
-            Text(clockTime(message.createdAt) + edited, style = MaterialTheme.typography.labelSmall, color = soft)
+            Text(clockTime(message.createdAt) + edited, style = MaterialTheme.typography.labelLarge, color = soft)
             if (mine && chat.kind != "self" && !message.deleted) {
                 val state = tick(message.id, chat.receipts)
                 Icon(
                     painterResource(if (state == Tick.SENT) R.drawable.ic_tick else R.drawable.ic_ticks),
                     state.name.lowercase().replaceFirstChar { it.uppercase() },
-                    Modifier.size(14.dp),
+                    Modifier.size(17.dp),
                     tint = if (state == Tick.READ) ReadTick else soft,
                 )
             }
@@ -350,7 +352,7 @@ private fun Waiting(item: Stored.Waiting, onRetry: () -> Unit) {
         if (item.pending.failed) {
             Text(
                 "Not sent · Retry",
-                Modifier.clickable(role = Role.Button, onClick = onRetry).padding(horizontal = 8.dp, vertical = 12.dp),
+                Modifier.minimumInteractiveComponentSize().clickable(role = Role.Button, onClick = onRetry).padding(horizontal = 8.dp, vertical = 12.dp),
                 style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.error,
             )
         }
@@ -388,7 +390,7 @@ private fun Composer(chatId: Long, onSend: (String) -> Unit) {
     val colors = MaterialTheme.colorScheme
     var text by rememberSaveable(chatId) { mutableStateOf("") }
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.Bottom,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -411,7 +413,7 @@ private fun Composer(chatId: Long, onSend: (String) -> Unit) {
                 text = ""
             },
             enabled = text.isNotBlank(),
-            modifier = Modifier.size(52.dp),
+            modifier = Modifier.size(56.dp),
             colors = IconButtonDefaults.iconButtonColors(
                 containerColor = IndigoBadge, contentColor = Color.White,
                 disabledContainerColor = colors.surfaceVariant, disabledContentColor = colors.onSurfaceVariant,

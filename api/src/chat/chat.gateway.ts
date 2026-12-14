@@ -134,8 +134,12 @@ export class ChatGateway
         protocol: PROTOCOL_VERSION,
         seq: await this.updates.currentSeq(user.Id),
       });
-    } catch {
-      return this.reject(socket);
+    } catch (error) {
+      // Not the session's fault: drop the transport, so the client reconnects still signed in.
+      this.logger.error(
+        `Connecting socket ${socket.id} failed: ${error instanceof Error ? error.message : JSON.stringify(error)}`,
+      );
+      socket.conn.close();
     }
   }
 

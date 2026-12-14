@@ -47,6 +47,12 @@ class SocketTransport(private val session: Session) : Transport {
                         .onSuccess { emitEvent(ServerEvent.Live(it)) }
                 }
             }
+            on("userUpdated") { args ->
+                read(args)?.let { data ->
+                    runCatching { HuginnJson.decodeFromJsonElement(User.serializer(), data) }
+                        .onSuccess { emitEvent(ServerEvent.UserUpdated(it)) }
+                }
+            }
             on("unauthorized") { emitEvent(ServerEvent.Unauthorized) }
             on(Socket.EVENT_DISCONNECT) { emitEvent(ServerEvent.Disconnected) }
             on(Socket.EVENT_CONNECT_ERROR) { emitEvent(ServerEvent.Disconnected) }

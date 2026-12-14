@@ -6,6 +6,8 @@ import kotlinx.serialization.json.JsonObject
 sealed interface ServerEvent {
     data class Hello(val protocol: Int, val seq: Long) : ServerEvent
     data class Live(val update: Update) : ServerEvent
+    /** Someone's name or photo changed; not numbered, so never replayed. */
+    data class UserUpdated(val user: User) : ServerEvent
     data object Unauthorized : ServerEvent
     data object Disconnected : ServerEvent
 }

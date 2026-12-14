@@ -55,7 +55,7 @@ fun ChatsScreen(store: ChatStore, engine: SyncEngine, session: Session, onOpen: 
 
     Column(Modifier.fillMaxSize()) {
         Text(
-            "Huginn", Modifier.padding(horizontal = 18.dp, vertical = 14.dp).semantics { heading() },
+            "Huginn", Modifier.padding(16.dp).semantics { heading() },
             style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
         )
         StatusStrip(status)
@@ -84,8 +84,8 @@ private fun ChatRow(chat: Chat, session: Session, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val title = chatTitle(chat, meId)
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(13.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (chat.kind == "self") {
@@ -103,17 +103,17 @@ private fun ChatRow(chat: Chat, session: Session, onClick: () -> Unit) {
                     title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                Text(listTime(chat.lastActivityAt), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                Text(listTime(chat.lastActivityAt), style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val last = chat.lastMessage
                 if (chat.kind == "direct" && last?.sender?.id == meId && !last.deleted) {
                     val state = tick(last.id, chat.receipts)
                     Icon(
                         painterResource(if (state == Tick.SENT) R.drawable.ic_tick else R.drawable.ic_ticks),
                         state.name.lowercase().replaceFirstChar { it.uppercase() },
-                        Modifier.size(16.dp),
-                        tint = if (state == Tick.READ) colors.primary else colors.onSurfaceVariant,
+                        Modifier.size(18.dp),
+                        tint = if (state == Tick.READ) readTick() else colors.onSurfaceVariant,
                     )
                 }
                 Text(
@@ -121,17 +121,17 @@ private fun ChatRow(chat: Chat, session: Session, onClick: () -> Unit) {
                     color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 if (chat.me.pinnedAt != null) {
-                    Icon(painterResource(R.drawable.ic_pin), "Pinned", Modifier.size(15.dp), tint = colors.onSurfaceVariant)
+                    Icon(painterResource(R.drawable.ic_pin), "Pinned", Modifier.size(16.dp), tint = colors.onSurfaceVariant)
                 }
                 if (isMuted(chat)) {
-                    Icon(painterResource(R.drawable.ic_muted), "Muted", Modifier.size(15.dp), tint = colors.onSurfaceVariant)
+                    Icon(painterResource(R.drawable.ic_muted), "Muted", Modifier.size(16.dp), tint = colors.onSurfaceVariant)
                 }
                 if (chat.unreadCount > 0 || chat.me.markedUnread) {
                     val count = if (chat.unreadCount > 0) "${chat.unreadCount}" else ""
                     Text(
                         count,
-                        Modifier.background(IndigoBadge, CircleShape).defaultMinSize(minWidth = 22.dp, minHeight = 22.dp)
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                        Modifier.background(IndigoBadge, CircleShape).defaultMinSize(minWidth = 24.dp, minHeight = 24.dp)
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
                             .semantics { contentDescription = if (count.isEmpty()) "Marked unread" else "$count unread" },
                         color = androidx.compose.ui.graphics.Color.White,
                         style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,

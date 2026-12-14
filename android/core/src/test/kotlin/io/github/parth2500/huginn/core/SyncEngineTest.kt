@@ -248,4 +248,69 @@ class SyncEngineTest {
         engine.start()
         assertTrue(store.pending("p")!!.failed)
     }
+
+    @Test fun unarchivingAChatThisPhoneNeverHadFetchesIt() = engineTest { engine ->
+        cached(40, chat(1))
+        transport.reply = { event, _ ->
+            when (event) {
+                "sync" -> syncReply(40)
+                "chat.get" -> ok("chat" to chat(9).element())
+                else -> ok()
+            }
+        }
+        engine.start()
+        transport.emit(ServerEvent.Hello(1, 40))
+        transport.emit(ServerEvent.Live(Update(41, "chat.state", json("chatId" to JsonPrimitive(9), "me" to ChatState().element(), "unreadCount" to JsonPrimitive(0)))))
+        assertNotNull(store.chat(9))
+    }
+
+    @Test fun aServerThatWentBackInTimeIsLoadedAgain() = engineTest { engine ->
+        cached(900, chat(1), chat(2))
+        transport.reply = { event, _ -> if (event == "chats.list") listReply(listOf(chat(1))) else ok() }
+        engine.start()
+        transport.emit(ServerEvent.Hello(1, 40))
+        assertEquals(setOf(1L), store.chatMap.value.keys)
+        assertEquals(40L, store.lastSeq())
+    }
+
+    @Test fun aRenameReachesStoredChatsAndYou() = engineTest { engine ->
+        val before = User(7, "old", "Old", role = "admin")
+        cached(40, chat(1).copy(members = listOf(before), lastMessage = message(5)))
+        transport.reply = { event, _ -> if (event == "sync") syncReply(40) else ok() }
+        engine.start()
+        transport.emit(ServerEvent.Hello(1, 40))
+        transport.emit(ServerEvent.UserUpdated(User(7, "new", "New", "/p.png")))
+        assertEquals(listOf(User(7, "new", "New", "/p.png", "admin")), store.chat(1)?.members)
+        assertEquals("New", store.chat(1)?.lastMessage?.sender?.displayName)
+        assertNull(engine.me.value)
+        transport.emit(ServerEvent.UserUpdated(User(1, "me", "Me")))
+        assertEquals("Me", engine.me.value?.displayName)
+    }
+
+    @Test fun connectingRefreshesNamesInTheChatList() = engineTest { engine ->
+        cached(40, chat(1).copy(members = listOf(User(1, "me", "Old me"))))
+        transport.reply = { event, _ ->
+            when (event) {
+                "sync" -> syncReply(40)
+                "chats.list" -> listReply(listOf(chat(1).copy(members = listOf(User(1, "me", "New me")))))
+                else -> ok()
+            }
+        }
+        engine.start()
+        transport.emit(ServerEvent.Hello(1, 40))
+        assertEquals("New me", store.chat(1)?.members?.single()?.displayName)
+        assertEquals("New me", engine.me.value?.displayName)
+        assertEquals(Status.ONLINE, engine.status.value)
+    }
+
+    @Test fun aCacheFromAnOlderVersionIsDroppedButKeepsUnsent() = engineTest {
+        cached(40, chat(1))
+        store.putPending(Pending("p", 1, "unsent", "2026-12-14T00:00:00.000Z", false))
+        assertEquals(CACHE_VERSION, upgradeCache(store, CACHE_VERSION))
+        assertEquals(40L, store.lastSeq())
+        assertEquals(CACHE_VERSION, upgradeCache(store, null))
+        assertNull(store.lastSeq())
+        assertTrue(store.chatMap.value.isEmpty())
+        assertNotNull(store.pending("p"))
+    }
 }

@@ -31,6 +31,15 @@ private const val PROTOCOL = 1
 private const val RETRY_MS = 5_000L
 private const val DELIVERED_BATCH_MS = 500L
 
+/** Raise when a stored model changes shape or gains a field: the cache is then loaded afresh. */
+const val CACHE_VERSION = 1L
+
+/** Drops a cache written by another version, keeping unsent messages. Returns the version now stored. */
+suspend fun upgradeCache(store: ChatStore, stored: Long?): Long {
+    if (stored != CACHE_VERSION) store.clearSynced()
+    return CACHE_VERSION
+}
+
 /**
  * Keeps the store matching the server (architecture.md §4–5, and the web's chat.service.ts).
  * [scope] must run on one thread: the main thread in the app.
@@ -47,6 +56,10 @@ class SyncEngine(
     private val _hasOlder = MutableStateFlow(false)
     /** Whether the open chat has messages older than the ones stored. */
     val hasOlder: StateFlow<Boolean> = _hasOlder
+
+    private val _me = MutableStateFlow<User?>(null)
+    /** Your own name and photo, once the server has said they differ or confirmed them. */
+    val me: StateFlow<User?> = _me
 
     /** Lives from [start] to [stop]. */
     private var session: CoroutineScope? = null
@@ -149,6 +162,7 @@ class SyncEngine(
             when (event) {
                 is ServerEvent.Hello -> onHello(event)
                 is ServerEvent.Live -> onLive(event.update)
+                is ServerEvent.UserUpdated -> rename(event.user)
                 ServerEvent.Unauthorized -> end(Status.SIGNED_OUT)
                 ServerEvent.Disconnected -> {
                     retry?.cancel()
@@ -183,7 +197,14 @@ class SyncEngine(
         retry?.cancel()
         if (hello.protocol != PROTOCOL) return end(Status.UPDATE_NEEDED)
         _status.value = Status.CONNECTING
-        if (store.lastSeq() == null) load(hello.seq) else catchUp()
+        val last = store.lastSeq()
+        // Behind what we have means the server was restored from a backup: start over.
+        if (last == null || hello.seq < last) {
+            load(hello.seq)
+        } else {
+            catchUp()
+            refreshChats()
+        }
         _status.value = Status.ONLINE
         reportUndelivered()
         refreshOpenChat()
@@ -200,6 +221,16 @@ class SyncEngine(
 
     /** The whole chat list, from sequence [seq] on. Nothing is replaced until it all arrived. */
     private suspend fun load(seq: Long) {
+        val chats = allChats()
+        store.transaction {
+            store.clearSynced()
+            store.putChats(chats)
+            store.setLastSeq(seq)
+        }
+        noteMe(chats)
+    }
+
+    private suspend fun allChats(): List<Chat> {
         val chats = mutableListOf<Chat>()
         var before: JsonElement? = null
         do {
@@ -207,10 +238,34 @@ class SyncEngine(
             chats += decode(ListSerializer(Chat.serializer()), page.getValue("chats"))
             before = page["next"]?.takeUnless { it is JsonNull }
         } while (before != null)
+        return chats
+    }
+
+    /** Names and photos that changed while away aren't replayed, so the list is asked for again. */
+    private suspend fun refreshChats() {
+        val chats = try {
+            allChats()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return // the stored list will do until the next connect
+        }
+        store.transaction { store.putChats(chats) }
+        noteMe(chats)
+    }
+
+    private fun noteMe(chats: List<Chat>) {
+        chats.firstNotNullOfOrNull { chat -> chat.members.find { it.id == meId } }?.let { _me.value = it }
+    }
+
+    private suspend fun rename(user: User) {
+        if (user.id == meId) _me.value = user
+        fun User.updated() = if (id == user.id) user.copy(role = role) else this
         store.transaction {
-            store.clearSynced()
-            store.putChats(chats)
-            store.setLastSeq(seq)
+            store.putChats(store.chats().first().mapNotNull { chat ->
+                val last = chat.lastMessage?.let { it.copy(sender = it.sender?.updated()) }
+                chat.copy(members = chat.members.map { it.updated() }, lastMessage = last).takeIf { it != chat }
+            })
         }
     }
 
@@ -276,7 +331,14 @@ class SyncEngine(
                 store.removeMessages(ids)
                 if (store.chat(chatId)?.lastMessage?.id in ids) return { fetchChat(chatId) }
             }
-            "chat.state" -> store.chat(chatId())?.let { chat ->
+            "chat.state" -> {
+                val chat = store.chat(chatId())
+                if (chat == null) {
+                    // Unarchived elsewhere: the list this phone loaded never had it.
+                    val id = chatId()
+                    val back = decode<ChatState>(data.getValue("me")).archivedAt == null
+                    return if (back) ({ fetchChat(id) }) else null
+                }
                 val me = decode<ChatState>(data.getValue("me"))
                 val cleared = chat.lastMessage?.let { it.id <= me.clearedBeforeMessageId } == true
                 if (me.clearedBeforeMessageId > chat.me.clearedBeforeMessageId) {
