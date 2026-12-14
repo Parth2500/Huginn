@@ -16,6 +16,10 @@ import { AvatarComponent } from '../../../shared/avatar/avatar.component';
 import { NgClass } from '@angular/common';
 import { DisplayNamePipe } from '../../../shared/pipes/display-name.pipe';
 import { ChatService } from '../../services/chat.service';
+import { NotificationsService } from '../../services/notifications.service';
+import { dndEnd, DndChoice } from '../../helpers/notify-rules';
+import { NotificationSettings } from 'src/app/models/chat.interface';
+import { DatePipe } from '@angular/common';
 
 const MAX_SOURCE_BYTES = 15 * 1024 * 1024;
 
@@ -47,7 +51,8 @@ const LINK_OUTCOMES: Record<string, { ok: boolean; text: string }> = {
     FormsModule,
     ReactiveFormsModule,
     NgClass,
-    DisplayNamePipe
+    DisplayNamePipe,
+    DatePipe
 ],
 })
 export class ProfileEditComponent implements OnInit {
@@ -73,6 +78,34 @@ export class ProfileEditComponent implements OnInit {
     if (error) {
       this.toast.error(error);
     }
+  }
+
+  readonly notifications = inject(NotificationsService);
+  readonly settings = this.chatService.notificationSettings;
+
+  async saveNotifications(change: Partial<NotificationSettings>) {
+    const error = await this.chatService.updateNotificationSettings(change);
+    if (error) {
+      this.toast.error(error);
+    }
+  }
+
+  async toggleDevice() {
+    const on = this.notifications.enabled() && this.notifications.permission() === 'granted';
+    await (on ? this.notifications.turnOff() : this.notifications.turnOn());
+  }
+
+  setDnd(select: HTMLSelectElement) {
+    const choice = select.value as DndChoice | 'off';
+    select.value = '';
+    void this.saveNotifications({
+      dndUntil: choice === 'off' ? null : dndEnd(choice, new Date()),
+    });
+  }
+
+  dndActive(): boolean {
+    const until = this.settings().dndUntil;
+    return !!until && Date.parse(until) > Date.now();
   }
 
   readonly me = input<IUser>({});

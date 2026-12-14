@@ -12,6 +12,7 @@
           <span>New group</span>
         </button>
       </header>
+      <app-notify-banner [hasChats]="chats().length > 0" />
       <app-chat-search [chats]="chats()" [me]="user()" [onlineIds]="onlineIds()" (activeChange)="searching.set($event)"
       (openChat)="selectChat($event)" (openPerson)="openPerson($event)" (openNotes)="openPerson(user())" />
       <app-chat-list [hidden]="searching()" [me]="user()" [selectedChatId]="selectedChatId()" [onlineIds]="onlineIds()"

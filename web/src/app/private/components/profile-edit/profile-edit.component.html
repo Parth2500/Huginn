@@ -134,6 +134,86 @@
       </section>
     }
 
+    <section class="methods privacy" aria-labelledby="notify-title">
+      <h2 id="notify-title" class="label">Notifications</h2>
+      <ul>
+        <li>
+          <app-icon name="bell" />
+          <div class="method-text">
+            <span class="method-name" id="notify-device">On this device</span>
+            <span class="method-detail" id="notify-device-help">
+              @switch (notifications.permission()) {
+                @case ('denied') { Blocked in your browser. Allow them in its site settings for Huginn. }
+                @case ('unsupported') { This browser can't show notifications. }
+                @default { System notifications when Huginn is in the background or closed. }
+              }
+            </span>
+          </div>
+          <button type="button" class="switch" role="switch" (click)="toggleDevice()"
+            [attr.aria-checked]="notifications.enabled() && notifications.permission() === 'granted'"
+            [disabled]="notifications.permission() === 'denied' || notifications.permission() === 'unsupported'"
+            aria-labelledby="notify-device" aria-describedby="notify-device-help"></button>
+        </li>
+        <li>
+          <app-icon name="bell" />
+          <div class="method-text">
+            <span class="method-name" id="previews-label">Show previews</span>
+            <span class="method-detail">Sender and text. Off shows “New message”.</span>
+          </div>
+          <button type="button" class="switch" role="switch" aria-labelledby="previews-label"
+            [attr.aria-checked]="settings().notifyPreviews"
+            (click)="saveNotifications({ notifyPreviews: !settings().notifyPreviews })"></button>
+        </li>
+        <li>
+          <app-icon name="bell" />
+          <div class="method-text">
+            <span class="method-name" id="sounds-label">Sounds</span>
+          </div>
+          <button type="button" class="switch" role="switch" aria-labelledby="sounds-label"
+            [attr.aria-checked]="settings().notifySounds"
+            (click)="saveNotifications({ notifySounds: !settings().notifySounds })"></button>
+        </li>
+        <li>
+          <app-icon name="users" />
+          <div class="method-text">
+            <label class="method-name" for="group-mode">Group notifications</label>
+          </div>
+          <select id="group-mode" class="input choice" #mode
+            (change)="saveNotifications({ groupNotifyMode: mode.value === 'mentions' ? 'mentions' : 'all' })">
+            <option value="all" [selected]="settings().groupNotifyMode === 'all'">All messages</option>
+            <option value="mentions" [selected]="settings().groupNotifyMode === 'mentions'">Only replies to you</option>
+          </select>
+        </li>
+        <li>
+          <app-icon name="bell-off" />
+          <div class="method-text">
+            <span class="method-name" id="breaks-label">Replies break through mute</span>
+          </div>
+          <button type="button" class="switch" role="switch" aria-labelledby="breaks-label"
+            [attr.aria-checked]="settings().mentionsBreakMute"
+            (click)="saveNotifications({ mentionsBreakMute: !settings().mentionsBreakMute })"></button>
+        </li>
+        <li>
+          <app-icon name="bell-off" />
+          <div class="method-text">
+            <label class="method-name" for="dnd">Do not disturb</label>
+            @if (dndActive()) {
+              <span class="method-detail">Until {{ settings().dndUntil | date: 'EEE h:mm a' }}</span>
+            }
+          </div>
+          <select id="dnd" class="input choice" #dnd (change)="setDnd(dnd)">
+            <option value="" selected disabled>{{ dndActive() ? 'On' : 'Off' }}</option>
+            @if (dndActive()) {
+              <option value="off">Turn off</option>
+            }
+            <option value="1h">For 1 hour</option>
+            <option value="8h">For 8 hours</option>
+            <option value="tomorrow">Until tomorrow</option>
+          </select>
+        </li>
+      </ul>
+    </section>
+
     <section class="methods privacy" aria-labelledby="privacy-title">
       <h2 id="privacy-title" class="label">Privacy</h2>
       <ul>

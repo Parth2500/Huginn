@@ -11,7 +11,21 @@ export type MemberRole = 'owner' | 'admin' | 'member';
 export type GroupPolicy = 'all' | 'admins';
 
 /** What a system message records; each client words it for its reader (product-spec.md §3.10). */
-export type SystemEvent = { type: 'group.created'; actorId: number; title: string };
+export type SystemEvent = {
+  actorId: number;
+  /** Display names at the time, for people who have since left. */
+  names?: Record<number, string>;
+} & (
+  | { type: 'group.created'; title: string }
+  | { type: 'group.renamed'; title: string }
+  | { type: 'group.description' }
+  | { type: 'group.photo' }
+  | { type: 'group.setting'; setting: 'editInfo' | 'addMember' | 'send'; value: GroupPolicy }
+  | { type: 'group.added'; userIds: number[] }
+  | { type: 'group.removed'; userId: number }
+  | { type: 'group.role'; userId: number; role: MemberRole }
+  | { type: 'group.left' }
+);
 
 export interface ChatMessage {
   id: number;
@@ -139,6 +153,7 @@ export type OpenChat = Chat | DraftChat;
 
 export type Update =
   | { seq: number; type: 'chat.new'; data: { chat: Chat } }
+  | { seq: number; type: 'chat.removed'; data: { chatId: number } }
   | { seq: number; type: 'message.new'; data: { message: ChatMessage } }
   | { seq: number; type: 'chat.state'; data: { chatId: number; me: MyChatState; unreadCount: number } }
   | { seq: number; type: 'receipt'; data: { chatId: number } & Receipts }

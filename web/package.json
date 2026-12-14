@@ -10,7 +10,7 @@
     "start": "ng serve --host=0.0.0.0 --port 4200",
     "build": "ng build",
     "watch": "ng build --watch --configuration development",
-    "test": "ng test --watch=false"
+    "test": "ng test --watch=false && node --test sw.test.mjs"
   },
   "dependencies": {
     "@angular/cdk": "^22.2.3",

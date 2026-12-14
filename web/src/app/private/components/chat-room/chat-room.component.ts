@@ -28,7 +28,8 @@ import { AvatarComponent } from '../../../shared/avatar/avatar.component';
 import { IconComponent } from '../../../shared/icon/icon.component';
 import { InitialsPipe, TonePipe } from '../../../shared/pipes/avatar.pipes';
 import { DisplayNamePipe } from '../../../shared/pipes/display-name.pipe';
-import { chatPartner, chatTitle, draftTarget, personName, systemText } from '../../helpers/chat-display';
+import { chatPartner, chatTitle, composerNotice, draftTarget, personName, systemText } from '../../helpers/chat-display';
+import { GroupInfoComponent } from '../group-info/group-info.component';
 import { ChatService, ConnectionState } from '../../services/chat.service';
 import { MessagesStore } from '../../state/messages.store';
 import { DraftsStore } from '../../state/drafts.store';
@@ -74,6 +75,7 @@ export type StreamRow =
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(keydown.escape)': 'onEscape($event)' },
   imports: [
+    GroupInfoComponent,
     ConfirmDialogComponent,
     MessageInfoComponent,
     IconComponent,
@@ -116,6 +118,15 @@ export class ChatRoomComponent implements AfterViewInit {
   /** In a direct chat the other person stands in for the chat's avatar and name. */
   readonly partner = computed(() => chatPartner(this.chat(), this.me()));
   readonly title = computed(() => chatTitle(this.chat(), this.me()));
+  /** The open group, saved on the server (groups are never drafts). */
+  readonly group = computed(() => {
+    const chat = this.chat();
+    return chat.id !== undefined && chat.kind === 'group' ? chat : null;
+  });
+  readonly showingGroup = signal(false);
+  /** Set when you can't write here; it replaces the composer. */
+  readonly notice = computed(() => composerNotice(this.chat()));
+
   readonly otherMembers = computed(() => this.chat().members.filter((u) => u.Id !== this.me().Id));
   readonly onlineOthers = computed(() =>
     this.otherMembers().filter((u) => this.onlineIds().has(u.Id!)),

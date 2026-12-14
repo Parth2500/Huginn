@@ -55,11 +55,39 @@ export function systemText(event: SystemEvent | null, me: IUser, members: IUser[
   if (!event) {
     return 'Something changed in this chat';
   }
-  const who = (id: number) =>
-    id === me.Id ? 'You' : personName(members.find((m) => m.Id === id));
+  const name = (id: number) => {
+    const member = members.find((m) => m.Id === id);
+    return member ? personName(member) : (event.names?.[id] ?? 'Someone');
+  };
+  const actor = event.actorId === me.Id ? 'You' : name(event.actorId);
+  const object = (id: number) => (id === me.Id ? 'you' : name(id));
   switch (event.type) {
     case 'group.created':
-      return `${who(event.actorId)} created the group “${event.title}”`;
+      return `${actor} created the group “${event.title}”`;
+    case 'group.renamed':
+      return `${actor} renamed the group to “${event.title}”`;
+    case 'group.description':
+      return `${actor} changed the group description`;
+    case 'group.photo':
+      return `${actor} changed the group photo`;
+    case 'group.setting': {
+      const what = {
+        editInfo: 'who can edit group info',
+        addMember: 'who can add members',
+        send: 'who can send messages',
+      }[event.setting];
+      return `${actor} changed ${what} to ${event.value === 'all' ? 'All members' : 'Only admins'}`;
+    }
+    case 'group.added':
+      return `${actor} added ${event.userIds.map(object).join(', ')}`;
+    case 'group.removed':
+      return `${actor} removed ${object(event.userId)}`;
+    case 'group.role': {
+      const role = { owner: 'the owner', admin: 'an admin', member: 'a member' }[event.role];
+      return `${actor} made ${object(event.userId)} ${role}`;
+    }
+    case 'group.left':
+      return `${actor} left`;
   }
 }
 
@@ -98,4 +126,20 @@ export function byListOrder(a: Chat, b: Chat): number {
     return pa - pb;
   }
   return byActivity(a, b);
+}
+
+/** Why you can't write here, or null when you can. Mirrors the server's rules. */
+export function composerNotice(chat: OpenChat): string | null {
+  if (chat.id === undefined || chat.kind !== 'group') {
+    return null;
+  }
+  if (chat.me.status === 'left') {
+    return 'You left this group.';
+  }
+  if (chat.me.status === 'removed') {
+    return 'You were removed from this group.';
+  }
+  return chat.policies.send === 'admins' && chat.me.role === 'member'
+    ? 'Only admins can send messages.'
+    : null;
 }

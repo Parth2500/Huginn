@@ -1,0 +1,121 @@
+<dialog #dialog aria-labelledby="group-title" (cancel)="$event.preventDefault(); close.emit()">
+  <header>
+    <h2 id="group-title">Group info</h2>
+    <button type="button" class="icon-btn" (click)="close.emit()" aria-label="Close group info">
+      <app-icon name="x" />
+    </button>
+  </header>
+
+  <div class="identity">
+    @if (chat().avatarUrl) {
+      <img class="avatar lg" [src]="chat().avatarUrl" alt="" />
+    } @else {
+      <span class="avatar lg" [ngClass]="chat().id | tone">{{ chat().title | initials }}</span>
+    }
+    @if (canEdit()) {
+      <label class="btn btn-quiet">
+        {{ chat().avatarUrl ? 'Change photo' : 'Add photo' }}
+        <input type="file" class="visually-hidden" accept="image/jpeg,image/png,image/webp" #file
+          (change)="choosePhoto(file)" [disabled]="busy()" />
+      </label>
+    }
+    <p class="note">
+      @if (active()) { Group · {{ chat().members.length }} members · }
+      Created {{ chat().createdAt | date: 'd MMM y' }}
+    </p>
+  </div>
+
+  @if (canEdit()) {
+    <form class="info" (submit)="$event.preventDefault(); saveInfo(name.value, about.value)">
+      <label for="group-name">Name</label>
+      <input id="group-name" class="input" #name [value]="chat().title" maxlength="60" required />
+      <label for="group-about">Description</label>
+      <textarea id="group-about" class="input" #about rows="2" maxlength="500" [value]="chat().description ?? ''"></textarea>
+      <button type="submit" class="btn btn-secondary" [disabled]="busy()">Save</button>
+    </form>
+  } @else if (chat().description) {
+    <p>{{ chat().description }}</p>
+  }
+
+  @if (active()) {
+    <section aria-labelledby="members-title">
+      <h3 id="members-title">Members</h3>
+      @if (canAdd()) {
+        @if (adding()) {
+          <app-select-users [me]="me()" [users]="chosen()" [onlineIds]="onlineIds()"
+            (addUser)="choose($event)" (removeUser)="unchoose($event)" />
+          <div class="row">
+            <button type="button" class="btn btn-secondary" (click)="adding.set(false)">Cancel</button>
+            <button type="button" class="btn btn-primary" (click)="addChosen()" [disabled]="busy() || chosen().length === 0">
+              Add {{ chosen().length }} {{ chosen().length === 1 ? 'person' : 'people' }}
+            </button>
+          </div>
+        } @else {
+          <button type="button" class="btn btn-secondary" (click)="adding.set(true)">
+            <app-icon name="plus" />Add members
+          </button>
+        }
+      }
+      <ul>
+        @for (member of members(); track member.Id) {
+          <li>
+            <button type="button" class="person" (click)="openProfile.emit(member)">
+              <app-avatar [user]="member" size="sm" [online]="onlineIds().has(member.Id!)" />
+              <span>{{ member.Id === me().Id ? 'You' : (member | displayName) }}</span>
+              @if (member.role !== 'member') {
+                <span class="note">{{ member.role === 'owner' ? 'Owner' : 'Admin' }}</span>
+              }
+            </button>
+            @if (isOwner() && member.Id !== me().Id) {
+              <button type="button" class="btn btn-quiet" [disabled]="busy()"
+                (click)="act('role', { userId: member.Id, role: member.role === 'admin' ? 'member' : 'admin' })">
+                {{ member.role === 'admin' ? 'Dismiss as admin' : 'Make admin' }}
+              </button>
+            }
+            @if (canRemove(member)) {
+              <button type="button" class="btn btn-quiet" (click)="askRemove(member)"
+                [attr.aria-label]="'Remove ' + (member | displayName)">Remove</button>
+            }
+          </li>
+        }
+      </ul>
+    </section>
+
+    @if (isOwner()) {
+      <section aria-labelledby="settings-title">
+        <h3 id="settings-title">Group settings</h3>
+        @for (setting of settings; track setting.key) {
+          <label [for]="'setting-' + setting.key">{{ setting.label }}</label>
+          <select class="input" [id]="'setting-' + setting.key" #choice (change)="saveSetting(setting.key, choice.value)">
+            <option value="all" [selected]="chat().policies[setting.key] === 'all'">All members</option>
+            <option value="admins" [selected]="chat().policies[setting.key] === 'admins'">Only admins</option>
+          </select>
+        }
+      </section>
+    }
+
+    <section class="danger">
+      @if (leaving()) {
+        <label for="heir">You're the owner. Choose who takes over before you leave.</label>
+        <select id="heir" class="input" #heir (change)="heirId.set(+heir.value)">
+          @for (member of others(); track member.Id) {
+            <option [value]="member.Id" [selected]="member.Id === heirId()">{{ member | displayName }}</option>
+          }
+        </select>
+        <div class="row">
+          <button type="button" class="btn btn-secondary" (click)="leaving.set(false)">Cancel</button>
+          <button type="button" class="btn btn-danger" (click)="leaveAndTransfer()" [disabled]="busy()">Leave and transfer</button>
+        </div>
+      } @else {
+        <button type="button" class="btn btn-secondary" (click)="askLeave()">Leave group…</button>
+        @if (isOwner()) {
+          <button type="button" class="btn btn-danger" (click)="askDelete()">Delete group…</button>
+        }
+      }
+    </section>
+  }
+</dialog>
+
+@if (question(); as q) {
+  <app-confirm-dialog [title]="q.title" [body]="q.body" [action]="q.action" (confirm)="confirm()" (cancel)="question.set(null)" />
+}

@@ -26,21 +26,31 @@
           </span>
         </button>
       } @else {
-        @if (chat().kind === 'self') {
-          <span class="avatar notes"><app-icon name="bookmark"></app-icon></span>
+        @if (group(); as g) {
+          <button type="button" class="identity" (click)="showingGroup.set(true)" [attr.aria-label]="'Group info for ' + title()">
+            @if (g.avatarUrl) {
+              <img class="avatar" [src]="g.avatarUrl" alt="" />
+            } @else {
+              <span class="avatar" [ngClass]="g.id | tone">{{ g.title | initials }}</span>
+            }
+            <span class="titles">
+              <span class="title-text" role="heading" aria-level="1">{{ title() }}</span>
+              @if (typingLabel(); as typing) {
+                <span class="sub typing" aria-live="polite">
+                  <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>{{ typing }}
+                </span>
+              } @else {
+                <span class="sub">{{ g.me.status === 'active' ? statusLine() : 'Group' }}</span>
+              }
+            </span>
+          </button>
         } @else {
-          <span class="avatar" [ngClass]="chat().id | tone">{{ chat().title | initials }}</span>
-        }
-        <div class="titles">
-          <h1>{{ title() }}</h1>
-          @if (typingLabel(); as typing) {
-            <p class="typing" aria-live="polite">
-              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>{{ typing }}
-            </p>
-          } @else {
+          <span class="avatar notes"><app-icon name="bookmark"></app-icon></span>
+          <div class="titles">
+            <h1>{{ title() }}</h1>
             <p>{{ statusLine() }}</p>
-          }
-        </div>
+          </div>
+        }
       }
       @if (chat().kind === 'group') {
         <div class="people" role="group" [attr.aria-label]="membersLabel()">
@@ -184,6 +194,8 @@
         <app-icon name="trash"></app-icon>Delete
       </button>
     </div>
+  } @else if (notice(); as why) {
+    <p class="composer composer-closed" role="status">{{ why }}</p>
   } @else {
     <form class="composer" (ngSubmit)="sendMessage()">
       @if (connection() !== 'online') {
@@ -242,4 +254,9 @@
 
 @if (infoFor(); as message) {
   <app-message-info [message]="message" [direct]="chat().kind === 'direct'" (close)="closeInfo()" />
+}
+
+@if (showingGroup() && group(); as g) {
+  <app-group-info [chat]="g" [me]="me()" [onlineIds]="onlineIds()" (close)="showingGroup.set(false)"
+    (openProfile)="showingGroup.set(false); openProfile.emit($event)" />
 }

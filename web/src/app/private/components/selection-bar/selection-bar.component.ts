@@ -70,7 +70,7 @@ export class SelectionBarComponent {
     return pinned + adding > PIN_LIMIT ? `Pin: limit of ${PIN_LIMIT} reached` : null;
   });
   readonly deleteBlocked = computed(() =>
-    this.chats().some((chat) => chat.kind === 'group')
+    this.chats().some((chat) => chat.kind === 'group' && chat.me.status === 'active')
       ? 'Delete: leave a group before deleting it'
       : null,
   );
