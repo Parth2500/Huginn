@@ -47,6 +47,16 @@ class AuthTest {
         assertEquals(SignInResult.Refused("email must be an email"), signIn())
     }
 
+    @Test fun registersTheDeviceWithTheSession() {
+        server.enqueue(MockResponse().setResponseCode(204))
+        val session = Session(server.url("/").toString(), "huginn_session=abc", 1, "Asha")
+        runBlocking { auth.registerDevice(session, "token-123") }
+        val sent = server.takeRequest()
+        assertEquals("PUT /api/notifications/device HTTP/1.1", sent.requestLine)
+        assertEquals("huginn_session=abc", sent.getHeader("Cookie"))
+        assertEquals("""{"token":"token-123"}""", sent.body.readUtf8())
+    }
+
     @Test fun refusesAServerThatIsNotHuginn() {
         server.enqueue(MockResponse().setBody("<html>"))
         assertEquals(SignInResult.Refused("That doesn't look like a Huginn server."), signIn())

@@ -1,5 +1,6 @@
 package io.github.parth2500.huginn
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
+import io.github.parth2500.huginn.push.EXTRA_CHAT
 import io.github.parth2500.huginn.ui.HuginnTheme
 import io.github.parth2500.huginn.ui.Navigation
 import io.github.parth2500.huginn.ui.SignInScreen
@@ -21,6 +23,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val app = application as HuginnApp
+        // Not on a rotation, or from the recent apps list: the tap was already handled.
+        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) open(intent)
         setContent {
             HuginnTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -33,5 +37,15 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        open(intent)
+    }
+
+    private fun open(intent: Intent) {
+        val chatId = intent.getLongExtra(EXTRA_CHAT, 0)
+        if (chatId > 0) (application as HuginnApp).requestedChat = chatId
     }
 }

@@ -1,6 +1,11 @@
 package io.github.parth2500.huginn.ui
 
+import android.Manifest
+import android.content.Context
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -19,6 +24,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -26,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -34,6 +42,7 @@ import io.github.parth2500.huginn.HuginnApp
 import io.github.parth2500.huginn.R
 import io.github.parth2500.huginn.core.Session
 import io.github.parth2500.huginn.core.SyncEngine
+import io.github.parth2500.huginn.push.cancel
 
 /** Chats and You behind the bottom bar; a chat opens over them. */
 @Composable
@@ -41,9 +50,19 @@ fun Navigation(app: HuginnApp, session: Session, engine: SyncEngine) {
     var tab by rememberSaveable { mutableStateOf(0) }
     var openChat by rememberSaveable { mutableStateOf<Long?>(null) }
 
+    val context = LocalContext.current
+    AskForNotifications(app)
+    LaunchedEffect(app.requestedChat) {
+        app.requestedChat?.let {
+            openChat = it
+            app.requestedChat = null
+        }
+    }
+
     openChat?.let { chatId ->
         BackHandler { openChat = null }
-        ChatScreen(app.store, engine, session, chatId) { openChat = null }
+        LaunchedEffect(chatId) { cancel(context, chatId) }
+        key(chatId) { ChatScreen(app.store, engine, session, chatId) { openChat = null } }
         return
     }
 
@@ -79,6 +98,21 @@ fun Navigation(app: HuginnApp, session: Session, engine: SyncEngine) {
                     Text(label, color = tint, style = MaterialTheme.typography.labelMedium)
                 }
             }
+        }
+    }
+}
+
+/** Android 13 and later ask; once, after the first sign-in. */
+@Composable
+private fun AskForNotifications(app: HuginnApp) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || !app.pushAvailable) return
+    val context = LocalContext.current
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    LaunchedEffect(Unit) {
+        val asked = context.getSharedPreferences("notifications", Context.MODE_PRIVATE)
+        if (!asked.getBoolean("asked", false)) {
+            asked.edit().putBoolean("asked", true).apply()
+            ask.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 }

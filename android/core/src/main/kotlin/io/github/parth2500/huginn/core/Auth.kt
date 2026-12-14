@@ -75,6 +75,17 @@ class AuthClient(private val http: OkHttpClient) {
         }
     }
 
+    /** Tells the server where to push for this session. Failing is fine: the next start retries. */
+    suspend fun registerDevice(session: Session, token: String): Unit = withContext(Dispatchers.IO) {
+        val url = session.server.toHttpUrlOrNull()?.resolve("api/notifications/device") ?: return@withContext
+        val body = buildJsonObject { put("token", token) }.toString().toRequestBody("application/json".toMediaType())
+        val request = Request.Builder().url(url).header("Cookie", session.cookie).put(body).build()
+        try {
+            http.newCall(request).execute().close()
+        } catch (_: IOException) {
+        }
+    }
+
     /** Nest's `message`: one string, or a list from validation. */
     private fun serverMessage(body: String): String? {
         val message = runCatching { (HuginnJson.parseToJsonElement(body) as JsonObject)["message"] }.getOrNull()

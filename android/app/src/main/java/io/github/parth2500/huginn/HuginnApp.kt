@@ -8,6 +8,8 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.room.Room
+import com.google.firebase.FirebaseApp
+import com.google.firebase.messaging.FirebaseMessaging
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -19,6 +21,7 @@ import io.github.parth2500.huginn.core.Status
 import io.github.parth2500.huginn.core.SyncEngine
 import io.github.parth2500.huginn.data.HuginnDatabase
 import io.github.parth2500.huginn.data.RoomStore
+import io.github.parth2500.huginn.push.cancelAll
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
@@ -43,6 +46,17 @@ class HuginnApp : Application(), SingletonImageLoader.Factory {
         private set
     var engine by mutableStateOf<SyncEngine?>(null)
         private set
+
+    /** A chat a notification asked for; the screens take it from here. */
+    var requestedChat by mutableStateOf<Long?>(null)
+
+    /** False in a build without google-services.json. */
+    val pushAvailable get() = FirebaseApp.getApps(this).isNotEmpty()
+
+    fun registerDevice(token: String) {
+        val current = session ?: return
+        scope.launch { auth.registerDevice(current, token) }
+    }
 
     /** Photos and drawn avatars; Coil keeps them on disk, so they show offline too. */
     override fun newImageLoader(context: PlatformContext): ImageLoader =
@@ -83,6 +97,7 @@ class HuginnApp : Application(), SingletonImageLoader.Factory {
         this.session = session
         this.engine = engine
         if (foreground) engine.start()
+        if (pushAvailable) FirebaseMessaging.getInstance().token.addOnSuccessListener(::registerDevice)
         running.launch {
             engine.status.first { it == Status.SIGNED_OUT }
             // Signed out elsewhere: keep the cache for when the same person signs back in.
@@ -96,6 +111,10 @@ class HuginnApp : Application(), SingletonImageLoader.Factory {
         engine?.stop()
         engine = null
         engineScope = null
+        // Stops pushes even if the server can't be told now.
+        if (pushAvailable) FirebaseMessaging.getInstance().deleteToken()
+        requestedChat = null
+        cancelAll(this)
         scope.launch {
             // Nothing still in flight may write after the wipe.
             running.coroutineContext.job.cancelAndJoin()
