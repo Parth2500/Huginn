@@ -66,8 +66,8 @@ private fun isHidden(chat: Chat): Boolean =
     chat.me.hiddenAt?.let { Instant.parse(chat.lastActivityAt) <= Instant.parse(it) } == true
 
 /** The main list: pinned chats in the order they were pinned, then by newest activity. */
-fun visibleChats(all: List<Chat>): List<Chat> = all
-    .filter { it.me.archivedAt == null && !isHidden(it) }
+fun visibleChats(all: List<Chat>, archived: Boolean = false): List<Chat> = all
+    .filter { (it.me.archivedAt != null) == archived && !isHidden(it) }
     .sortedWith(
         compareBy<Chat> { if (it.me.pinnedAt != null) it.me.pinOrder ?: 0 else Int.MAX_VALUE }
             .thenByDescending { Instant.parse(it.lastActivityAt) }
@@ -196,4 +196,34 @@ fun sameRun(a: Stored?, b: Stored?, meId: Long, zone: ZoneId = ZoneId.systemDefa
     val (next, later) = b?.let(::parts) ?: return false
     return from == next && later.epochSecond - at.epochSecond < RUN_SECONDS &&
         at.atZone(zone).toLocalDate() == later.atZone(zone).toLocalDate()
+}
+
+enum class ChatFilter(val label: String) { ALL("All"), UNREAD("Unread"), GROUPS("Groups") }
+
+fun isUnread(chat: Chat) = chat.unreadCount > 0 || chat.me.markedUnread
+
+fun filterChats(chats: List<Chat>, filter: ChatFilter, meId: Long, query: String = ""): List<Chat> = chats.filter {
+    when (filter) {
+        ChatFilter.ALL -> true
+        ChatFilter.UNREAD -> isUnread(it)
+        ChatFilter.GROUPS -> it.kind == "group"
+    } && chatTitle(it, meId).contains(query.trim(), ignoreCase = true)
+}
+
+/** How to take [change] back, given the chat as it was; null when it can't be (as on the web). */
+fun undoOf(change: ChatChange, before: Chat, now: java.time.Instant = java.time.Instant.now()): ChatChange? = when (change) {
+    is ChatChange.Pin -> ChatChange.Pin(!change.on)
+    // Archiving unpinned it; pinning again also unarchives.
+    is ChatChange.Archive -> when {
+        !change.on -> ChatChange.Archive(true)
+        before.me.pinnedAt != null -> ChatChange.Pin(true)
+        else -> ChatChange.Archive(false)
+    }
+    is ChatChange.Mute -> when {
+        change.duration != null -> ChatChange.Mute(null)
+        // A timed mute can't be put back exactly; only "always" (years away) can.
+        before.me.mutedUntil?.let { java.time.Instant.parse(it) > now.plusSeconds(366L * 86_400) } == true -> ChatChange.Mute("always")
+        else -> null
+    }
+    else -> null
 }

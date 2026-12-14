@@ -193,6 +193,24 @@ class SyncEngine(
             chatId
         }
 
+    /** Pin, archive, mute, read, clear or delete. The result arrives as updates. Returns why not, or null. */
+    suspend fun changeState(chatIds: List<Long>, change: ChatChange): String? =
+        transport.request("chat.state", data {
+            put("chatIds", JsonArray(chatIds.map(::JsonPrimitive)))
+            when (change) {
+                is ChatChange.Pin -> put("pin", change.on)
+                is ChatChange.Archive -> put("archive", change.on)
+                is ChatChange.Mute -> put("mute", JsonPrimitive(change.duration))
+                is ChatChange.Unread -> put("unread", change.on)
+                ChatChange.Clear -> put("clear", true)
+                ChatChange.Delete -> put("delete", true)
+            }
+        }).exceptionOrNull()?.message
+
+    /** Every pinned chat id, first to last. */
+    suspend fun orderPins(chatIds: List<Long>): String? =
+        transport.request("chat.pins", data { put("chatIds", JsonArray(chatIds.map(::JsonPrimitive))) }).exceptionOrNull()?.message
+
     /** Throws away a message that never got sent. */
     suspend fun discard(clientMessageId: String) = store.transaction { store.removePending(clientMessageId) }
 
@@ -328,12 +346,14 @@ class SyncEngine(
 
     private suspend fun allChats(): List<Chat> {
         val chats = mutableListOf<Chat>()
-        var before: JsonElement? = null
-        do {
-            val page = request("chats.list") { before?.let { put("before", it) } }
-            chats += decode(ListSerializer(Chat.serializer()), page.getValue("chats"))
-            before = page["next"]?.takeUnless { it is JsonNull }
-        } while (before != null)
+        for (folder in listOf("main", "archived")) {
+            var before: JsonElement? = null
+            do {
+                val page = request("chats.list") { put("folder", folder); before?.let { put("before", it) } }
+                chats += decode(ListSerializer(Chat.serializer()), page.getValue("chats"))
+                before = page["next"]?.takeUnless { it is JsonNull }
+            } while (before != null)
+        }
         return chats
     }
 

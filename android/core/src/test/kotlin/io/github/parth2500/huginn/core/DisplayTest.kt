@@ -102,4 +102,37 @@ class DisplayTest {
         assertEquals(true, sameRun(sent("2026-12-14T10:00:00Z", sender = 1), waiting, 1, zone))
         assertEquals(false, sameRun(first, waiting, 1, zone))
     }
+
+    private fun listed(id: Long, kind: String = "direct", me: ChatState = ChatState(), unread: Int = 0, name: String = "c$id") =
+        Chat(id, kind, title = name.takeIf { kind == "group" }, members = listOf(User(1, "me"), User(id + 100, name)), me = me,
+            unreadCount = unread, lastActivityAt = "2026-12-14T10:0$id:00Z")
+
+    @Test fun theListHasFoldersFiltersAndSearch() {
+        val all = listOf(
+            listed(1, unread = 2, name = "maya"),
+            listed(2, kind = "group", name = "Launch crew"),
+            listed(3, me = ChatState(archivedAt = "2026-12-14T11:00:00Z")),
+            listed(4, me = ChatState(markedUnread = true)),
+        )
+        assertEquals(listOf(4L, 2L, 1L), visibleChats(all).map { it.id })
+        assertEquals(listOf(3L), visibleChats(all, archived = true).map { it.id })
+        assertEquals(listOf(4L, 1L), filterChats(visibleChats(all), ChatFilter.UNREAD, 1).map { it.id })
+        assertEquals(listOf(2L), filterChats(visibleChats(all), ChatFilter.GROUPS, 1).map { it.id })
+        assertEquals(listOf(2L), filterChats(visibleChats(all), ChatFilter.ALL, 1, " crew ").map { it.id })
+    }
+
+    @Test fun undoPutsThingsBackAsTheWebDoes() {
+        val now = java.time.Instant.parse("2026-12-14T10:00:00Z")
+        val plain = listed(1)
+        val pinned = listed(1, me = ChatState(pinnedAt = now.toString()))
+        val timed = listed(1, me = ChatState(mutedUntil = "2026-12-14T18:00:00Z"))
+        val forever = listed(1, me = ChatState(mutedUntil = "9999-01-01T00:00:00Z"))
+        assertEquals(ChatChange.Archive(false), undoOf(ChatChange.Archive(true), plain, now))
+        assertEquals(ChatChange.Pin(true), undoOf(ChatChange.Archive(true), pinned, now))
+        assertEquals(ChatChange.Pin(false), undoOf(ChatChange.Pin(true), plain, now))
+        assertEquals(ChatChange.Mute(null), undoOf(ChatChange.Mute("8h"), plain, now))
+        assertEquals(ChatChange.Mute("always"), undoOf(ChatChange.Mute(null), forever, now))
+        assertEquals(null, undoOf(ChatChange.Mute(null), timed, now))
+        assertEquals(null, undoOf(ChatChange.Delete, plain, now))
+    }
 }

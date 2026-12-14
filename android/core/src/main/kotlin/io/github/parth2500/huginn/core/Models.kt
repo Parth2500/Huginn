@@ -30,6 +30,17 @@ data class InfoEntry(
 @Serializable
 data class MessageInfo(val entries: List<InfoEntry>, val readCount: Int)
 
+/** One change to your own view of some chats: the server takes exactly one at a time. */
+sealed interface ChatChange {
+    data class Pin(val on: Boolean) : ChatChange
+    data class Archive(val on: Boolean) : ChatChange
+    /** "8h", "1w", "always", or null to unmute. */
+    data class Mute(val duration: String?) : ChatChange
+    data class Unread(val on: Boolean) : ChatChange
+    data object Clear : ChatChange
+    data object Delete : ChatChange
+}
+
 /** One class for every event: [type] says which of the optional fields are set. */
 @Serializable
 data class SystemEvent(

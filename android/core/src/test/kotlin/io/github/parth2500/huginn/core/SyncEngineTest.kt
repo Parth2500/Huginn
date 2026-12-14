@@ -453,4 +453,28 @@ class SyncEngineTest {
         assertEquals("abc", sent.getValue("clientMessageId").jsonPrimitive.content)
         assertEquals("2" to "hi", sent.getValue("toUserId").jsonPrimitive.content to sent.getValue("text").jsonPrimitive.content)
     }
+
+    @Test fun archivedChatsAreLoadedToo() = engineTest { engine ->
+        transport.reply = { event, data ->
+            when {
+                event != "chats.list" -> ok()
+                data["folder"]?.jsonPrimitive?.content == "archived" -> listReply(listOf(chat(2)))
+                else -> listReply(listOf(chat(1)))
+            }
+        }
+        engine.start()
+        transport.emit(ServerEvent.Hello(1, 40))
+        assertEquals(setOf(1L, 2L), store.chatMap.value.keys)
+    }
+
+    @Test fun aChangeSendsOneKeyAndAnyRefusalComesBack() = engineTest { engine ->
+        connected(engine)
+        assertNull(engine.changeState(listOf(1, 2), ChatChange.Mute(null)))
+        val sent = transport.sent("chat.state").single()
+        assertEquals(setOf("chatIds", "mute"), sent.keys)
+        assertEquals(JsonNull, sent["mute"])
+        transport.reply = { _, _ -> Result.failure(Exception("You can pin up to 5 chats.")) }
+        assertEquals("You can pin up to 5 chats.", engine.changeState(listOf(1), ChatChange.Pin(true)))
+        assertEquals("You can pin up to 5 chats.", engine.orderPins(listOf(2, 1)))
+    }
 }
