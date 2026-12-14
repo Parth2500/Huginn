@@ -44,6 +44,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.parth2500.huginn.HuginnApp
@@ -60,6 +62,7 @@ fun Navigation(app: HuginnApp, session: Session, engine: SyncEngine) {
     var tab by rememberSaveable { mutableStateOf(0) }
     var openChat by rememberSaveable { mutableStateOf<Long?>(null) }
     var newChat by rememberSaveable { mutableStateOf(false) }
+    var newGroup by rememberSaveable { mutableStateOf(false) }
     var writeTo by remember { mutableStateOf<User?>(null) }
     // The list leaves the screen while a chat is open, so what it was showing is kept here.
     val filter = rememberSaveable { mutableStateOf(ChatFilter.ALL) }
@@ -73,6 +76,7 @@ fun Navigation(app: HuginnApp, session: Session, engine: SyncEngine) {
         app.requestedChat?.let {
             openChat = it
             newChat = false
+            newGroup = false
             app.requestedChat = null
         }
     }
@@ -90,6 +94,12 @@ fun Navigation(app: HuginnApp, session: Session, engine: SyncEngine) {
             BackHandler { openChat = null }
             LaunchedEffect(chatId) { cancel(context, chatId) }
             ChatScreen(app.store, engine, session, chatId) { openChat = null }
+        } else if (newGroup) {
+            NewGroupScreen(
+                app.store, app.auth, engine, session,
+                onCreated = { newGroup = false; openChat = it },
+                onBack = { newGroup = false },
+            )
         } else if (newChat) {
             NewChatScreen(
                 app.auth, engine, session, start = writeTo,
@@ -99,10 +109,16 @@ fun Navigation(app: HuginnApp, session: Session, engine: SyncEngine) {
         } else {
             Column(Modifier.fillMaxSize().statusBarsPadding()) {
                 Box(Modifier.weight(1f)) {
-                    if (tab == 0) {
+                    if (tab == 1) {
+                        NotYet("Calls", "Calls aren't part of Huginn yet.")
+                    } else if (tab == 2) {
+                        NotYet("Contacts", "A contacts list isn't built yet. Use search on Chats to find people.")
+                    } else if (tab == 0) {
                         ChatsScreen(
                             app.store, engine, app.auth, session, filter, archived, query,
                             actions,
+                            onNewGroup = { newGroup = true },
+                            onSettings = { tab = 3 },
                             onNewChat = { writeTo = null; newChat = true },
                             onWrite = { writeTo = it; newChat = true },
                         ) { openChat = it }
@@ -119,7 +135,10 @@ fun Navigation(app: HuginnApp, session: Session, engine: SyncEngine) {
                         .semantics { }.selectableGroup(),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    listOf("Chats" to R.drawable.ic_chat, "You" to R.drawable.ic_you).forEachIndexed { index, (label, icon) ->
+                    listOf(
+                        "Chats" to R.drawable.ic_chat, "Calls" to R.drawable.ic_call,
+                        "Contacts" to R.drawable.ic_contacts, "You" to R.drawable.ic_you,
+                    ).forEachIndexed { index, (label, icon) ->
                         val selected = tab == index
                         val colors = MaterialTheme.colorScheme
                         Column(
@@ -137,6 +156,15 @@ fun Navigation(app: HuginnApp, session: Session, engine: SyncEngine) {
                 }
             }
         }
+    }
+}
+
+/** A tab whose feature hasn't been built. */
+@Composable
+private fun NotYet(title: String, body: String) {
+    Column(Modifier.fillMaxSize().padding(16.dp)) {
+        Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text(body, Modifier.padding(top = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

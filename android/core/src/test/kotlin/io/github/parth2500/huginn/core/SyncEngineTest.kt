@@ -454,6 +454,28 @@ class SyncEngineTest {
         assertEquals("2" to "hi", sent.getValue("toUserId").jsonPrimitive.content to sent.getValue("text").jsonPrimitive.content)
     }
 
+    @Test fun aNewGroupIsStoredAndItsIdReturned() = engineTest { engine ->
+        connected(engine)
+        transport.reply = { _, _ -> ok("chat" to HuginnJson.encodeToJsonElement(Chat.serializer(), chat(9))) }
+        assertEquals(9L, engine.createGroup(" Trek ", "  ", listOf(2, 3)).getOrThrow())
+        assertTrue(store.chatMap.value.containsKey(9L))
+        val sent = transport.sent("group.create").single()
+        assertEquals("Trek", sent.getValue("title").jsonPrimitive.content)
+        assertNull(sent["description"])
+        assertEquals("[2,3]", sent.getValue("memberIds").toString())
+    }
+
+    @Test fun markingAllReadSendsOnlyUnreadChatsInBatches() = engineTest { engine ->
+        connected(engine)
+        val unread = (1L..101L).map { chat(it).copy(unreadCount = 1) }
+        store.chatMap.value = (unread + chat(200)).associateBy { it.id }
+        transport.reply = { _, _ -> ok() }
+        assertNull(engine.markAllRead())
+        val sent = transport.sent("chat.state")
+        assertEquals(listOf(100, 1), sent.map { (it.getValue("chatIds") as kotlinx.serialization.json.JsonArray).size })
+        assertEquals("false", sent[0].getValue("unread").toString())
+    }
+
     @Test fun archivedChatsAreLoadedToo() = engineTest { engine ->
         transport.reply = { event, data ->
             when {

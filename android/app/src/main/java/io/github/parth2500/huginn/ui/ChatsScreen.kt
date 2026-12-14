@@ -85,7 +85,7 @@ import kotlinx.coroutines.launch
 fun ChatsScreen(
     store: ChatStore, engine: SyncEngine, auth: AuthClient, session: Session,
     filter: MutableState<ChatFilter>, archived: MutableState<Boolean>, query: MutableState<String>,
-    actions: CoroutineScope, onNewChat: () -> Unit, onWrite: (User) -> Unit, onOpen: (Long) -> Unit,
+    actions: CoroutineScope, onNewGroup: () -> Unit, onSettings: () -> Unit, onNewChat: () -> Unit, onWrite: (User) -> Unit, onOpen: (Long) -> Unit,
 ) {
     val all by remember(store) { store.chats() }.collectAsState(null)
     val status by engine.status.collectAsState()
@@ -199,6 +199,10 @@ fun ChatsScreen(
                         if (unread > 0) "Archived · $unread unread" else "Archived (${away.size})"
                     },
                     onArchived = { archived.value = true },
+                    onNewGroup = onNewGroup, onSettings = onSettings,
+                    onReadAll = if ((main + away).any(::isUnread)) {
+                        { actions.launch { engine.markAllRead()?.let(::tell) } }
+                    } else null,
                 )
             }
             StatusStrip(status)
@@ -221,7 +225,7 @@ fun ChatsScreen(
                             else "No chats on this phone yet." to ""
                         shown.isNotEmpty() -> null
                         filter.value == ChatFilter.UNREAD -> "No unread chats" to "You're all caught up."
-                        filter.value == ChatFilter.GROUPS -> "No groups yet" to "Use New group on the web to start one with two or more people."
+                        filter.value == ChatFilter.GROUPS -> "No groups yet" to "Use New group in the ⋮ menu to start one with two or more people."
                         else -> "All your chats are archived" to "Open Archived from the ⋮ menu."
                     }
                     // Keyed, so each folder and filter starts at its top.
@@ -302,6 +306,7 @@ fun ChatsScreen(
 @Composable
 private fun ListHeader(
     inArchive: Boolean, onBack: () -> Unit, onSelect: (() -> Unit)?, archivedLabel: String?, onArchived: () -> Unit,
+    onNewGroup: () -> Unit, onReadAll: (() -> Unit)?, onSettings: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     Row(
@@ -315,16 +320,18 @@ private fun ListHeader(
             if (inArchive) "Archived" else "Huginn", Modifier.weight(1f).semantics { heading() },
             style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
         )
-        if (onSelect != null || archivedLabel != null) {
+        if (!inArchive || onSelect != null) {
             Box {
                 IconButton(onClick = { menu = true }) { Icon(painterResource(R.drawable.ic_more), "More options") }
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                    if (archivedLabel != null) {
-                        DropdownMenuItem(text = { Text(archivedLabel) }, onClick = { menu = false; onArchived() })
-                    }
-                    if (onSelect != null) {
-                        DropdownMenuItem(text = { Text("Select chats") }, onClick = { menu = false; onSelect() })
-                    }
+                    @Composable
+                    fun item(label: String, enabled: Boolean = true, run: () -> Unit) =
+                        DropdownMenuItem(text = { Text(label) }, enabled = enabled, onClick = { menu = false; run() })
+                    if (!inArchive) item("New group", run = onNewGroup)
+                    if (archivedLabel != null) item(archivedLabel, run = onArchived)
+                    if (!inArchive) item("Mark all as read", enabled = onReadAll != null) { onReadAll?.invoke() }
+                    if (onSelect != null) item("Select chats", run = onSelect)
+                    if (!inArchive) item("Settings", run = onSettings)
                 }
             }
         }

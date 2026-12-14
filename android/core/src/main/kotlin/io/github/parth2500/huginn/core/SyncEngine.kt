@@ -211,6 +211,25 @@ class SyncEngine(
     suspend fun orderPins(chatIds: List<Long>): String? =
         transport.request("chat.pins", data { put("chatIds", JsonArray(chatIds.map(::JsonPrimitive))) }).exceptionOrNull()?.message
 
+    /** You and at least two others (the server's rule). Returns the new group's id. */
+    suspend fun createGroup(title: String, description: String, memberIds: List<Long>): Result<Long> =
+        transport.request("group.create", data {
+            put("title", title.trim())
+            if (description.isNotBlank()) put("description", description.trim())
+            put("memberIds", JsonArray(memberIds.map(::JsonPrimitive)))
+        }).mapCatching { reply ->
+            val chat = decode(Chat.serializer(), reply.getValue("chat"))
+            store.transaction { store.putChats(listOf(chat)) }
+            chat.id
+        }
+
+    /** Both folders, in the batches the server takes. Returns why not, or null. */
+    suspend fun markAllRead(): String? {
+        val all = store.chats().first()
+        val unread = (visibleChats(all) + visibleChats(all, archived = true)).filter(::isUnread).map { it.id }
+        return unread.chunked(100).firstNotNullOfOrNull { changeState(it, ChatChange.Unread(false)) }
+    }
+
     /** Throws away a message that never got sent. */
     suspend fun discard(clientMessageId: String) = store.transaction { store.removePending(clientMessageId) }
 
