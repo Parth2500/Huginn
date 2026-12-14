@@ -165,7 +165,7 @@ fun Navigation(app: HuginnApp, session: Session, engine: SyncEngine) {
                             onWrite = { writeTo = it; newChat = true },
                         ) { openChat = it }
                     } else {
-                        YouScreen(session, onLogOut = app::signOut)
+                        YouScreen(app.store, app.auth, session, onOpen = { openChat = it }, onLogOut = app::signOut)
                     }
                 }
                 Row(

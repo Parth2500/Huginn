@@ -44,7 +44,6 @@ import io.github.parth2500.huginn.core.plainText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -528,7 +527,7 @@ private fun Bubble(
                 val id = message.sender?.id ?: 0
                 Text(
                     personName(chat.members.find { it.id == id } ?: message.sender), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
-                    color = (if (isSystemInDarkTheme()) DarkNames else LightNames)[tone(id)],
+                    color = (if (LocalDark.current) DarkNames else LightNames)[tone(id)],
                 )
             }
         },

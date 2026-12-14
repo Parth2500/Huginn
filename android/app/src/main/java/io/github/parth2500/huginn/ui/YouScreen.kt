@@ -1,6 +1,24 @@
 package io.github.parth2500.huginn.ui
 
 import android.app.NotificationManager
+import android.content.Context
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import io.github.parth2500.huginn.core.AuthClient
+import io.github.parth2500.huginn.core.ChatStore
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.background
@@ -37,38 +55,160 @@ import io.github.parth2500.huginn.R
 import io.github.parth2500.huginn.core.Session
 import io.github.parth2500.huginn.core.pictureUrl
 
+/** docs/mockups/pages/You.html, with ChatPrefs.html behind "Chats and appearance". */
 @Composable
-fun YouScreen(session: Session, onLogOut: () -> Unit) {
+fun YouScreen(store: ChatStore, auth: AuthClient, session: Session, onOpen: (Long) -> Unit, onLogOut: () -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    var appearance by rememberSaveable { mutableStateOf(false) }
+    if (appearance) {
+        Appearance { appearance = false }
+        return
+    }
+    val chats by remember { store.chats() }.collectAsState(emptyList())
+    val bio by produceState<String?>(null, session.userId) { value = auth.profile(session, session.userId)?.bio }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(
-            Modifier.fillMaxWidth(),
+            Modifier.fillMaxWidth().padding(start = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Avatar(session.name, session.userId, 68.dp, pictureUrl(session.server, session.userId, session.avatarUrl))
-            Column {
+            Column(Modifier.weight(1f)) {
                 Text(
                     session.name, Modifier.semantics { heading() },
                     style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
                 )
-                if (session.username.isNotEmpty()) Text("@${session.username}", color = colors.onSurfaceVariant)
+                val line = listOfNotNull(session.username.takeIf { it.isNotEmpty() }?.let { "@$it" }, bio?.takeIf { it.isNotBlank() })
+                Text(line.joinToString(" · "), color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
+            IconButton(onClick = { notYet(context) }) { Icon(painterResource(R.drawable.ic_edit), "Edit profile") }
         }
         NotificationsOff()
-        Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(colors.surface)
-                .clickable(role = Role.Button, onClick = onLogOut).padding(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Icon(painterResource(R.drawable.ic_back), null, tint = colors.error)
-            Text("Log out", color = colors.error, fontWeight = FontWeight.SemiBold)
+        Card {
+            Item("Notifications", R.drawable.ic_bell) { openNotificationSettings(context) }
+            Item("Privacy and security", R.drawable.ic_lock, "later") { notYet(context) }
+            Item("Chats and appearance", R.drawable.ic_chat) { appearance = true }
+            Item("Data and storage", R.drawable.ic_file, "later") { notYet(context) }
+        }
+        Card {
+            Item("Devices", R.drawable.ic_devices, "later") { notYet(context) }
+            Item("Account", R.drawable.ic_you, "later") { notYet(context) }
+            Item("Notes to self", R.drawable.ic_bookmark) {
+                chats.find { it.kind == "self" }?.let { onOpen(it.id) }
+            }
+        }
+        Card {
+            Entry("Log out", R.drawable.ic_back, danger = true, inset = 16.dp, onClick = onLogOut)
         }
     }
 }
+
+@Composable
+private fun Item(label: String, icon: Int?, trailing: String? = null, onClick: () -> Unit) =
+    Entry(label, icon, trailing, inset = 16.dp, onClick = onClick)
+
+@Composable
+private fun Card(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface)
+            .padding(vertical = 4.dp),
+        content = content,
+    )
+}
+
+@Composable
+private fun Label(text: String) {
+    Text(
+        text, Modifier.padding(start = 16.dp, top = 8.dp).semantics { heading() },
+        style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
+    )
+}
+
+@Composable
+private fun Appearance(onBack: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    BackHandler(onBack = onBack)
+    Page("Chats and appearance", onBack) {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp).padding(bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            // What messages look like with the choices below.
+            Column(
+                Modifier.fillMaxWidth().border(1.dp, colors.outlineVariant, RoundedCornerShape(16.dp)).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text("Can we start at 4 instead?", Modifier.background(colors.surface, RoundedCornerShape(16.dp)).padding(12.dp))
+                Text(
+                    "Works for me", Modifier.align(Alignment.End).background(IndigoBadge, RoundedCornerShape(16.dp)).padding(12.dp),
+                    color = Color.White,
+                )
+            }
+            Label("Text size")
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(colors.surface).padding(8.dp).selectableGroup(),
+            ) {
+                TextSize.entries.forEach { size ->
+                    val on = Look.text == size
+                    Text(
+                        size.name.lowercase().replaceFirstChar { it.uppercase() },
+                        Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                            .background(if (on) colors.primaryContainer else colors.surface)
+                            .selectable(on, role = Role.RadioButton) { Look.set(context, text = size) }
+                            .padding(vertical = 12.dp),
+                        color = if (on) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                        textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+            Label("Theme")
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(colors.surface).padding(12.dp).selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val pale = Color(0xFFEEF1F6)
+                val deep = Color(0xFF0B1220)
+                ThemeChoice.entries.forEach { choice ->
+                    val on = Look.theme == choice
+                    val swatch = when (choice) {
+                        ThemeChoice.SYSTEM -> listOf(Color.White, deep)
+                        ThemeChoice.LIGHT -> listOf(pale, pale)
+                        ThemeChoice.DARK -> listOf(deep, deep)
+                    }
+                    Column(
+                        Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                            .border(2.dp, if (on) IndigoBadge else colors.outlineVariant, RoundedCornerShape(12.dp))
+                            .selectable(on, role = Role.RadioButton) { Look.set(context, theme = choice) }
+                            .padding(8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Row(Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(8.dp))) {
+                            swatch.forEach { Box(Modifier.weight(1f).fillMaxHeight().background(it)) }
+                        }
+                        Text(choice.name.lowercase().replaceFirstChar { it.uppercase() }, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+            Label("Chats")
+            Card {
+                Item("Enter to send", null, "later") { notYet(context) }
+                Item("Keep chats archived", null, "later") { notYet(context) }
+                Item("Swipe a chat", null, "later") { notYet(context) }
+                Item("Keyboard shortcuts", null, "later") { notYet(context) }
+            }
+        }
+    }
+}
+
+private fun openNotificationSettings(context: Context) = context.startActivity(
+    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
+)
 
 /** Shown only while Android blocks Huginn's notifications. */
 @Composable
@@ -85,12 +225,7 @@ private fun NotificationsOff() {
     val colors = MaterialTheme.colorScheme
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(colors.surface)
-            .clickable(role = Role.Button) {
-                context.startActivity(
-                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
-                )
-            }
+            .clickable(role = Role.Button) { openNotificationSettings(context) }
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {

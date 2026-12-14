@@ -59,6 +59,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.parth2500.huginn.R
 import io.github.parth2500.huginn.core.groupPictureUrl
@@ -87,7 +88,7 @@ private fun date(iso: String, pattern: String) =
     Instant.parse(iso).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern(pattern, Locale.ENGLISH))
 
 /** For what the mockups show and Huginn can't do yet. */
-private fun notYet(context: Context) = Toast.makeText(context, "Not available yet.", Toast.LENGTH_SHORT).show()
+internal fun notYet(context: Context) = Toast.makeText(context, "Not available yet.", Toast.LENGTH_SHORT).show()
 
 private fun report(context: Context, problem: String?) {
     if (problem == null) return
@@ -111,7 +112,7 @@ private fun Confirm(ask: Ask, onDismiss: () -> Unit) {
 
 /** Back, an optional title, and whatever sits on the right. */
 @Composable
-private fun Page(title: String?, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}, content: @Composable () -> Unit) {
+internal fun Page(title: String?, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}, content: @Composable () -> Unit) {
     Column(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
             .statusBarsPadding().navigationBarsPadding().imePadding(),
@@ -174,14 +175,14 @@ private fun RowScope.MuteTile(chat: Chat, onMute: (String?) -> Unit) {
 }
 
 @Composable
-private fun Entry(label: String, icon: Int, trailing: String? = null, danger: Boolean = false, onClick: () -> Unit) {
+internal fun Entry(label: String, icon: Int?, trailing: String? = null, danger: Boolean = false, inset: Dp = 28.dp, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val tint = if (danger) colors.error else colors.onBackground
     Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 52.dp).padding(horizontal = 28.dp),
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 52.dp).padding(horizontal = inset),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Icon(painterResource(icon), null, tint = tint)
+        icon?.let { Icon(painterResource(it), null, tint = tint) }
         Text(label, Modifier.weight(1f), color = tint, fontWeight = FontWeight.SemiBold)
         trailing?.let { Text(it, color = colors.onSurfaceVariant) }
     }

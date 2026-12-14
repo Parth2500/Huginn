@@ -1,6 +1,18 @@
 package io.github.parth2500.huginn.ui
 
+import android.app.Activity
+import android.content.Context
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Density
+import androidx.core.view.WindowCompat
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -46,7 +58,36 @@ private val Dark = darkColorScheme(
 
 /** The read tick on the page: cyan, so it stands apart from the grey of "delivered". */
 @Composable
-fun readTick() = if (isSystemInDarkTheme()) Color(0xFF22D3EE) else Color(0xFF0284C7)
+fun readTick() = if (LocalDark.current) Color(0xFF22D3EE) else Color(0xFF0284C7)
+
+/** Whether the colours on screen are the dark ones: the phone's setting, unless overridden. */
+val LocalDark = staticCompositionLocalOf { true }
+
+enum class ThemeChoice { SYSTEM, LIGHT, DARK }
+
+enum class TextSize(val scale: Float) { SMALL(0.9f), DEFAULT(1f), LARGE(1.15f) }
+
+/** How this phone shows Huginn. Not synced: it is about the screen in your hand. */
+object Look {
+    var theme by mutableStateOf(ThemeChoice.SYSTEM)
+        private set
+    var text by mutableStateOf(TextSize.DEFAULT)
+        private set
+
+    fun load(context: Context) {
+        val saved = prefs(context)
+        theme = ThemeChoice.entries.find { it.name == saved.getString("theme", null) } ?: ThemeChoice.SYSTEM
+        text = TextSize.entries.find { it.name == saved.getString("text", null) } ?: TextSize.DEFAULT
+    }
+
+    fun set(context: Context, theme: ThemeChoice = this.theme, text: TextSize = this.text) {
+        this.theme = theme
+        this.text = text
+        prefs(context).edit().putString("theme", theme.name).putString("text", text.name).apply()
+    }
+
+    private fun prefs(context: Context) = context.getSharedPreferences("appearance", Context.MODE_PRIVATE)
+}
 
 @OptIn(ExperimentalTextApi::class)
 private val Figtree = FontFamily(
@@ -68,5 +109,26 @@ private val Type = Typography().run {
 
 @Composable
 fun HuginnTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) Dark else Light, typography = Type, content = content)
+    val dark = when (Look.theme) {
+        ThemeChoice.SYSTEM -> isSystemInDarkTheme()
+        ThemeChoice.LIGHT -> false
+        ThemeChoice.DARK -> true
+    }
+    // The status and navigation bar icons follow the colours under them.
+    val view = LocalView.current
+    SideEffect {
+        (view.context as? Activity)?.window?.let {
+            val bars = WindowCompat.getInsetsController(it, view)
+            bars.isAppearanceLightStatusBars = !dark
+            bars.isAppearanceLightNavigationBars = !dark
+        }
+    }
+    // On top of the phone's own font size, not instead of it.
+    val density = LocalDensity.current
+    CompositionLocalProvider(
+        LocalDark provides dark,
+        LocalDensity provides Density(density.density, density.fontScale * Look.text.scale),
+    ) {
+        MaterialTheme(colorScheme = if (dark) Dark else Light, typography = Type, content = content)
+    }
 }
