@@ -66,6 +66,9 @@ import io.github.parth2500.huginn.core.filterChats
 import io.github.parth2500.huginn.core.isUnread
 import io.github.parth2500.huginn.core.personName
 import kotlinx.coroutines.delay
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import io.github.parth2500.huginn.core.isMuted
+import io.github.parth2500.huginn.core.pinBlocked
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.SnackbarDuration
@@ -95,6 +98,8 @@ fun ChatsScreen(
     // Null when not selecting; empty right after "Select chats".
     var picked by remember { mutableStateOf<Set<Long>?>(null) }
     val selecting = picked != null && term.isEmpty()
+    // The one row left open on its Pin and Mute buttons.
+    var swiped by remember { mutableStateOf<Long?>(null) }
     var confirming by remember { mutableStateOf<Pair<List<Chat>, ChatChange>?>(null) }
 
     val main = remember(all) { visibleChats(all.orEmpty()) }
@@ -136,6 +141,28 @@ fun ChatsScreen(
                 }
             }
         }
+    }
+
+    /** What swiping a row does, as on the web: left archives, right offers Pin and Mute. */
+    fun swipesFor(chat: Chat): Pair<Swipe, List<Swipe>> {
+        val archive = if (inArchive) {
+            Swipe("Unarchive", R.drawable.ic_unarchive) { change(listOf(chat), ChatChange.Archive(false), "Chat moved back to your chats.") }
+        } else {
+            Swipe("Archive", R.drawable.ic_archive) { change(listOf(chat), ChatChange.Archive(true), "Chat archived.") }
+        }
+        val pinned = chat.me.pinnedAt != null
+        val pin = Swipe(if (pinned) "Unpin" else "Pin", if (pinned) R.drawable.ic_pin_off else R.drawable.ic_pin) {
+            if (!pinned && pinBlocked(all.orEmpty(), listOf(chat))) {
+                tell("You can pin up to 5 chats.")
+            } else {
+                change(listOf(chat), ChatChange.Pin(!pinned), if (pinned) "Chat unpinned." else "Chat pinned.")
+            }
+        }
+        val muted = isMuted(chat)
+        val mute = Swipe(if (muted) "Unmute" else "Mute", if (muted) R.drawable.ic_bell else R.drawable.ic_muted) {
+            change(listOf(chat), ChatChange.Mute(if (muted) null else "always"), if (muted) "Chat unmuted." else "Chat muted.")
+        }
+        return archive to listOf(pin, mute)
     }
 
     BackHandler(selecting || term.isNotEmpty() || inArchive) {
@@ -221,12 +248,31 @@ fun ChatsScreen(
                                 }
                             }
                             items(shown, key = { it.id }) {
+                                val (archive, buttons) = swipesFor(it)
                                 Box(Modifier.animateItem()) {
-                                    ChatRow(
-                                        it, session, online, picked = if (selecting) it.id in picked.orEmpty() else null,
-                                        onPick = { toggle(it.id) },
-                                        onClick = { if (selecting) toggle(it.id) else onOpen(it.id) },
-                                    )
+                                    SwipeRow(
+                                        enabled = !selecting, open = swiped == it.id,
+                                        onOpen = { open -> if (open) swiped = it.id else if (swiped == it.id) swiped = null },
+                                        archive = archive, buttons = buttons,
+                                    ) {
+                                        ChatRow(
+                                            it, session, online, picked = if (selecting) it.id in picked.orEmpty() else null,
+                                            onPick = {
+                                                swiped = null
+                                                toggle(it.id)
+                                            },
+                                            swipes = (listOf(archive) + buttons).map { swipe ->
+                                                CustomAccessibilityAction(swipe.label) { swipe.run(); true }
+                                            },
+                                            onClick = {
+                                                when {
+                                                    selecting -> toggle(it.id)
+                                                    swiped != null -> swiped = null // a tap closes a swiped-open row
+                                                    else -> onOpen(it.id)
+                                                }
+                                            },
+                                        )
+                                    }
                                 }
                             }
                             if (empty != null) item("empty") { EmptyNote(empty.first, empty.second) }

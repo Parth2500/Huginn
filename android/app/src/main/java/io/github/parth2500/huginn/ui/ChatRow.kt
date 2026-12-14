@@ -19,7 +19,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -41,7 +43,10 @@ import io.github.parth2500.huginn.core.tick
 @Composable
 fun ChatRow(
     chat: Chat, session: Session, online: Set<Long>, picked: Boolean? = null,
-    onPick: (() -> Unit)? = null, onClick: () -> Unit,
+    onPick: (() -> Unit)? = null,
+    /** What the swipes do, for those who can't swipe. */
+    swipes: List<CustomAccessibilityAction> = emptyList(),
+    onClick: () -> Unit,
 ) {
     val meId = session.userId
     val colors = MaterialTheme.colorScheme
@@ -50,7 +55,10 @@ fun ChatRow(
         Modifier.fillMaxWidth()
             .background(if (picked == true) colors.primaryContainer else Color.Transparent)
             .combinedClickable(onClick = onClick, onLongClickLabel = onPick?.let { "Select" }, onLongClick = onPick)
-            .semantics { if (picked != null) selected = picked }
+            .semantics {
+                if (picked != null) selected = picked
+                customActions = swipes
+            }
             .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
