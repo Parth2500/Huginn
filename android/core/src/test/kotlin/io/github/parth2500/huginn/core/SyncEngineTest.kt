@@ -476,6 +476,18 @@ class SyncEngineTest {
         assertEquals("false", sent[0].getValue("unread").toString())
     }
 
+    @Test fun groupPermissionsAreSentAsTheServerWordsThem() = engineTest { engine ->
+        connected(engine)
+        transport.reply = { _, _ -> ok() }
+        assertNull(engine.groupPermissions(9, editInfoAdmins = true, addMemberAdmins = false, sendAdmins = false))
+        val sent = transport.sent("group.settings").single()
+        assertEquals("9", sent.getValue("chatId").jsonPrimitive.content)
+        assertEquals(
+            listOf("admins", "all", "all"),
+            listOf("editInfo", "addMember", "send").map { sent.getValue(it).jsonPrimitive.content },
+        )
+    }
+
     @Test fun archivedChatsAreLoadedToo() = engineTest { engine ->
         transport.reply = { event, data ->
             when {

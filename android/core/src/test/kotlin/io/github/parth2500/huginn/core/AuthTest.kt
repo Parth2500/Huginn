@@ -57,6 +57,19 @@ class AuthTest {
         assertEquals("""{"token":"token-123"}""", sent.body.readUtf8())
     }
 
+    @Test fun uploadsAGroupPhotoAsTheServerExpects() {
+        server.enqueue(MockResponse().setResponseCode(204))
+        server.enqueue(MockResponse().setResponseCode(400))
+        val session = Session(server.url("/").toString(), "huginn_session=abc", 1, "Asha")
+        val jpeg = byteArrayOf(-1, -40, -1)
+        assertEquals(true, runBlocking { auth.uploadGroupPhoto(session, 9, jpeg) })
+        val sent = server.takeRequest()
+        assertEquals("POST /api/chats/9/photo HTTP/1.1", sent.requestLine)
+        assertEquals("huginn_session=abc", sent.getHeader("Cookie"))
+        assertEquals(true, sent.body.readUtf8().contains("name=\"avatar\""))
+        assertEquals(false, runBlocking { auth.uploadGroupPhoto(session, 9, jpeg) })
+    }
+
     @Test fun refusesAServerThatIsNotHuginn() {
         server.enqueue(MockResponse().setBody("<html>"))
         assertEquals(SignInResult.Refused("That doesn't look like a Huginn server."), signIn())

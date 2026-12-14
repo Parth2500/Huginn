@@ -223,6 +223,17 @@ class SyncEngine(
             chat.id
         }
 
+    /** Who may change the group's info, add people and send. Returns why not, or null. */
+    suspend fun groupPermissions(chatId: Long, editInfoAdmins: Boolean, addMemberAdmins: Boolean, sendAdmins: Boolean): String? {
+        fun who(adminsOnly: Boolean) = if (adminsOnly) "admins" else "all"
+        return transport.request("group.settings", data {
+            put("chatId", chatId)
+            put("editInfo", who(editInfoAdmins))
+            put("addMember", who(addMemberAdmins))
+            put("send", who(sendAdmins))
+        }).exceptionOrNull()?.message
+    }
+
     /** Both folders, in the batches the server takes. Returns why not, or null. */
     suspend fun markAllRead(): String? {
         val all = store.chats().first()

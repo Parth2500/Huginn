@@ -12,6 +12,7 @@ import kotlinx.serialization.json.put
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -64,6 +65,20 @@ class AuthClient(private val http: OkHttpClient) {
                 SignInResult.Unreachable
             }
         }
+
+    /** Puts [jpeg] (under 512 KB, the server's limit) on a group. */
+    suspend fun uploadGroupPhoto(session: Session, chatId: Long, jpeg: ByteArray): Boolean = withContext(Dispatchers.IO) {
+        val url = session.server.toHttpUrlOrNull()?.resolve("api/chats/$chatId/photo") ?: return@withContext false
+        val body = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("avatar", "photo.jpg", jpeg.toRequestBody("image/jpeg".toMediaType()))
+            .build()
+        val request = Request.Builder().url(url).header("Cookie", session.cookie).post(body).build()
+        try {
+            http.newCall(request).execute().use { it.isSuccessful }
+        } catch (_: IOException) {
+            false
+        }
+    }
 
     /** People whose username contains [query]. Null when the search couldn't be made. */
     suspend fun searchUsers(session: Session, query: String): List<User>? = withContext(Dispatchers.IO) {

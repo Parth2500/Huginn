@@ -310,7 +310,8 @@ private fun Header(chat: Chat?, session: Session, onBack: () -> Unit, status: St
             } else {
                 Avatar(
                     title, if (chat.kind == "direct") partner?.id ?: chat.id else chat.id, 48.dp,
-                    partner?.takeIf { chat.kind == "direct" }?.let { pictureUrl(session.server, it.id, it.avatarUrl) },
+                    partner?.takeIf { chat.kind == "direct" }?.let { pictureUrl(session.server, it.id, it.avatarUrl) }
+                        ?: chat.avatarUrl?.let { pictureUrl(session.server, chat.id, it) },
                 )
             }
             Column {

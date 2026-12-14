@@ -68,7 +68,11 @@ fun ChatRow(
             if (chat.kind == "self") {
                 NotesAvatar()
             } else {
-                Avatar(title, partner?.id ?: chat.id, picture = partner?.let { pictureUrl(session.server, it.id, it.avatarUrl) })
+                Avatar(
+                    title, partner?.id ?: chat.id,
+                    picture = partner?.let { pictureUrl(session.server, it.id, it.avatarUrl) }
+                        ?: chat.avatarUrl?.let { pictureUrl(session.server, chat.id, it) },
+                )
             }
             // The tick takes the online dot's corner while the chat is selected.
             if (picked == true) {

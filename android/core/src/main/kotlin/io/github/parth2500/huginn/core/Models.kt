@@ -109,6 +109,7 @@ data class Chat(
     val receipts: Receipts = Receipts(),
     val policies: Policies = Policies(),
     val lastActivityAt: String,
+    val avatarUrl: String? = null,
 )
 
 @Serializable
