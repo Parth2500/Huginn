@@ -11,6 +11,9 @@ FROM development AS build
 RUN pnpm run build
 
 # Static files only; serve them from any web server or CDN behind the API's reverse proxy.
-FROM nginx:alpine AS production
+FROM docker.io/library/nginx:alpine AS production
 COPY --from=build /huginn/web/dist/huginn/browser /usr/share/nginx/html
+# A template, so the image fills in the container's own DNS server.
+ENV NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
+COPY nginx.conf /etc/nginx/templates/default.conf.template
 EXPOSE 80

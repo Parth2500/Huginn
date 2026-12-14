@@ -18,7 +18,7 @@ async function show(notice) {
     tag,
     renotify: true,
     silent: notice.silent ?? notice.sound === false,
-    icon: 'favicon.svg',
+    icon: 'icon-192.png',
     data: { chatId, messageId: notice.messageId, count },
   });
 }

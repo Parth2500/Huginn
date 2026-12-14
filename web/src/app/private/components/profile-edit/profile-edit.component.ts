@@ -111,6 +111,8 @@ export class ProfileEditComponent implements OnInit {
   readonly me = input<IUser>({});
   readonly saved = output<IUser>();
   readonly close = output<void>();
+  /** Phones have no account bar, so signing out lives here too. */
+  readonly logout = output<void>();
 
   profile: IUser | null = null;
   saving = false;

@@ -553,7 +553,8 @@ export class ChatRoomComponent implements AfterViewInit {
       return;
     }
     el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+    // The height includes the border, scrollHeight doesn't: without it the box always scrolls.
+    el.style.height = `${Math.min(el.scrollHeight + el.offsetHeight - el.clientHeight, 160)}px`;
   }
 
   onStreamScroll() {

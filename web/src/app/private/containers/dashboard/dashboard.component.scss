@@ -89,6 +89,38 @@
 .me .avatar { --ring: color-mix(in srgb, var(--side-bg) 70%, #000); }
 
 
+/* Phone only: the tab bar, the New message button and screen, and People. */
+
+.tabs, .fab, .net, .people { display: none; }
+
+.compose { display: flex; flex-direction: column; flex: 1; min-height: 0; background: var(--surface); }
+.compose-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 64px;
+  flex: none;
+  padding: 0 12px 0 4px;
+  border-bottom: 1px solid var(--line);
+  h1 { font-size: 16px; font-weight: 700; }
+}
+.compose-body { flex: 1; overflow-y: auto; }
+.row-text { display: grid; line-height: 1.3; small { font-weight: 400; font-size: 13px; color: var(--text-2); } }
+.compose-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 8px 16px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  &:hover { background: var(--surface-2); }
+}
+
 /* Detail */
 
 .detail {
@@ -103,13 +135,80 @@
 }
 
 @media (max-width: 767px) {
-  .shell { grid-template-columns: 1fr; }
+  .shell { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto; background: var(--side-bg); }
   .detail { display: none; }
   .shell.detail-open {
     .sidebar { display: none; }
     .detail { display: flex; }
+    .tabs { display: none; }
   }
-  /* No rooms yet on a phone: the start-chat guide is the screen, between the header and the account bar. */
+  .shell.on-you {
+    background: var(--surface);
+    .tabs { display: flex; }
+  }
+  .side-head .new-room, .me { display: none; }
+  .net { display: block; font-size: 12px; color: #fcd34d; }
+  .sidebar { position: relative; }
+  .shell.tab-people {
+    background: var(--surface);
+    app-notify-banner, app-chat-search, app-chat-list, .fab { display: none; }
+    .people { display: block; flex: 1; min-height: 0; overflow-y: auto; background: var(--surface); }
+  }
+  .shell.searching .fab, .sidebar:has(.room-list.selecting) .fab { display: none; }
+  .fab {
+    display: grid;
+    place-items: center;
+    position: absolute;
+    right: 16px;
+    bottom: 12px;
+    width: 56px;
+    height: 56px;
+    border: 0;
+    border-radius: var(--radius-l);
+    background: var(--accent);
+    color: var(--on-accent);
+    box-shadow: var(--shadow-2);
+    cursor: pointer;
+  }
+  .tabs {
+    display: flex;
+    gap: 4px;
+    margin: 6px 12px calc(8px + env(safe-area-inset-bottom));
+    padding: 4px;
+    border: 1px solid var(--line);
+    border-radius: 99px;
+    background: var(--surface);
+    box-shadow: var(--shadow-2);
+    button {
+      position: relative;
+      display: grid;
+      justify-items: center;
+      gap: 2px;
+      flex: 1;
+      min-height: 48px;
+      padding: 4px 0;
+      border: 0;
+      border-radius: 99px;
+      background: transparent;
+      color: var(--text-2);
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button[aria-current] { background: var(--accent-soft); color: var(--accent-ink); }
+    .dot {
+      position: absolute;
+      top: 2px;
+      left: 55%;
+      min-width: 18px;
+      padding: 0 5px;
+      border-radius: 99px;
+      background: var(--accent);
+      color: var(--on-accent);
+      font-size: 11px;
+    }
+  }
+  /* No rooms yet on a phone: the start-chat guide is the screen, between the header and the tab bar. */
   .shell.empty-start {
     display: flex;
     flex-direction: column;
@@ -117,7 +216,9 @@
     .side-head { order: 1; background: var(--side-bg); color: var(--side-text); }
     app-chat-search { order: 2; background: var(--side-bg); padding-bottom: 8px; }
     .detail { display: flex; order: 3; flex: 1; min-height: 0; }
-    .me { order: 4; color: var(--side-text); }
+    .tabs { order: 4; }
+    .fab { position: fixed; bottom: 84px; z-index: 1; }
+    .detail { padding-bottom: 72px; }
     app-chat-list { display: none; }
     &.searching .detail { display: none; }
   }

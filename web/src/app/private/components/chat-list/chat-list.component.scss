@@ -142,6 +142,13 @@
 .row:focus-within .when,
 .row.menu-open .when { visibility: hidden; }
 .row:has(.room.active) .row-menu { background: rgb(255 255 255 / 18%); color: #fff; }
+/* Touch has no hover, and a tap leaves one behind: long-press selects instead. */
+@media (hover: none) {
+  .row-menu { display: none; }
+  .row:hover .when,
+  .row:focus-within .when,
+  .row.menu-open .when { visibility: visible; }
+}
 
 /* The Archived folder row and view. */
 .folder-row { margin-bottom: 2px; }
@@ -200,3 +207,8 @@
 }
 
 img.avatar { object-fit: cover; }
+
+/* The last row scrolls clear of the New message button. */
+@media (max-width: 767px) {
+  .room-list:not(.selecting) { padding-bottom: 80px; }
+}

@@ -144,8 +144,10 @@ export class SelectionBarComponent {
   }
 
   private async run(change: ChatStateChange, done?: string, undo?: () => Promise<void>) {
-    const error = await this.chatService.changeState(this.ids(), change);
+    const ids = this.ids();
+    // Before waiting: rows that leave the list take this bar with them, and nothing would end it.
     this.done.emit();
+    const error = await this.chatService.changeState(ids, change);
     if (error) {
       this.toast.error(error);
     } else if (done && undo) {

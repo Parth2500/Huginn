@@ -17,6 +17,19 @@ export function chatPartner(chat: OpenChat | undefined | null, me: IUser): IUser
   return chat.members.find((u) => u.Id !== me.Id);
 }
 
+/** Everyone you share a chat with, once each, by name (decisions.md: contacts aren't saved). */
+export function contacts(chats: Chat[], me: IUser): IUser[] {
+  const found = new Map<number, IUser>();
+  for (const chat of chats) {
+    for (const user of chat.members) {
+      if (user.Id !== undefined && user.Id !== me.Id) {
+        found.set(user.Id, user);
+      }
+    }
+  }
+  return [...found.values()].sort((a, b) => personName(a).localeCompare(personName(b)));
+}
+
 /** A person's shown name: their display name, or their username. */
 export function personName(user: IUser | undefined | null): string {
   return user?.displayName || user?.username || 'Someone';

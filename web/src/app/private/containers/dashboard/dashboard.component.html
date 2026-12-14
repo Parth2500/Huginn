@@ -1,22 +1,40 @@
-<div class="shell" [class.detail-open]="detailOpen()"
-    [class.empty-start]="loaded() && chats().length === 0 && !detailOpen()" [class.searching]="searching()">
+<div class="shell" [class.detail-open]="detailOpen()" [class.on-you]="editingProfile()"
+    [class.tab-people]="tab() === 'people'"
+    [class.empty-start]="loaded() && chats().length === 0 && !detailOpen() && tab() === 'chats'"
+    [class.searching]="searching()">
     <aside class="sidebar" aria-label="Chats">
       <header class="side-head">
         <div class="brand">
           <app-logo />
           <span>Huginn</span>
         </div>
+        @if (connection() !== 'online') {
+          <span class="net" role="status">{{ connection() === 'connecting' ? 'Connecting…' : 'Offline, retrying' }}</span>
+        }
         <button type="button" class="new-room" (click)="openCreate()" [class.active]="creating()"
           [attr.aria-pressed]="creating()">
           <app-icon name="users" />
           <span>New group</span>
         </button>
       </header>
+      @if (tab() === 'people') {
+        <section class="people" aria-label="People">
+          <button type="button" class="compose-row" (click)="openCreate()">
+            <span class="avatar notes"><app-icon name="users" /></span>
+            <span class="row-text"><span>New group</span><small>Pick people, then name it</small></span>
+          </button>
+          <app-contacts [chats]="chats()" [me]="user()" [onlineIds]="onlineIds()" [byPresence]="true"
+            (pick)="openPerson($event)" />
+        </section>
+      }
       <app-notify-banner [hasChats]="chats().length > 0" />
       <app-chat-search [chats]="chats()" [me]="user()" [onlineIds]="onlineIds()" (activeChange)="searching.set($event)"
       (openChat)="selectChat($event)" (openPerson)="openPerson($event)" (openNotes)="openPerson(user())" />
       <app-chat-list [hidden]="searching()" [me]="user()" [selectedChatId]="selectedChatId()" [onlineIds]="onlineIds()"
         (open)="selectChat($event)" (closeSelected)="closeChat()" />
+      <button type="button" class="fab" (click)="openCompose()" aria-label="New message">
+        <app-icon name="plus" />
+      </button>
       <footer class="me">
         <button type="button" class="me-button" (click)="openProfileEditor()" [class.active]="editingProfile()"
           aria-label="Edit your profile" title="Edit your profile">
@@ -35,18 +53,40 @@
     </aside>
     <main class="detail">
       @if (editingProfile()) {
-        <app-profile-edit [me]="user()" (saved)="onProfileSaved($event)" (close)="closeProfileEditor()" />
+        <app-profile-edit [me]="user()" (saved)="onProfileSaved($event)" (close)="closeProfileEditor()"
+          (logout)="logout()" />
       }
       @if (creating() && !editingProfile()) {
-        <app-create-room [me]="user()" [onlineIds]="onlineIds()"
-          (created)="onCreated($event)" (cancel)="closeCreate()" />
+        <app-create-room [me]="user()" [onlineIds]="onlineIds()" [contacts]="people()"
+          (created)="onCreated($event)" (cancel)="cancelCreate()" />
       }
-      @if (!creating() && !editingProfile() && openChat(); as chat) {
+      @if (composing() && !creating() && !editingProfile()) {
+        <section class="compose" aria-labelledby="compose-title">
+          <header class="compose-head">
+            <button type="button" class="icon-btn" (click)="closeCompose()" aria-label="Back to chats">
+              <app-icon name="arrow-left" />
+            </button>
+            <h1 id="compose-title">New message</h1>
+          </header>
+          <div class="compose-body">
+            <button type="button" class="compose-row" (click)="openCreate()">
+              <span class="avatar notes"><app-icon name="users" /></span>
+              <span class="row-text"><span>New group</span><small>Pick people, then name it</small></span>
+            </button>
+            <button type="button" class="compose-row" (click)="openPerson(user())">
+              <span class="avatar notes"><app-icon name="bookmark" /></span>
+              <span class="row-text"><span>Notes to self</span><small>Write to yourself</small></span>
+            </button>
+            <app-contacts [chats]="chats()" [me]="user()" [onlineIds]="onlineIds()" (pick)="openPerson($event)" />
+          </div>
+        </section>
+      }
+      @if (!creating() && !composing() && !editingProfile() && openChat(); as chat) {
         <app-chat-room [chat]="chat" [me]="user()"
           [onlineIds]="onlineIds()" [connection]="connection()" (back)="closeChat()"
           (openProfile)="openProfile($event)" />
       }
-      @if (!creating() && !editingProfile() && !openChat()) {
+      @if (!creating() && !composing() && !editingProfile() && !openChat()) {
         <app-start-chat [me]="user()" [hasRooms]="chats().length > 0"
         [onlineIds]="onlineIds()" (pick)="openPerson($event)" (openNotes)="openPerson(user())" />
       }
@@ -56,4 +96,21 @@
         (close)="profileUser.set(null)" (message)="messageFromProfile($event)" />
       }
     </main>
+    <nav class="tabs" aria-label="Sections">
+      <button type="button" (click)="showTab('chats')" [attr.aria-current]="!editingProfile() && tab() === 'chats' ? 'page' : null">
+        <app-icon name="message" />
+        <span>Chats</span>
+        @if (unread() > 0) {
+          <span class="dot tabular" [attr.aria-label]="unread() + ' unread'">{{ unread() > 99 ? '99+' : unread() }}</span>
+        }
+      </button>
+      <button type="button" (click)="showTab('people')" [attr.aria-current]="!editingProfile() && tab() === 'people' ? 'page' : null">
+        <app-icon name="users" />
+        <span>People</span>
+      </button>
+      <button type="button" (click)="openProfileEditor()" [attr.aria-current]="editingProfile() ? 'page' : null">
+        <app-avatar [user]="user()" size="xs" />
+        <span>You</span>
+      </button>
+    </nav>
   </div>

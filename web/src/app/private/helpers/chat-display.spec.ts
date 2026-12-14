@@ -1,6 +1,6 @@
 import { Chat } from 'src/app/models/chat.interface';
 import { IUser } from 'src/app/models/user.interface';
-import { byActivity, byListOrder, chatPartner, chatTitle, composerNotice, draftTarget, isHidden, isMuted, mutedForever, personName, plainText, systemText, withUpdatedUser } from './chat-display';
+import { byActivity, byListOrder, chatPartner, contacts, chatTitle, composerNotice, draftTarget, isHidden, isMuted, mutedForever, personName, plainText, systemText, withUpdatedUser } from './chat-display';
 
 const me: IUser = { Id: 1, username: 'maya' };
 const sam: IUser = { Id: 2, username: 'sam', displayName: 'Sam Rivera' };
@@ -162,5 +162,16 @@ describe('group lines and limits', () => {
     expect(composerNotice(group('active', 'member', 'admins'))).toBe('Only admins can send messages.');
     expect(composerNotice(group('active', 'admin', 'admins'))).toBeNull();
     expect(composerNotice(group('removed', 'member'))).toBe('You were removed from this group.');
+  });
+});
+
+describe('contacts', () => {
+  it('lists each person you share a chat with once, by name, without you', () => {
+    const zed: IUser = { Id: 3, username: 'zed', displayName: 'Ana Zed' };
+    const chats = [
+      makeChat({}),
+      makeChat({ id: 10, kind: 'group', members: [{ ...me, role: 'owner' }, { ...sam, role: 'member' }, { ...zed, role: 'member' }] }),
+    ];
+    expect(contacts(chats, me).map((u) => u.username)).toEqual(['zed', 'sam']);
   });
 });

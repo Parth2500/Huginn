@@ -1,0 +1,50 @@
+# Huginn as you'd host it. Settings come from .env.prod (see .env.prod.example).
+#   podman compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+name: huginn-prod
+
+services:
+  web:
+    build:
+      context: ./web
+      target: production
+    ports:
+      # Only this machine: HTTPS in front (Tailscale Serve, or a reverse proxy) is what's exposed.
+      - 127.0.0.1:8080:80
+    depends_on:
+      - api
+    restart: always
+
+  api:
+    build:
+      context: ./api
+      target: production
+    environment:
+      DATABASE_URL: postgres://huginn:${POSTGRES_PASSWORD:?set it in .env.prod}@postgres:5432/huginn
+      APP_ORIGINS: ${HUGINN_URL:?set it in .env.prod}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${HUGINN_URL}
+    volumes:
+      - uploads:/huginn/api/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: always
+
+  postgres:
+    image: docker.io/library/postgres:18-alpine
+    environment:
+      POSTGRES_USER: huginn
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: huginn
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-U', 'huginn']
+      interval: 5s
+      retries: 12
+    restart: always
+
+volumes:
+  postgres-data:
+  uploads:

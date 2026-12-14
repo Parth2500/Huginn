@@ -2,10 +2,14 @@ import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  ElementRef,
+  Injector,
+  afterNextRender,
   computed,
   effect,
   inject,
   signal,
+  viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Title } from '@angular/platform-browser';
@@ -21,6 +25,9 @@ import { DisplayNamePipe } from '../../../shared/pipes/display-name.pipe';
 import { ChatListComponent } from '../../components/chat-list/chat-list.component';
 import { ChatRoomComponent } from '../../components/chat-room/chat-room.component';
 import { ChatSearchComponent } from '../../components/chat-search/chat-search.component';
+import { ContactsComponent } from '../../components/contacts/contacts.component';
+import { backStack } from '../../helpers/back-stack';
+import { contacts } from '../../helpers/chat-display';
 import { CreateRoomComponent, NewGroup } from '../../components/create-room/create-room.component';
 import { ProfileEditComponent } from '../../components/profile-edit/profile-edit.component';
 import { ProfilePanelComponent } from '../../components/profile-panel/profile-panel.component';
@@ -54,6 +61,7 @@ type Selection = { chatId: number } | { draft: IUser } | null;
     ProfilePanelComponent,
     DisplayNamePipe,
     NotifyBannerComponent,
+    ContactsComponent,
   ],
 })
 export class DashboardComponent {
@@ -73,6 +81,14 @@ export class DashboardComponent {
   readonly onlineIds = this.chatService.onlineIds;
 
   readonly creating = signal(false);
+  /** The phone's "New message" screen. */
+  readonly composing = signal(false);
+  /** Which list the sidebar holds; only the phone's tab bar changes it. */
+  readonly tab = signal<'chats' | 'people'>('chats');
+  readonly unread = this.store.totalUnread;
+  readonly people = computed(() => contacts(this.chats(), this.user()));
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
   /** The sidebar search has a query, so it replaces the chat list. */
   readonly searching = signal(false);
   /** Editing your own profile in the main pane. */
@@ -109,14 +125,33 @@ export class DashboardComponent {
 
   /** The chat the list highlights: the open one, unless a form covers it. */
   readonly selectedChatId = computed(() =>
-    this.creating() ? undefined : (this.openChat() as Chat | undefined)?.id,
+    this.creating() || this.composing() ? undefined : (this.openChat() as Chat | undefined)?.id,
   );
 
   readonly detailOpen = computed(
-    () => !!this.openChat() || this.creating() || this.editingProfile(),
+    () => !!this.openChat() || this.creating() || this.composing() || this.editingProfile(),
   );
 
+  private readonly createRoom = viewChild(CreateRoomComponent);
+  private readonly chatList = viewChild(ChatListComponent);
+  private readonly chatSearch = viewChild(ChatSearchComponent);
+  private readonly phone = matchMedia('(max-width: 767px)');
+
+  /** How many screens the phone's back button has to close before it leaves the app. */
+  private readonly backDepth = computed(() => {
+    const people = this.tab() === 'people' ? 1 : 0;
+    const screen = this.detailOpen() ? 1 : 0;
+    const group = this.creating() ? this.createRoom() : undefined;
+    // The name step, and a spare for a group with picks, which asks before it closes.
+    const extra = (group?.step() === 'name' ? 1 : 0) + (group?.hasPicks() ? 1 : 0);
+    const panel = this.profileUser() ? 1 : 0;
+    const list = people ? 0 : (this.chatList()?.backLayers() ?? 0) + (this.searching() ? 1 : 0);
+    return this.phone.matches ? people + screen + extra + panel + list : 0;
+  });
+
   constructor() {
+    backStack(this.backDepth, () => this.goUp());
+
     const route = inject(ActivatedRoute);
     this.creating.set(!!route.snapshot.data['create']);
     this.editingProfile.set(!!route.snapshot.data['profile']);
@@ -164,6 +199,27 @@ export class DashboardComponent {
     void this.notifications.start();
   }
 
+  /** Close the top screen, as its own back arrow would. */
+  private goUp() {
+    if (this.profileUser()) {
+      this.profileUser.set(null);
+    } else if (this.creating()) {
+      this.createRoom()?.back();
+    } else if (this.composing()) {
+      this.closeCompose();
+    } else if (this.editingProfile()) {
+      this.closeProfileEditor();
+    } else if (this.openChat()) {
+      this.closeChat();
+    } else if (this.searching()) {
+      this.chatSearch()?.clear();
+    } else if (this.chatList()?.backLayers()) {
+      this.chatList()?.goBack();
+    } else {
+      this.tab.set('chats');
+    }
+  }
+
   selectChat(chat: Chat) {
     this.closePanels();
     this.selection.set({ chatId: chat.id });
@@ -180,13 +236,53 @@ export class DashboardComponent {
     this.selection.set(null);
   }
 
+  showTab(tab: 'chats' | 'people') {
+    this.closePanels();
+    // The tab bar only shows over a list or your profile, so nothing should stay open behind it.
+    this.selection.set(null);
+    this.searching.set(false);
+    this.tab.set(tab);
+    if (this.router.url.includes('profile')) {
+      void this.router.navigate(['/private/dashboard']);
+    }
+  }
+
+  openCompose() {
+    this.closePanels();
+    this.composing.set(true);
+    this.focusFirst('.compose-head button');
+  }
+
+  closeCompose() {
+    this.composing.set(false);
+    this.focusFirst('.fab');
+  }
+
+  cancelCreate() {
+    this.closeCreate();
+    this.focusFirst('.fab, .new-room, .tabs [aria-current]');
+  }
+
+  /** Focus the first of these that is on screen, once the screen has changed. */
+  private focusFirst(selector: string) {
+    afterNextRender(
+      () =>
+        [...this.host.nativeElement.querySelectorAll<HTMLElement>(selector)]
+          .find((el) => el.getClientRects().length > 0)
+          ?.focus(),
+      { injector: this.injector },
+    );
+  }
+
   openCreate() {
+    this.composing.set(false);
     this.creating.set(true);
     this.editingProfile.set(false);
     this.profileUser.set(null);
   }
 
   openProfileEditor() {
+    this.composing.set(false);
     this.editingProfile.set(true);
     this.creating.set(false);
     this.profileUser.set(null);
@@ -277,6 +373,7 @@ export class DashboardComponent {
   }
 
   private closePanels() {
+    this.composing.set(false);
     this.creating.set(false);
     this.editingProfile.set(false);
     this.profileUser.set(null);
