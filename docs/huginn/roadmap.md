@@ -134,6 +134,10 @@ A native client, started ahead of Phase 2 so encryption is built in both apps. T
 signs in, lists chats, sends and receives, and notifies. It then catches up with the web:
 messages, starting chats, the chat list, groups, your profile and settings, accounts.
 
+So far it also replies, edits, deletes, shows message info, online and typing status, and starts
+direct chats by username. Still missing from those two steps: selecting several messages, contacts
+and profile views.
+
 ---
 
 ## Phase 2: End-to-end encryption
