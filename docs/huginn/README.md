@@ -12,6 +12,7 @@ Microsoft Teams.
 |---|---|
 | [product-spec.md](product-spec.md) | Every feature, how it behaves, its rules and edge cases |
 | [ux-design.md](ux-design.md) | Screens, layouts, menus, interactions and states, with wireframes |
+| [../mockups/](../mockups/README.md) | Every screen drawn, dark and light: a proposal, not what is built |
 | [architecture.md](architecture.md) | Data model, realtime protocol, sync, receipts, notifications, Heimdall, end-to-end encryption |
 | [roadmap.md](roadmap.md) | Phases and milestones, what "done" means, and why this order |
 | [decisions.md](decisions.md) | The key decisions with their reasons, and the questions still open |
