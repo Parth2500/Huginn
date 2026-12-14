@@ -9,6 +9,7 @@ import { Message } from './entities/message.entity';
 import { MessageDto, UpdatePayload } from './chat.types';
 import { toMessageDto } from './chat.mappers';
 import { ChatRuleError, ChatsService } from './chats.service';
+import { can } from './group-policy';
 import { Addressed, UpdatesService } from './updates.service';
 
 export const MAX_MESSAGE_LENGTH = 2000;
@@ -124,6 +125,7 @@ export class MessagesService {
       if (!memberIds.includes(input.senderId)) {
         throw new ChatRuleError("You're not a member of that chat.");
       }
+      await this.checkMaySend(manager, chatId, input.senderId);
 
       const replyTo = await this.replyTarget(
         manager,
@@ -195,6 +197,28 @@ export class MessagesService {
     });
   }
 
+  /** Announcement groups take messages from admins only. */
+  private async checkMaySend(
+    manager: EntityManager,
+    chatId: number,
+    senderId: number,
+  ) {
+    const chat = await manager.findOneByOrFail(Chat, { id: chatId });
+    if (chat.deletedAt) {
+      throw new ChatRuleError('That group was deleted.');
+    }
+    if (chat.kind !== 'group') {
+      return;
+    }
+    const member = await manager.findOneByOrFail(ChatMember, {
+      chatId,
+      userId: senderId,
+    });
+    if (!can('send', member.role, chat)) {
+      throw new ChatRuleError('Only admins can send messages here.');
+    }
+  }
+
   /** The message a reply quotes: in the same chat, visible to the sender, and not a system line. */
   private async replyTarget(
     manager: EntityManager,
@@ -257,6 +281,11 @@ export class MessagesService {
       .limit(HISTORY_PAGE + 1);
     if (before) {
       query.andWhere('m.id < :before', { before });
+    }
+    if (member.leftAfterMessageId) {
+      query.andWhere('m.id <= :ceiling', {
+        ceiling: member.leftAfterMessageId,
+      });
     }
     const rows = await query.getMany();
     return {

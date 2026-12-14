@@ -50,6 +50,10 @@ export class ChatMember {
   @Column({ type: 'timestamptz', nullable: true })
   leftAt: Date | null;
 
+  /** Left or removed: history ends at this message (null while a member). */
+  @Column({ type: 'int', nullable: true })
+  leftAfterMessageId: number | null;
+
   @Column({ type: 'timestamptz', nullable: true })
   pinnedAt: Date | null;
 

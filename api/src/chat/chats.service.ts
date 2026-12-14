@@ -105,20 +105,27 @@ export class ChatsService {
       .select(['m.chatId'])
       .where('m.userId = :userId', { userId })
       .andWhere('c.deletedAt IS NULL')
-      .andWhere('(m.hiddenAt IS NULL OR c.lastActivityAt > m.hiddenAt)')
+      .andWhere(
+        '(m.hiddenAt IS NULL OR COALESCE(m.leftAt, c.lastActivityAt) > m.hiddenAt)',
+      )
       .andWhere(
         folder === 'archived'
           ? 'm.archivedAt IS NOT NULL'
           : 'm.archivedAt IS NULL',
       )
-      .orderBy('c.lastActivityAt', 'DESC')
+      // For a former member, a group's activity ends when they did.
+      .addSelect('COALESCE(m.leftAt, c.lastActivityAt)', 'activity')
+      .orderBy('activity', 'DESC')
       .addOrderBy('c.id', 'DESC')
       .limit(LIST_PAGE + 1);
     if (before) {
-      query.andWhere('(c.lastActivityAt, c.id) < (:at, :id)', {
-        at: before.lastActivityAt,
-        id: before.id,
-      });
+      query.andWhere(
+        '(COALESCE(m.leftAt, c.lastActivityAt), c.id) < (:at, :id)',
+        {
+          at: before.lastActivityAt,
+          id: before.id,
+        },
+      );
     }
     const page = (await query.getMany()).map((m) => m.chatId);
     const hasMore = page.length > LIST_PAGE;
@@ -186,7 +193,11 @@ export class ChatsService {
       // One change at a time per person, so two devices can't pin past the limit together.
       await manager.query('SELECT pg_advisory_xact_lock(1, $1)', [userId]);
       const rows = await manager.find(ChatMember, {
-        where: { userId, chatId: In(chatIds), status: 'active' },
+        where: {
+          userId,
+          chatId: In(chatIds),
+          status: In(['active', 'left', 'removed']),
+        },
       });
       if (rows.length !== chatIds.length) {
         throw new ChatRuleError("You're not a member of that chat.");
@@ -265,7 +276,14 @@ export class ChatsService {
           where: { id: In(chatIds) },
           select: { id: true, kind: true },
         });
-        if ('delete' in change && chats.some((c) => c.kind === 'group')) {
+        if (
+          'delete' in change &&
+          chats.some(
+            (c) =>
+              c.kind === 'group' &&
+              rows.find((r) => r.chatId === c.id).status === 'active',
+          )
+        ) {
           throw new ChatRuleError(
             'To delete a group, leave it first. Your other chats were not changed.',
           );
@@ -580,6 +598,14 @@ export class ChatsService {
       members.filter((m) => m.userId === userId).map((m) => [m.chatId, m]),
     );
 
+    // Someone who left or was removed sees nothing that happened afterwards.
+    for (const chat of chats) {
+      const own = mine.get(chat.id);
+      if (own?.leftAfterMessageId) {
+        chat.lastMessageId = own.leftAfterMessageId;
+        chat.lastActivityAt = own.leftAt!;
+      }
+    }
     const lastIds = chats
       .map((c) => c.lastMessageId)
       .filter((id): id is number => !!id);
@@ -632,6 +658,7 @@ export class ChatsService {
       .where('msg.chatId IN (:...chatIds)', { chatIds })
       .andWhere('msg.id > cm.lastReadMessageId')
       .andWhere('msg.id > cm.clearedBeforeMessageId')
+      .andWhere('cm.status = :active', { active: 'active' })
       // System messages ("Maya created the group") never count as unread.
       .andWhere('msg.senderId IS NOT NULL AND msg.senderId <> :userId', {
         userId,
@@ -667,8 +694,14 @@ export class ChatsService {
         avatarUrl: chat.avatarUrl,
         createdAt: chat.createdAt,
         lastActivityAt: chat.lastActivityAt,
+        // Former members don't learn who is in the group now.
         members: members
-          .filter((m) => m.chatId === chat.id && m.status === 'active')
+          .filter(
+            (m) =>
+              m.chatId === chat.id &&
+              m.status === 'active' &&
+              me.status === 'active',
+          )
           .map((m): MemberDto => ({ ...toPublicUser(m.user), role: m.role })),
         lastMessage: visibleLast,
         unreadCount: unreadBy.get(chat.id) ?? 0,
@@ -812,6 +845,7 @@ export class ChatsService {
           role: 'member' as const,
         })),
       ]);
+      const creator = await manager.findOneByOrFail(User, { Id: creatorId });
       // "Maya created the group" opens the history (§3.10).
       const created = await manager.save(
         manager.create(Message, {
@@ -822,6 +856,7 @@ export class ChatsService {
             type: 'group.created',
             actorId: creatorId,
             title,
+            names: { [creatorId]: creator.displayName || creator.username },
           } satisfies SystemEvent),
         }),
       );

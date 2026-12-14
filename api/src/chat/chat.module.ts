@@ -6,6 +6,8 @@ import { NotificationsModule } from 'src/notifications/notifications.module';
 import { UserModule } from 'src/user/user.module';
 import { ChatGateway } from './chat.gateway';
 import { ChatsService } from './chats.service';
+import { GroupPhotoController } from './group-photo.controller';
+import { GroupsService } from './groups.service';
 import { Block } from './entities/block.entity';
 import { ChatMember } from './entities/chat-member.entity';
 import { Chat } from './entities/chat.entity';
@@ -32,6 +34,13 @@ import { UpdatesService } from './updates.service';
     UserModule,
     NotificationsModule,
   ],
-  providers: [ChatGateway, ChatsService, MessagesService, UpdatesService],
+  controllers: [GroupPhotoController],
+  providers: [
+    ChatGateway,
+    ChatsService,
+    GroupsService,
+    MessagesService,
+    UpdatesService,
+  ],
 })
 export class ChatModule {}

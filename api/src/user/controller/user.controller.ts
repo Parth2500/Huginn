@@ -31,13 +31,13 @@ import {
 } from '../services/iservices/user.service.interface';
 
 /** The part of a multer upload this controller reads. */
-interface UploadedImage {
+export interface UploadedImage {
   buffer: Buffer;
   size: number;
 }
 
-const AVATAR_MAX_BYTES = 512 * 1024;
-const AVATAR_DIR = join(process.cwd(), 'uploads', 'avatars');
+export const AVATAR_MAX_BYTES = 512 * 1024;
+export const AVATAR_DIR = join(process.cwd(), 'uploads', 'avatars');
 
 @Controller('users')
 export class UserController {
@@ -169,7 +169,7 @@ export class UserController {
 }
 
 /** Trust the file's bytes, not its name or declared type. */
-function imageExtension(buffer?: Buffer): 'jpg' | 'png' | 'webp' | null {
+export function imageExtension(buffer?: Buffer): 'jpg' | 'png' | 'webp' | null {
   if (!buffer || buffer.length < 12) {
     return null;
   }
@@ -192,7 +192,7 @@ function imageExtension(buffer?: Buffer): 'jpg' | 'png' | 'webp' | null {
   return null;
 }
 
-async function removeAvatarFile(url: string | null) {
+export async function removeAvatarFile(url: string | null) {
   const name = url?.split('/avatars/')[1];
   if (name && /^[\w-]+\.(jpg|png|webp)$/.test(name)) {
     await unlink(join(AVATAR_DIR, name)).catch(() => undefined);

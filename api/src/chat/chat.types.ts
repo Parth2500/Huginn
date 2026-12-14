@@ -8,13 +8,27 @@ export const PROTOCOL_VERSION = 1;
 
 /**
  * What a system message records (product-spec.md §3.10). Clients word it, so "You" and names
- * fit the reader. More events arrive with full groups (1.7).
+ * fit the reader.
  */
 export type SystemEvent = {
-  type: 'group.created';
   actorId: number;
-  title: string;
-};
+  /** Display names at the time, for people who have since left. */
+  names?: Record<number, string>;
+} & (
+  | { type: 'group.created'; title: string }
+  | { type: 'group.renamed'; title: string }
+  | { type: 'group.description' }
+  | { type: 'group.photo' }
+  | {
+      type: 'group.setting';
+      setting: 'editInfo' | 'addMember' | 'send';
+      value: GroupPolicy;
+    }
+  | { type: 'group.added'; userIds: number[] }
+  | { type: 'group.removed'; userId: number }
+  | { type: 'group.role'; userId: number; role: MemberRole }
+  | { type: 'group.left' }
+);
 
 export interface MessageDto {
   id: number;
@@ -122,6 +136,8 @@ export type ChatFolder = 'main' | 'archived';
 /** Durable changes, delivered live and replayed by `sync`. */
 export type UpdatePayload =
   | { type: 'chat.new'; data: { chat: ChatSummary } }
+  /** A group deleted for everyone. */
+  | { type: 'chat.removed'; data: { chatId: number } }
   | { type: 'message.new'; data: { message: MessageDto } }
   | {
       type: 'chat.state';
