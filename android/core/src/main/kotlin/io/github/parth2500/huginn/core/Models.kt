@@ -42,10 +42,13 @@ data class Message(
     val createdAt: String,
     val editedAt: String? = null,
     val deleted: Boolean = false,
+    val deletedById: Long? = null,
 )
 
 @Serializable
 data class ChatState(
+    val role: String = "member",
+    val status: String = "active",
     val pinnedAt: String? = null,
     val pinOrder: Int? = null,
     val archivedAt: String? = null,
@@ -60,6 +63,10 @@ data class ChatState(
 @Serializable
 data class Receipts(val deliveredUpTo: Long = 0, val readUpTo: Long = 0)
 
+/** Who may send in a group: "all" or "admins". */
+@Serializable
+data class Policies(val send: String = "all")
+
 @Serializable
 data class Chat(
     val id: Long,
@@ -70,6 +77,7 @@ data class Chat(
     val unreadCount: Int = 0,
     val me: ChatState,
     val receipts: Receipts = Receipts(),
+    val policies: Policies = Policies(),
     val lastActivityAt: String,
 )
 

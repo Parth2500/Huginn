@@ -16,7 +16,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,12 +41,9 @@ fun Navigation(app: HuginnApp, session: Session, engine: SyncEngine) {
     var tab by rememberSaveable { mutableStateOf(0) }
     var openChat by rememberSaveable { mutableStateOf<Long?>(null) }
 
-    if (openChat != null) {
+    openChat?.let { chatId ->
         BackHandler { openChat = null }
-        Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            IconButton(onClick = { openChat = null }) { Icon(painterResource(R.drawable.ic_back), "Back") }
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Messages are the next step.") }
-        }
+        ChatScreen(app.store, engine, session.userId, chatId) { openChat = null }
         return
     }
 

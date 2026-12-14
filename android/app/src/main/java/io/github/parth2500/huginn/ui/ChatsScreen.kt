@@ -25,10 +25,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -58,22 +56,7 @@ fun ChatsScreen(store: ChatStore, engine: SyncEngine, meId: Long, onOpen: (Long)
             "Huginn", Modifier.padding(horizontal = 18.dp, vertical = 14.dp).semantics { heading() },
             style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
         )
-        val strip = when (status) {
-            Status.CONNECTING -> "Connecting…"
-            Status.OFFLINE -> "No connection"
-            Status.UPDATE_NEEDED -> "Update Huginn to keep chatting."
-            Status.ONLINE, Status.SIGNED_OUT -> null
-        }
-        strip?.let {
-            Text(
-                it,
-                Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(6.dp)
-                    .semantics { liveRegion = LiveRegionMode.Polite },
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.labelMedium,
-                textAlign = TextAlign.Center,
-            )
-        }
+        StatusStrip(status)
         val list = chats
         when {
             list == null || (list.isEmpty() && status == Status.CONNECTING) ->

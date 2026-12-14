@@ -44,6 +44,10 @@ class SyncEngine(
     private val _status = MutableStateFlow(Status.OFFLINE)
     val status: StateFlow<Status> = _status
 
+    private val _hasOlder = MutableStateFlow(false)
+    /** Whether the open chat has messages older than the ones stored. */
+    val hasOlder: StateFlow<Boolean> = _hasOlder
+
     /** Lives from [start] to [stop]. */
     private var session: CoroutineScope? = null
     private var retry: Job? = null
@@ -75,12 +79,32 @@ class SyncEngine(
 
     fun open(chatId: Long) {
         openChat = chatId
-        scope.launch { if (_status.value == Status.ONLINE) refreshOpenChat() }
+        _hasOlder.value = false
+        // A failure leaves the stored messages on screen; the next connect asks again.
+        scope.launch { if (_status.value == Status.ONLINE) runCatching { refreshOpenChat() } }
     }
 
     fun close() {
         openChat = null
         scope.launch { transport.request("chat.close", JsonObject(emptyMap())) }
+    }
+
+    /** Fetches the page before the oldest stored message. True while there may be more. */
+    suspend fun older(chatId: Long): Boolean {
+        val oldest = store.messages(chatId).first().filterIsInstance<Stored.Sent>().firstOrNull()?.message?.id
+        val reply = transport.request("messages.page", data {
+            put("chatId", chatId)
+            oldest?.let { put("before", it) }
+        }).getOrNull() ?: return true
+        keepPage(reply)
+        val more = reply["hasMore"]?.jsonPrimitive?.boolean == true
+        if (openChat == chatId) _hasOlder.value = more
+        return more
+    }
+
+    private suspend fun keepPage(reply: JsonObject) {
+        val messages = reply["messages"]?.let { decode(ListSerializer(Message.serializer()), it) }.orEmpty()
+        store.transaction { store.putMessages(messages) }
     }
 
     fun send(chatId: Long, text: String) {
@@ -294,9 +318,10 @@ class SyncEngine(
     private suspend fun refreshOpenChat() {
         val chatId = openChat ?: return
         val reply = transport.request("chat.open", data { put("chatId", chatId) }).getOrNull() ?: return
-        val messages = reply["messages"]?.let { decode(ListSerializer(Message.serializer()), it) }.orEmpty()
-        store.transaction { store.putMessages(messages) }
-        if (openChat == chatId) markRead(chatId)
+        keepPage(reply)
+        if (openChat != chatId) return
+        _hasOlder.value = reply["hasMore"]?.jsonPrimitive?.boolean == true
+        markRead(chatId)
     }
 
     private suspend fun markRead(chatId: Long) {

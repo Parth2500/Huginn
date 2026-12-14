@@ -83,7 +83,7 @@ fun previewText(chat: Chat, meId: Long): String {
     val last = chat.lastMessage ?: return ""
     if (last.kind == "system") return systemText(last.system, meId, chat.members)
     if (last.deleted) return "This message was deleted"
-    val text = last.text.orEmpty()
+    val text = plainText(last.text.orEmpty())
     if (chat.kind != "group") return text
     val who = if (last.sender?.id == meId) "You" else personName(last.sender).substringBefore(' ')
     return "$who: $text"
@@ -94,8 +94,7 @@ fun listTime(iso: String, now: Instant = Instant.now(), zone: ZoneId = ZoneId.sy
     val today = now.atZone(zone).toLocalDate()
     val days = ChronoUnit.DAYS.between(at.toLocalDate(), today)
     val pattern = when {
-        // English writes "AM"; the app says "am".
-        days <= 0 -> return at.format(DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)).lowercase()
+        days <= 0 -> return clockTime(iso, zone)
         days == 1L -> return "Yesterday"
         days < 7 -> "EEE"
         at.year == today.year -> "d MMM"
@@ -116,3 +115,32 @@ fun initials(name: String): String {
 
 /** Which of the web's eight member colours: the same person, the same colour everywhere. */
 fun tone(id: Long): Int = (abs(id) % 8).toInt()
+
+/** English writes "AM"; the app says "am". */
+fun clockTime(iso: String, zone: ZoneId = ZoneId.systemDefault()): String =
+    Instant.parse(iso).atZone(zone).format(DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)).lowercase()
+
+fun dayLabel(iso: String, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String {
+    val day = Instant.parse(iso).atZone(zone).toLocalDate()
+    val today = now.atZone(zone).toLocalDate()
+    return when (day) {
+        today -> "Today"
+        today.minusDays(1) -> "Yesterday"
+        else -> day.format(DateTimeFormatter.ofPattern(if (day.year == today.year) "d MMMM" else "d MMMM yyyy", Locale.ENGLISH))
+    }
+}
+
+/** Why the message box is closed, or null when you may send. */
+fun composerNotice(chat: Chat): String? = when {
+    chat.kind != "group" -> null
+    chat.me.status == "left" -> "You left this group."
+    chat.me.status == "removed" -> "You were removed from this group."
+    chat.policies.send == "admins" && chat.me.role == "member" -> "Only admins can send messages."
+    else -> null
+}
+
+fun tombstone(message: Message, meId: Long): String = when {
+    message.deletedById == meId -> "You deleted this message"
+    message.deletedById != null && message.deletedById != message.sender?.id -> "Deleted by an admin"
+    else -> "This message was deleted"
+}

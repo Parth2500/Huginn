@@ -37,9 +37,9 @@ fun Avatar(name: String, id: Long, size: Dp = 50.dp) {
 }
 
 @Composable
-fun NotesAvatar() {
+fun NotesAvatar(size: Dp = 50.dp) {
     Box(
-        Modifier.size(50.dp).background(MaterialTheme.colorScheme.surfaceVariant, CircleShape),
+        Modifier.size(size).background(MaterialTheme.colorScheme.surfaceVariant, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         Icon(painterResource(R.drawable.ic_bookmark), null, tint = MaterialTheme.colorScheme.onPrimaryContainer)

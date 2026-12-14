@@ -209,6 +209,33 @@ class SyncEngineTest {
         assertEquals(2, transport.connects)
     }
 
+    @Test fun olderPagesFromTheOldestStored() = engineTest { engine ->
+        cached(0, chat(1))
+        store.putMessages(listOf(message(8), message(5)))
+        transport.reply = { event, _ ->
+            if (event == "messages.page") ok("messages" to listOf(message(4)).element(), "hasMore" to JsonPrimitive(false)) else ok()
+        }
+        assertEquals(false, engine.older(1))
+        assertEquals(listOf(json("chatId" to JsonPrimitive(1L), "before" to JsonPrimitive(5L))), transport.sent("messages.page"))
+        assertNotNull(store.message(4))
+        assertEquals(false, engine.hasOlder.value)
+    }
+
+    @Test fun openingSaysWhetherThereIsMore() = engineTest { engine ->
+        cached(0, chat(1))
+        transport.reply = { event, _ ->
+            when (event) {
+                "sync" -> syncReply(0)
+                "chat.open" -> ok("messages" to listOf(message(4)).element(), "hasMore" to JsonPrimitive(true))
+                else -> ok()
+            }
+        }
+        engine.start()
+        transport.emit(ServerEvent.Hello(1, 0))
+        engine.open(1)
+        assertEquals(true, engine.hasOlder.value)
+    }
+
     @Test fun stopDisconnects() = engineTest { engine ->
         engine.start()
         engine.stop()
