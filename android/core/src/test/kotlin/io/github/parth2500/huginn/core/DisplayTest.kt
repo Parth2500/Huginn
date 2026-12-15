@@ -164,7 +164,7 @@ class DisplayTest {
     }
 
     @Test fun aGroupWithoutAPhotoGetsItsOwnDrawing() {
-        assertEquals("https://x.test/api/avatars/group/7.svg", groupPictureUrl("https://x.test/", 7, null))
+        assertEquals("https://x.test/api/avatars/group/7.svg?v=2", groupPictureUrl("https://x.test/", 7, null))
         assertEquals("https://x.test/api/uploads/avatars/g.webp", groupPictureUrl("https://x.test/", 7, "/api/uploads/avatars/g.webp"))
     }
 

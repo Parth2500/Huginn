@@ -61,6 +61,7 @@ import io.github.parth2500.huginn.core.Session
 import io.github.parth2500.huginn.core.SyncEngine
 import io.github.parth2500.huginn.core.User
 import io.github.parth2500.huginn.core.chatTitle
+import io.github.parth2500.huginn.core.groupFallbackUrl
 import io.github.parth2500.huginn.core.groupPictureUrl
 import io.github.parth2500.huginn.core.personName
 import io.github.parth2500.huginn.core.pictureUrl
@@ -172,6 +173,7 @@ private fun Results(
             Result(
                 chatTitle(chat, meId), chat.members.filter { it.id != meId }.joinToString(", ", transform = ::personName),
                 chat.id, groupPictureUrl(session.server, chat.id, chat.avatarUrl), false,
+                fallback = groupFallbackUrl(session.server, chat.id),
             ) { onOpen(chat.id) }
         }
         more("groups", groups.size)
@@ -212,7 +214,7 @@ private fun Results(
 @Composable
 private fun Result(
     title: String, subtitle: String?, id: Long, picture: String?, online: Boolean,
-    enabled: Boolean = true, notes: Boolean = false, onClick: () -> Unit,
+    enabled: Boolean = true, notes: Boolean = false, fallback: String? = null, onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     ListItem(
@@ -220,7 +222,7 @@ private fun Result(
         supportingContent = subtitle?.takeIf { it.isNotEmpty() && it.removePrefix("@") != title }?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
         leadingContent = {
             Box {
-                if (notes) NotesAvatar() else Avatar(title, id, picture = picture)
+                if (notes) NotesAvatar() else Avatar(title, id, picture = picture, fallback = fallback)
                 if (online) {
                     Box(
                         Modifier.align(Alignment.BottomEnd).size(14.dp).background(colors.background, CircleShape)
