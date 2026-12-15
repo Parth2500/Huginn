@@ -121,6 +121,8 @@ tested and demoable, never half-migrated.
 | 1.11 | **Settings** (Android done 2026-12-15: Privacy, Blocked people, Devices, Keep chats archived, Account, Enter to send, Edit profile name and bio; left: profile photo and username, theme sync, shortcuts, and all of web) | All sections; signed-in devices with sign out; theme switch; keyboard shortcuts |
 | 1.12 ✓ | **Phone layout** (done on Android 2026-12-15, [#66](https://github.com/Parth2500/Huginn/issues/66)) | A bottom bar (Chats, People, You), New message as a full screen, New group in two steps |
 
+**Where Phase 1 stands (2026-12-15):** chat works on Android and is feature-complete apart from the gaps named in rows 1.8b, 1.10 and 1.11 (transfer ownership without leaving, profile photo and username editing, theme sync, `presence.watch`, photo privacy for message senders, a search results list, and the message requests off switch). Every Android screen in `docs/mockups/pages` now exists; the ones whose features belong to later phases (Media, Storage, Attach, Forward, the date picker, calls, the sign-up flow, Notifications switches) are built from the renders and say "Not available yet" where they would need a server. The web client has none of 1.8a to 1.11 yet. From here the work adds features on top of working chat.
+
 Phase 1 also sets up Playwright tests in CI ([#65](https://github.com/Parth2500/Huginn/issues/65)), which the definition of done asks for. What is left over from 1.7 and 1.9 is in [#63](https://github.com/Parth2500/Huginn/issues/63).
 
 **Showpiece checkpoint A:** a 5-minute demo covers every feature you listed, live, across two
