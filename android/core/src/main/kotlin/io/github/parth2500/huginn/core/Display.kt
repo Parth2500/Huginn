@@ -137,6 +137,12 @@ fun dayLabel(iso: String, now: Instant = Instant.now(), zone: ZoneId = ZoneId.sy
     }
 }
 
+/** "today at 2:02 PM", "yesterday at 2:02 PM", or the date. */
+fun lastSeenText(iso: String, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String {
+    val day = dayLabel(iso, now, zone)
+    return if (day == "Today" || day == "Yesterday") "${day.lowercase()} at ${clockTime(iso, zone)}" else "on $day"
+}
+
 /** Why the message box is closed, or null when you may send. */
 enum class GroupAction { SEND, EDIT_INFO, ADD_MEMBER, REMOVE_MEMBER, SET_ROLE, SETTINGS, DELETE }
 
@@ -190,7 +196,7 @@ fun canDeleteForAll(chat: Chat, message: Message, meId: Long, now: java.time.Ins
         ((chat.kind == "group" && chat.me.role in setOf("owner", "admin")) || canEdit(message, meId, now))
 
 /** Under a chat's name: who is typing, or else who is there. */
-fun statusLine(chat: Chat, meId: Long, online: Set<Long>, typing: List<String>): String {
+fun statusLine(chat: Chat, meId: Long, online: Set<Long>, typing: List<String>, lastSeen: String? = null): String {
     when (typing.size) {
         0 -> Unit
         1 -> return "${typing[0]} is typing…"
@@ -201,7 +207,8 @@ fun statusLine(chat: Chat, meId: Long, online: Set<Long>, typing: List<String>):
     val others = chat.members.filter { it.id != meId }
     if (chat.kind == "direct") {
         val partner = others.firstOrNull() ?: return ""
-        return if (partner.id in online) "Online" else "Offline"
+        // No line at all when their privacy (or yours) hides it.
+        return if (partner.id in online) "Online" else lastSeen?.let { "Last seen ${lastSeenText(it)}" } ?: ""
     }
     val here = others.count { it.id in online }
     return when {

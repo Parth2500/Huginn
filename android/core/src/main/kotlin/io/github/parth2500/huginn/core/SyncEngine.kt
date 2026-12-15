@@ -21,6 +21,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonArray
@@ -211,6 +212,25 @@ class SyncEngine(
     /** Blocks or unblocks someone. The chat's state follows as an update. Returns why not, or null. */
     suspend fun block(userId: Long, on: Boolean): String? =
         transport.request(if (on) "user.block" else "user.unblock", data { put("userId", userId) }).exceptionOrNull()?.message
+
+    /** Your privacy choices. */
+    suspend fun privacy(): Result<Privacy> =
+        transport.request("settings.get", data { }).mapCatching { decode(Privacy.serializer(), it.getValue("settings")) }
+
+    /** Changes one privacy choice (`lastSeenVisibility`, `photoVisibility` or `groupAddPolicy`). */
+    suspend fun setPrivacy(key: String, value: String): Result<Privacy> =
+        transport.request("settings.update", data { put(key, value) }).mapCatching { decode(Privacy.serializer(), it.getValue("settings")) }
+
+    /** Turns read receipts on or off (off also hides other people's from you). */
+    suspend fun setReadReceipts(on: Boolean): Result<Privacy> =
+        transport.request("settings.update", data { put("readReceipts", on) }).mapCatching { decode(Privacy.serializer(), it.getValue("settings")) }
+
+    /** Whether they are online and when they were last seen; null when privacy hides it. */
+    suspend fun presence(userId: Long): Result<Presence?> =
+        transport.request("presence.get", data { put("userId", userId) }).mapCatching { reply ->
+            val online = reply["online"]?.jsonPrimitive?.booleanOrNull ?: return@mapCatching null
+            Presence(online, reply["lastSeenAt"]?.takeUnless { it is JsonNull }?.jsonPrimitive?.content)
+        }
 
     /** Everyone you blocked, newest first. */
     suspend fun blocked(): Result<List<User>> =

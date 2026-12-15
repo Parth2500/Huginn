@@ -21,6 +21,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import io.github.parth2500.huginn.core.AuthClient
 import io.github.parth2500.huginn.core.ChatStore
+import io.github.parth2500.huginn.core.SyncEngine
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.background
@@ -62,18 +63,19 @@ import io.github.parth2500.huginn.core.pictureUrl
 /** docs/mockups/pages/You.html, with ChatPrefs.html behind "Chats and appearance". */
 @Composable
 fun YouScreen(
-    store: ChatStore, auth: AuthClient, session: Session, onOpen: (Long) -> Unit, onLogOut: () -> Unit,
+    store: ChatStore, auth: AuthClient, engine: SyncEngine, session: Session, onOpen: (Long) -> Unit, onLogOut: () -> Unit,
     /** True while a settings page is open: it takes the whole screen, without the tab bar. */
     onPage: (Boolean) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
-    var appearance by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(appearance) { onPage(appearance) }
+    var page by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(page) { onPage(page != null) }
     DisposableEffect(Unit) { onDispose { onPage(false) } }
-    if (appearance) {
-        Appearance { appearance = false }
-        return
+    when (page) {
+        "appearance" -> return Appearance { page = null }
+        "privacy" -> return PrivacyPage(engine, onBack = { page = null }, onBlocked = { page = "blocked" })
+        "blocked" -> return BlockedPage(engine, session, onBack = { page = "privacy" })
     }
     val chats by remember { store.chats() }.collectAsState(emptyList())
     val bio by produceState<String?>(null, session.userId) { value = auth.profile(session, session.userId)?.bio }
@@ -101,8 +103,8 @@ fun YouScreen(
         NotificationsOff()
         Card {
             Item("Notifications", R.drawable.ic_bell) { openNotificationSettings(context) }
-            Item("Privacy and security", R.drawable.ic_lock, "later") { notYet(context) }
-            Item("Chats and appearance", R.drawable.ic_chat) { appearance = true }
+            Item("Privacy and security", R.drawable.ic_lock) { page = "privacy" }
+            Item("Chats and appearance", R.drawable.ic_chat) { page = "appearance" }
             Item("Data and storage", R.drawable.ic_file, "later") { notYet(context) }
         }
         Card {

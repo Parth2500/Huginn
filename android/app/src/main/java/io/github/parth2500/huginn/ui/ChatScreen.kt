@@ -152,6 +152,11 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
     val hasOlder by engine.hasOlder.collectAsState()
 
     val online by engine.online.collectAsState()
+    // Last seen is asked for when the chat opens and again when the other person goes offline.
+    val partnerId = chat?.takeIf { it.kind == "direct" }?.members?.firstOrNull { it.id != meId }?.id
+    val lastSeen by produceState<String?>(null, partnerId, partnerId in online) {
+        value = partnerId?.takeIf { it !in online }?.let { engine.presence(it).getOrNull()?.lastSeenAt }
+    }
     val typing by engine.typing.collectAsState()
     var infoFor by remember(chatId) { mutableStateOf<Message?>(null) }
     var actionsFor by remember(chatId) { mutableStateOf<Message?>(null) }
@@ -184,7 +189,7 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding().imePadding()) {
         Header(
-            chat, session, onBack, chat?.let { statusLine(it, meId, online, typing.values.toList()) }, typing.isNotEmpty(),
+            chat, session, onBack, chat?.let { statusLine(it, meId, online, typing.values.toList(), lastSeen) }, typing.isNotEmpty(),
             here = chat?.members?.any { it.id != meId && it.id in online } == true,
             onInfo = onInfo, onCall = { notYet(context) }, onOptions = { options = true },
         )

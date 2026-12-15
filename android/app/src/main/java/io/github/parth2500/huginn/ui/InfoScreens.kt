@@ -90,6 +90,8 @@ private fun date(iso: String, pattern: String) =
     Instant.parse(iso).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern(pattern, Locale.ENGLISH))
 
 /** For what the mockups show and Huginn can't do yet. */
+internal fun toast(context: Context, text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+
 internal fun notYet(context: Context) = Toast.makeText(context, "Not available yet.", Toast.LENGTH_SHORT).show()
 
 private fun report(context: Context, problem: String?) {
