@@ -37,11 +37,12 @@ import io.github.parth2500.huginn.core.ChatStore
 import io.github.parth2500.huginn.core.Session
 import io.github.parth2500.huginn.core.chatTitle
 import io.github.parth2500.huginn.core.pictureUrl
+import io.github.parth2500.huginn.core.requestChats
 import io.github.parth2500.huginn.core.visibleChats
 
 /** docs/mockups/pages/People.html, without who is online: New group, Message requests, then everyone you chat with. */
 @Composable
-fun PeopleScreen(store: ChatStore, session: Session, onOpen: (Long) -> Unit, onNewGroup: () -> Unit, onSearch: () -> Unit) {
+fun PeopleScreen(store: ChatStore, session: Session, onOpen: (Long) -> Unit, onNewGroup: () -> Unit, onRequests: () -> Unit, onSearch: () -> Unit) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     val all by remember(store) { store.chats() }.collectAsState(emptyList())
@@ -60,7 +61,10 @@ fun PeopleScreen(store: ChatStore, session: Session, onOpen: (Long) -> Unit, onN
             }
         }
         item("group") { Shortcut("New group", "Pick people, then name it", R.drawable.ic_add, onClick = onNewGroup) }
-        item("requests") { Shortcut("Message requests", "Not built yet", R.drawable.ic_inbox, trailing = "later") { notYet(context) } }
+        item("requests") {
+            val waiting = remember(all) { requestChats(all).size }
+            Shortcut("Message requests", "People you don't share a chat with", R.drawable.ic_inbox, trailing = waiting.takeIf { it > 0 }?.toString(), onClick = onRequests)
+        }
         items(people, key = { it.id }) { chat ->
             val who = chat.members.find { it.id != session.userId }
             val name = chatTitle(chat, session.userId)

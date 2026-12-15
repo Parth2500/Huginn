@@ -70,6 +70,8 @@ export interface MyChatState {
   clearedBeforeMessageId: number;
   /** Deleted from your list at this time; a newer message brings the chat back. */
   hiddenAt: Date | null;
+  /** Direct chats: you blocked the other person. */
+  blocked: boolean;
 }
 
 export interface ChatSummary {
@@ -128,10 +130,12 @@ export type ChatStateChange =
   | { mute: MuteFor }
   | { unread: boolean }
   | { clear: true }
-  | { delete: true };
+  | { delete: true }
+  /** Accepts a message request: the chat moves to your main list. */
+  | { accept: true };
 
 /** The list's folders. The main list leaves archived chats out. */
-export type ChatFolder = 'main' | 'archived';
+export type ChatFolder = 'main' | 'archived' | 'requests';
 
 /** Durable changes, delivered live and replayed by `sync`. */
 export type UpdatePayload =

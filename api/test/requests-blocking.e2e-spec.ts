@@ -1,0 +1,199 @@
+import { randomUUID } from 'crypto';
+import {
+  Account,
+  api,
+  ask,
+  connect,
+  pause,
+  register,
+  startApp,
+  TestApp,
+} from './helpers';
+
+/** Message requests and blocking (product-spec.md §2.3, §5.2; architecture.md §9). */
+describe('message requests and blocking', () => {
+  let t: TestApp;
+  const sockets: { socket: { disconnect(): void } }[] = [];
+  const open = async (account: Account) => {
+    const client = await connect(t.base, account);
+    sockets.push(client);
+    return client;
+  };
+  const send = (
+    c: Awaited<ReturnType<typeof open>>,
+    toUserId: number,
+    text: string,
+  ) =>
+    ask(c.socket, 'message.send', {
+      toUserId,
+      text,
+      clientMessageId: randomUUID(),
+    });
+  const ids = (list: { chats: { id: number }[] }) =>
+    list.chats.map((c) => c.id);
+
+  beforeAll(async () => {
+    t = await startApp();
+  });
+  afterAll(async () => {
+    sockets.forEach((s) => s.socket.disconnect());
+    await t.close();
+  });
+
+  it('puts a stranger’s first message in Message requests, not the main list', async () => {
+    const stranger = await register(t.base, 'sam.stranger');
+    const me = await register(t.base, 'ana.request');
+    const s = await open(stranger);
+    const m = await open(me);
+    const sent = await send(s, me.id, 'hi, we have not met');
+
+    expect(ids(await ask(m.socket, 'chats.list', {}))).not.toContain(
+      sent.chatId,
+    );
+    const requests = await ask(m.socket, 'chats.list', { folder: 'requests' });
+    expect(ids(requests)).toEqual([sent.chatId]);
+    expect(requests.chats[0].me.status).toBe('request');
+    expect((await ask(m.socket, 'chats.folders')).requests.count).toBe(1);
+    // The sender's own list is normal.
+    expect(ids(await ask(s.socket, 'chats.list', {}))).toContain(sent.chatId);
+    // The request gets no push-style notice and doesn't read for the sender.
+    await pause(150);
+    expect(m.events.some((e) => e.name === 'notify')).toBe(false);
+    await ask(m.socket, 'chat.open', { chatId: sent.chatId });
+    const after = await ask(s.socket, 'chats.list', {});
+    expect(
+      after.chats.find((c: any) => c.id === sent.chatId).receipts.readUpTo,
+    ).toBe(0);
+  });
+
+  it('accepts a request into the main list, and replying also accepts', async () => {
+    const a = await register(t.base, 'amy.stranger');
+    const b = await register(t.base, 'bo.accepts');
+    const c = await register(t.base, 'cy.stranger');
+    const d = await register(t.base, 'di.replies');
+    const [sa, sb, sc, sd] = await Promise.all([a, b, c, d].map(open));
+    const first = await send(sa, b.id, 'hello bo');
+    await ask(sb.socket, 'chat.state', {
+      chatIds: [first.chatId],
+      accept: true,
+    });
+    expect(ids(await ask(sb.socket, 'chats.list', {}))).toContain(first.chatId);
+    expect((await ask(sb.socket, 'chats.folders')).requests.count).toBe(0);
+
+    const second = await send(sc, d.id, 'hello di');
+    await send(sd, c.id, 'hi cy');
+    expect(ids(await ask(sd.socket, 'chats.list', {}))).toContain(
+      second.chatId,
+    );
+    expect(
+      ids(await ask(sd.socket, 'chats.list', { folder: 'requests' })),
+    ).toEqual([]);
+  });
+
+  it('deletes a request quietly, and a new message brings it back', async () => {
+    const s = await register(t.base, 'dex.stranger');
+    const me = await register(t.base, 'eve.deletes');
+    const [ss, ms] = await Promise.all([s, me].map(open));
+    const first = await send(ss, me.id, 'one');
+    await ask(ms.socket, 'chat.state', {
+      chatIds: [first.chatId],
+      delete: true,
+    });
+    expect(
+      ids(await ask(ms.socket, 'chats.list', { folder: 'requests' })),
+    ).toEqual([]);
+    // They aren't told: no read tick.
+    const sent = await ask(ss.socket, 'chats.list', {});
+    expect(
+      sent.chats.find((c: any) => c.id === first.chatId).receipts.readUpTo,
+    ).toBe(0);
+    await send(ss, me.id, 'two');
+    expect(
+      ids(await ask(ms.socket, 'chats.list', { folder: 'requests' })),
+    ).toEqual([first.chatId]);
+  });
+
+  it('never delivers a blocked person’s messages, and they see one tick', async () => {
+    const blocker = await register(t.base, 'bea.blocker');
+    const pest = await register(t.base, 'pete.blocked');
+    const [bs, ps] = await Promise.all([blocker, pest].map(open));
+    const chat = (await send(bs, pest.id, 'hi pete')).chatId;
+    await ask(ps.socket, 'chat.state', { chatIds: [chat], accept: true });
+    await ask(bs.socket, 'user.block', { userId: pest.id });
+    expect(
+      (await ask(bs.socket, 'blocks.list')).blocked.map((u: any) => u.Id),
+    ).toEqual([pest.id]);
+
+    const before = bs.events.length;
+    const sent = await send(ps, blocker.id, 'let me in');
+    expect(sent.message.text).toBe('let me in');
+    await pause(150);
+    expect(
+      bs.events
+        .slice(before)
+        .some((e) => e.name === 'notify' || e.data?.type === 'message.new'),
+    ).toBe(false);
+    const page = await ask(bs.socket, 'chat.open', { chatId: chat });
+    expect(page.messages.map((m: any) => m.text)).toEqual(['hi pete']);
+    const mine = (await ask(bs.socket, 'chats.list', {})).chats.find(
+      (c: any) => c.id === chat,
+    );
+    expect(mine.unreadCount).toBe(0);
+    expect(mine.me.blocked).toBe(true);
+    const theirs = (await ask(ps.socket, 'chats.list', {})).chats.find(
+      (c: any) => c.id === chat,
+    );
+    expect(theirs.receipts.deliveredUpTo).toBeLessThan(sent.message.id);
+
+    // The blocker can't write to them either, until they unblock.
+    const refused = await send(bs, pest.id, 'ha');
+    expect(refused.error).toMatch(/Unblock/);
+    await ask(bs.socket, 'user.unblock', { userId: pest.id });
+    expect((await send(bs, pest.id, 'peace')).error).toBeUndefined();
+    const reopened = await ask(bs.socket, 'chat.open', { chatId: chat });
+    expect(reopened.messages.map((m: any) => m.text)).toEqual([
+      'peace',
+      'hi pete',
+    ]);
+  });
+
+  it('turns a request from someone you block into nothing, hides them from search and refuses group adds', async () => {
+    const me = await register(t.base, 'fay.guard');
+    const troll = await register(t.base, 'troll.guard');
+    const friend = await register(t.base, 'gus.friend');
+    const extra = await register(t.base, 'hal.friend');
+    const [ms, ts, fs] = await Promise.all([me, troll, friend].map(open));
+    const request = await send(ts, me.id, 'psst');
+    await ask(ms.socket, 'user.block', { userId: troll.id });
+    expect(
+      ids(await ask(ms.socket, 'chats.list', { folder: 'requests' })),
+    ).toEqual([]);
+
+    const found = await (
+      await api(t.base, me.cookie, '/users/search?q=troll.guard')
+    ).json();
+    expect(found).toEqual([]);
+
+    // Someone who blocked you can't be added to your group.
+    await send(fs, me.id, 'we are friends');
+    const group = await ask(ts.socket, 'group.create', {
+      title: 'Mean club',
+      memberIds: [friend.id, extra.id],
+    });
+    expect(group.error).toBeUndefined();
+    const refused = await ask(ts.socket, 'group.add', {
+      chatId: group.chat.id,
+      userIds: [me.id],
+    });
+    expect(refused.error).toBe("Some of those people can't be added.");
+    // Accepting the old request anyway shares no presence with the person you blocked.
+    await ask(ms.socket, 'chat.state', {
+      chatIds: [request.chatId],
+      accept: true,
+    });
+    await pause(150);
+    expect(
+      ms.events.filter((e) => e.name === 'presenceBatch').flat(2),
+    ).not.toContain(troll.id);
+  });
+});

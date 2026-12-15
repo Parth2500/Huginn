@@ -159,6 +159,11 @@ export class UserService implements IUserService {
         .select(PUBLIC_COLUMNS);
       if (excludeId) {
         builder.andWhere('user.Id != :excludeId', { excludeId });
+        // People you blocked don't show up in your search.
+        builder.andWhere(
+          'user.Id NOT IN (SELECT "blockedId" FROM block WHERE "blockerId" = :excludeId)',
+          { excludeId },
+        );
       }
       return builder;
     };

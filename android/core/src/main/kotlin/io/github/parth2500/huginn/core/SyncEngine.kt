@@ -204,8 +204,17 @@ class SyncEngine(
                 is ChatChange.Unread -> put("unread", change.on)
                 ChatChange.Clear -> put("clear", true)
                 ChatChange.Delete -> put("delete", true)
+                ChatChange.Accept -> put("accept", true)
             }
         }).exceptionOrNull()?.message
+
+    /** Blocks or unblocks someone. The chat's state follows as an update. Returns why not, or null. */
+    suspend fun block(userId: Long, on: Boolean): String? =
+        transport.request(if (on) "user.block" else "user.unblock", data { put("userId", userId) }).exceptionOrNull()?.message
+
+    /** Everyone you blocked, newest first. */
+    suspend fun blocked(): Result<List<User>> =
+        transport.request("blocks.list", data { }).mapCatching { decode(ListSerializer(User.serializer()), it.getValue("blocked")) }
 
     /** Every pinned chat id, first to last. */
     suspend fun orderPins(chatIds: List<Long>): String? =
@@ -406,7 +415,7 @@ class SyncEngine(
 
     private suspend fun allChats(): List<Chat> {
         val chats = mutableListOf<Chat>()
-        for (folder in listOf("main", "archived")) {
+        for (folder in listOf("main", "archived", "requests")) {
             var before: JsonElement? = null
             do {
                 val page = request("chats.list") { put("folder", folder); before?.let { put("before", it) } }

@@ -141,7 +141,8 @@ export class NotificationsService {
          FROM chat_member m
          JOIN chat c ON c.id = m."chatId"
          LEFT JOIN user_settings s ON s."userId" = m."userId"
-        WHERE m."chatId" = $1 AND m.status = 'active' AND m."userId" <> $2`,
+        WHERE m."chatId" = $1 AND m.status = 'active' AND m."userId" <> $2
+          AND NOT EXISTS (SELECT 1 FROM block b WHERE b."blockerId" = m."userId" AND b."blockedId" = $2)`,
       [message.chatId, message.sender.Id],
     );
     const now = Date.now();

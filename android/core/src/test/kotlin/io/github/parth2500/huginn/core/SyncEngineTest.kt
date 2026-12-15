@@ -527,4 +527,14 @@ class SyncEngineTest {
         assertEquals("You can pin up to 5 chats.", engine.changeState(listOf(1), ChatChange.Pin(true)))
         assertEquals("You can pin up to 5 chats.", engine.orderPins(listOf(2, 1)))
     }
+
+    @Test fun acceptingARequestAndBlockingSendTheirOwnEvents() = engineTest { engine ->
+        connected(engine)
+        assertNull(engine.changeState(listOf(3), ChatChange.Accept))
+        assertEquals(setOf("chatIds", "accept"), transport.sent("chat.state").last().keys)
+        assertNull(engine.block(9, true))
+        assertEquals("9", transport.sent("user.block").single()["userId"]?.jsonPrimitive?.content)
+        assertNull(engine.block(9, false))
+        assertEquals(1, transport.sent("user.unblock").size)
+    }
 }

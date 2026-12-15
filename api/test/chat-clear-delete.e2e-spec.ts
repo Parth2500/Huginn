@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import {
   Account,
+  accept,
   ask,
   connect,
   pause,
@@ -81,6 +82,7 @@ describe('clear and delete chat', () => {
     const l = await open(lee);
     const sent = await say(l.socket, { toUserId: me.id }, 'hi cleo');
     const chatId = sent.chatId;
+    await accept(m.socket, chatId);
     await ask(m.socket, 'chat.state', { chatIds: [chatId], pin: true });
 
     const phone = await open(me);
