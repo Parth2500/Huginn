@@ -154,6 +154,15 @@ export class ChatGateway
         protocol: PROTOCOL_VERSION,
         seq: await this.updates.currentSeq(user.Id),
       });
+      // A phone woken by the ring's push connects after the ring began: tell it who is calling.
+      const ringing = await this.calls.activeFor(user.Id);
+      if (ringing?.state === 'ringing' && ringing.calleeId === user.Id) {
+        const caller = await this.userService.findByIdPromise(ringing.callerId);
+        socket.emit('call.incoming', {
+          call: ringing,
+          from: { id: caller.Id, name: caller.displayName || caller.username },
+        });
+      }
     } catch (error) {
       // Not the session's fault: drop the transport, so the client reconnects still signed in.
       this.logger.error(

@@ -1,9 +1,12 @@
 package io.github.parth2500.huginn.call
 
 import android.content.Context
+import android.content.Intent
 import android.os.SystemClock
 import io.github.parth2500.huginn.core.CallState
+import androidx.core.content.ContextCompat
 import io.github.parth2500.huginn.core.IceServer
+import io.github.parth2500.huginn.core.personName
 import io.github.parth2500.huginn.core.SyncEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -25,6 +28,7 @@ class CallController(
     private val context: Context,
     private val engine: SyncEngine,
     private val scope: CoroutineScope,
+    private val foreground: () -> Boolean,
     private val idle: () -> Unit,
 ) {
     private val _link = MutableStateFlow<Link>(Link.Connecting)
@@ -37,6 +41,7 @@ class CallController(
     /** [SystemClock.elapsedRealtime] when the voice came up; null until then. */
     val connectedAt: StateFlow<Long?> = _connectedAt
 
+    private val ringer = CallRinger(context)
     private var session: CallSession? = null
     private var follow: Job? = null
     // Asked for as soon as a call rings, so it is in hand before the voice has to start.
@@ -58,6 +63,13 @@ class CallController(
 
     private fun onCall(call: CallState?) {
         if (call != null && relays == null) relays = scope.async { engine.relays() }
+        // In the background the push's notification rings instead; this is for the app being open.
+        if (call != null && call.incoming && call.call.state == "ringing" && foreground()) {
+            ringer.start()
+            cancelRinging(context)
+        } else {
+            ringer.stop()
+        }
         if (call == null) {
             relays = null
             close()
@@ -68,6 +80,14 @@ class CallController(
     }
 
     private fun open(call: CallState) {
+        // Keeps the call, and the microphone, alive when the app is left. Refused if the app
+        // isn't visible, which only happens when it was answered from elsewhere; the call still runs.
+        runCatching {
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, CallService::class.java).putExtra(EXTRA_NAME, personName(call.peer)),
+            )
+        }
         val voice = CallSession(context, engine, scope).also { session = it }
         follow = scope.launch {
             voice.state.collect { link ->
@@ -84,6 +104,7 @@ class CallController(
     }
 
     private fun close() {
+        context.stopService(Intent(context, CallService::class.java))
         follow?.cancel()
         session?.close()
         session = null

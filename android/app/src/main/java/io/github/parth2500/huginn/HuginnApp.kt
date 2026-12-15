@@ -34,7 +34,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
+
+private const val DECLINE_WAIT_MS = 15_000L
 
 /** Holds what outlives a screen: who is signed in, the database, and the one sync engine. */
 class HuginnApp : Application(), SingletonImageLoader.Factory {
@@ -44,7 +47,8 @@ class HuginnApp : Application(), SingletonImageLoader.Factory {
     private lateinit var sessions: SessionStore
     private val scope = MainScope()
     private var engineScope: CoroutineScope? = null
-    private var foreground = false
+    var foreground = false
+        private set
 
     var session by mutableStateOf<Session?>(null)
         private set
@@ -101,13 +105,25 @@ class HuginnApp : Application(), SingletonImageLoader.Factory {
 
     fun signOut() = end(wipe = true)
 
+    /** Declines the call that is ringing, from its notification: connects just long enough to say so. */
+    fun declineRinging() {
+        val engine = engine ?: return
+        engine.start()
+        // shortcut: the process may be reclaimed before this finishes; the call then times out as missed.
+        scope.launch {
+            // The server announces a ringing call to a phone as it connects.
+            withTimeoutOrNull(DECLINE_WAIT_MS) { engine.calls.filterNotNull().first() }?.let { engine.declineCall() }
+            if (!foreground && engine.calls.value == null) engine.stop()
+        }
+    }
+
     private fun begin(session: Session) {
         val running = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val engine = SyncEngine(store, SocketTransport(session), session.userId, running)
         engineScope = running
         this.session = session
         this.engine = engine
-        callController = CallController(this, engine, running) { if (!foreground) engine.stop() }
+        callController = CallController(this, engine, running, { foreground }) { if (!foreground) engine.stop() }
         if (foreground) engine.start()
         if (pushAvailable) FirebaseMessaging.getInstance().token.addOnSuccessListener(::registerDevice)
         running.launch {

@@ -145,6 +145,17 @@ describe('calls', () => {
     });
   });
 
+  it('tells a phone that connects while it is ringing', async () => {
+    const [a, b] = [await person('rae'), await person('rex')];
+    await befriend(a, b);
+    const call = await calls.start(a.id, b.id);
+    const late = await open(b);
+    await pause(200);
+    const ring = late.events.find((e) => e.name === 'call.incoming');
+    expect(ring?.data.call.id).toBe(call.id);
+    expect(ring?.data.from).toEqual({ id: a.id, name: `rae${suffix}` });
+  });
+
   it('a second call while someone is on a call is busy', async () => {
     const [a, b, c] = await Promise.all(['hal', 'ida', 'jon'].map(person));
     await befriend(a, b);

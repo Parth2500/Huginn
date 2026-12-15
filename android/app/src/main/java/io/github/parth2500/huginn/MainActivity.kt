@@ -6,6 +6,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.runtime.snapshotFlow
+import androidx.lifecycle.lifecycleScope
+import io.github.parth2500.huginn.call.EXTRA_CALL
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -28,6 +36,14 @@ class MainActivity : ComponentActivity() {
         val app = application as HuginnApp
         // Not on a rotation, or from the recent apps list: the tap was already handled.
         if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) open(intent)
+        // A call shows over the lock screen while it lasts, and only then.
+        lifecycleScope.launch {
+            snapshotFlow { app.engine }
+                .flatMapLatest { it?.calls ?: flowOf(null) }
+                .distinctUntilChanged { a, b -> (a == null) == (b == null) }
+                .drop(1)
+                .collect { setShowWhenLocked(it != null) }
+        }
         setContent {
             HuginnTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -51,6 +67,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun open(intent: Intent) {
+        if (intent.getBooleanExtra(EXTRA_CALL, false)) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        }
         val chatId = intent.getLongExtra(EXTRA_CHAT, 0)
         if (chatId > 0) (application as HuginnApp).requestedChat = chatId
     }
