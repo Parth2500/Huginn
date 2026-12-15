@@ -172,7 +172,7 @@ fun Navigation(app: HuginnApp, session: Session, engine: SyncEngine) {
             )
         } else if (newChat) {
             NewChatScreen(
-                app.auth, engine, session, start = writeTo,
+                app.store, app.auth, engine, session, onNewGroup = { newChat = false; newGroup = true }, start = writeTo,
                 onOpen = { newChat = false; openChat = it },
                 onBack = { newChat = false },
             )

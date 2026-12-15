@@ -54,6 +54,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -244,6 +246,8 @@ fun GroupInfoScreen(
     val online by engine.online.collectAsState()
     var page by rememberSaveable { mutableStateOf(GroupPage.INFO) }
     var ask by remember { mutableStateOf<Ask?>(null) }
+    var findMember by remember { mutableStateOf(false) }
+    var memberQuery by remember { mutableStateOf("") }
     var menuFor by remember { mutableStateOf<User?>(null) }
     var heirs by remember { mutableStateOf(false) }
 
@@ -297,7 +301,7 @@ fun GroupInfoScreen(
                 if (active) {
                     Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (may(GroupAction.ADD_MEMBER)) Tile("Add", R.drawable.ic_add) { page = GroupPage.ADD }
-                        Tile("Search", R.drawable.ic_search) { notYet(context) }
+                        Tile("Search", R.drawable.ic_search) { findMember = true }
                         MuteTile(chat) { state(ChatChange.Mute(it)) }
                         Tile("Call", R.drawable.ic_call) { notYet(context) }
                     }
@@ -310,8 +314,22 @@ fun GroupInfoScreen(
                 Entry("Media, links and files", R.drawable.ic_image, "later") { notYet(context) }
                 if (may(GroupAction.SETTINGS)) Entry("Group settings", R.drawable.ic_gear) { page = GroupPage.SETTINGS }
                 if (active) {
+                    // Long lists get a box to find someone in; the Search tile opens it for short ones.
+                    if (findMember || chat.members.size > 8) {
+                        TextField(
+                            memberQuery, { memberQuery = it.take(50) },
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                            placeholder = { Text("Search members") }, singleLine = true,
+                            shape = RoundedCornerShape(28.dp),
+                            colors = TextFieldDefaults.colors(
+                                focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+                            ),
+                        )
+                    }
                     // You first, then by rank.
-                    chat.members.sortedBy { if (it.id == meId) -1 else listOf("owner", "admin", "member").indexOf(it.role) }.forEach { member ->
+                    chat.members.filter {
+                        memberQuery.isBlank() || personName(it).contains(memberQuery.trim(), true) || it.username.contains(memberQuery.trim(), true)
+                    }.sortedBy { if (it.id == meId) -1 else listOf("owner", "admin", "member").indexOf(it.role) }.forEach { member ->
                         val mine = member.id == meId
                         val here = !mine && member.id in online
                         PersonRow(
@@ -485,6 +503,11 @@ fun ProfileScreen(
     val profile by androidx.compose.runtime.produceState<Profile?>(null, person.id) { value = auth.profile(session, person.id) }
     var expanded by rememberSaveable { mutableStateOf(false) }
     var ask by remember { mutableStateOf<Ask?>(null) }
+    // Whether you blocked them, asked again after each change.
+    var blockChanges by remember { mutableStateOf(0) }
+    val blockedByMe by androidx.compose.runtime.produceState(false, person.id, blockChanges) {
+        value = engine.blocked().getOrNull()?.any { it.id == person.id } == true
+    }
     BackHandler(onBack = onBack)
 
     val direct = all.find { chat -> chat.kind == "direct" && chat.members.any { it.id == person.id } }
@@ -537,7 +560,17 @@ fun ProfileScreen(
                     ask = Ask("Clear chat with $name?", "Every message so far will be removed for you. $name keeps theirs.", "Clear chat") { state(ChatChange.Clear) }
                 }
             }
-            Entry("Block @${person.username}", R.drawable.ic_block, "later", danger = true) { notYet(context) }
+            Entry(if (blockedByMe) "Unblock @${person.username}" else "Block @${person.username}", R.drawable.ic_block, danger = !blockedByMe) {
+                fun block(on: Boolean) = scope.launch {
+                    report(context, engine.block(person.id, on))
+                    blockChanges++
+                }
+                if (blockedByMe) block(false) else ask = Ask(
+                    "Block $name?",
+                    "They can't message you, and won't be told. Their messages are never delivered to you. They can't see when you're online, and can't add you to groups.",
+                    "Block",
+                ) { block(true) }
+            }
             Entry("Report", R.drawable.ic_flag, "later", danger = true) { notYet(context) }
         }
     }

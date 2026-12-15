@@ -113,5 +113,12 @@ describe('devices and settings', () => {
     expect(
       (await ask(b.socket, 'settings.update', { keepArchived: 'no' })).ok,
     ).toBe(false);
+    const sendKey = await ask(b.socket, 'settings.update', {
+      enterToSend: false,
+    });
+    expect(sendKey.settings).toMatchObject({
+      enterToSend: false,
+      keepArchived: false,
+    });
   });
 });

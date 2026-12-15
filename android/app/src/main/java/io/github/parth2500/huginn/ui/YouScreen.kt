@@ -78,6 +78,8 @@ fun YouScreen(
         "appearance" -> return Appearance(engine) { page = null }
         "privacy" -> return PrivacyPage(engine, onBack = { page = null }, onBlocked = { page = "blocked" }, onDevices = { page = "devices" })
         "devices" -> return DevicesPage(auth, session) { page = null }
+        "account" -> return AccountPage(auth, session) { page = null }
+        "profile" -> return EditProfilePage(auth, session) { page = null }
         "blocked" -> return BlockedPage(engine, session, onBack = { page = "privacy" })
     }
     val chats by remember { store.chats() }.collectAsState(emptyList())
@@ -101,7 +103,7 @@ fun YouScreen(
                 val line = listOfNotNull(session.username.takeIf { it.isNotEmpty() }?.let { "@$it" }, bio?.takeIf { it.isNotBlank() })
                 Text(line.joinToString(" · "), color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            IconButton(onClick = { notYet(context) }) { Icon(painterResource(R.drawable.ic_edit), "Edit profile") }
+            IconButton(onClick = { page = "profile" }) { Icon(painterResource(R.drawable.ic_edit), "Edit profile") }
         }
         NotificationsOff()
         Card {
@@ -112,7 +114,7 @@ fun YouScreen(
         }
         Card {
             Item("Devices", R.drawable.ic_devices) { page = "devices" }
-            Item("Account", R.drawable.ic_you, "later") { notYet(context) }
+            Item("Account", R.drawable.ic_you) { page = "account" }
             Item("Notes to self", R.drawable.ic_bookmark) {
                 chats.find { it.kind == "self" }?.let { onOpen(it.id) }
             }
@@ -168,7 +170,8 @@ private fun Appearance(engine: SyncEngine, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     val scope = rememberCoroutineScope()
     var keepArchived by remember { mutableStateOf<Boolean?>(null) }
-    LaunchedEffect(Unit) { engine.privacy().onSuccess { keepArchived = it.keepArchived } }
+    var enterToSend by remember { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(Unit) { engine.privacy().onSuccess { keepArchived = it.keepArchived; enterToSend = it.enterToSend } }
     Page("Chats and appearance", onBack) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp).padding(bottom = 12.dp + LocalTabBarInset.current),
@@ -238,11 +241,16 @@ private fun Appearance(engine: SyncEngine, onBack: () -> Unit) {
             DevSwitch("Keep chats archived", "Off brings an archived chat back when someone writes", keepArchived ?: true) { on ->
                 keepArchived?.let {
                     keepArchived = on
-                    scope.launch { engine.setKeepArchived(on).onFailure { keepArchived = !on; toast(context, "Couldn't save that. Try again.") } }
+                    scope.launch { engine.setFlag("keepArchived", on).onFailure { keepArchived = !on; toast(context, "Couldn't save that. Try again.") } }
+                }
+            }
+            DevSwitch("Enter to send", "Off makes Enter start a new line", enterToSend ?: true) { on ->
+                enterToSend?.let {
+                    enterToSend = on
+                    scope.launch { engine.setFlag("enterToSend", on).onFailure { enterToSend = !on; toast(context, "Couldn't save that. Try again.") } }
                 }
             }
             Card {
-                Item("Enter to send", null, "later") { notYet(context) }
                 Item("Swipe a chat", null, "later") { notYet(context) }
                 Item("Keyboard shortcuts", null, "later") { notYet(context) }
             }
