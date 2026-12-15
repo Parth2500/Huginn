@@ -1061,6 +1061,13 @@ export class ChatsService {
     return new Set(rows.map((r) => r.blockerId));
   }
 
+  /** Every block between any two of these people, in either direction. */
+  blocksAmong(userIds: number[]) {
+    return this.dataSource.manager.find(Block, {
+      where: { blockerId: In(userIds), blockedId: In(userIds) },
+    });
+  }
+
   async hasBlocked(userId: number, otherId: number) {
     return this.dataSource.manager.exists(Block, {
       where: { blockerId: userId, blockedId: otherId },

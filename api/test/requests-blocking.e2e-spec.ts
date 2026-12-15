@@ -186,6 +186,14 @@ describe('message requests and blocking', () => {
       userIds: [me.id],
     });
     expect(refused.error).toBe("Some of those people can't be added.");
-    expect(request.chatId).toBeGreaterThan(0);
+    // Accepting the old request anyway shares no presence with the person you blocked.
+    await ask(ms.socket, 'chat.state', {
+      chatIds: [request.chatId],
+      accept: true,
+    });
+    await pause(150);
+    expect(
+      ms.events.filter((e) => e.name === 'presenceBatch').flat(2),
+    ).not.toContain(troll.id);
   });
 });

@@ -867,10 +867,18 @@ export class ChatGateway
   /** New contacts (a new chat or group): send each member which of the others are online. */
   private async sharePresence(userIds: number[]) {
     const online = await this.onlineAmong(userIds);
+    // Nobody hears about someone they blocked, or who blocked them.
+    const blocks = userIds.length ? await this.chats.blocksAmong(userIds) : [];
+    const hidden = (a: number, b: number) =>
+      blocks.some(
+        (x) =>
+          (x.blockerId === a && x.blockedId === b) ||
+          (x.blockerId === b && x.blockedId === a),
+      );
     for (const id of userIds) {
       this.server.to(userChannel(id)).emit(
         'presenceBatch',
-        online.filter((o) => o !== id),
+        online.filter((o) => o !== id && !hidden(id, o)),
       );
     }
   }

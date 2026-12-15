@@ -177,6 +177,8 @@ describe('chats over Socket.IO', () => {
     expect(tooSmall.error).toContain('at least two other people');
 
     const t1 = await open(tess);
+    // Listen before asking: the update can reach Tess before Maya's acknowledgement.
+    const heard = once(t1.socket, 'update');
     const created = await ask(m.socket, 'group.create', {
       title: '  Launch crew ',
       memberIds: [sam.id, tess.id, tess.id],
@@ -185,7 +187,7 @@ describe('chats over Socket.IO', () => {
     expect(created.chat.title).toBe('Launch crew');
     expect(created.chat.me.role).toBe('owner');
     expect(created.chat.members).toHaveLength(3);
-    const update = await once(t1.socket, 'update');
+    const update = await heard;
     expect(update.type).toBe('chat.new');
     expect(update.data.chat.me.role).toBe('member');
   });
