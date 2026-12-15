@@ -3,9 +3,12 @@ package io.github.parth2500.huginn.call
 import android.content.Context
 import android.os.SystemClock
 import io.github.parth2500.huginn.core.CallState
+import io.github.parth2500.huginn.core.IceServer
 import io.github.parth2500.huginn.core.SyncEngine
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -36,6 +39,8 @@ class CallController(
 
     private var session: CallSession? = null
     private var follow: Job? = null
+    // Asked for as soon as a call rings, so it is in hand before the voice has to start.
+    private var relays: Deferred<List<IceServer>>? = null
 
     init {
         scope.launch { engine.calls.collect(::onCall) }
@@ -52,7 +57,9 @@ class CallController(
     }
 
     private fun onCall(call: CallState?) {
+        if (call != null && relays == null) relays = scope.async { engine.relays() }
         if (call == null) {
+            relays = null
             close()
             idle()
         } else if (call.call.state == "active" && session == null) {
@@ -73,7 +80,7 @@ class CallController(
                 }
             }
         }
-        voice.start(initiator = !call.incoming)
+        scope.launch { voice.start(initiator = !call.incoming, relays = relays?.await().orEmpty()) }
     }
 
     private fun close() {

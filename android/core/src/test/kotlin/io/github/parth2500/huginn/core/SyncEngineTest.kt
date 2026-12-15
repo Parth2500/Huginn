@@ -553,6 +553,19 @@ class SyncEngineTest {
         assertNull(engine.calls.value)
     }
 
+    @Test fun theVoiceRelayComesFromTheServer() = engineTest { engine ->
+        val relay = IceServer(listOf("turn:100.64.0.1:3478?transport=udp"), "123:1", "secret")
+        transport.reply = { event, _ -> if (event == "call.ice") ok("servers" to listOf(relay).element()) else ok() }
+        engine.start()
+        assertEquals(listOf(relay), engine.relays())
+    }
+
+    @Test fun noRelayMeansNoServers() = engineTest { engine ->
+        transport.reply = { event, _ -> if (event == "call.ice") Result.failure(RuntimeException("No such call.")) else ok() }
+        engine.start()
+        assertEquals(emptyList<IceServer>(), engine.relays())
+    }
+
     @Test fun startingACallAsksTheServerAndKeepsWhoIsRinging() = engineTest { engine ->
         transport.reply = { event, _ -> if (event == "call.start") ok("call" to call(caller = 1, callee = 7).element()) else ok() }
         engine.start()

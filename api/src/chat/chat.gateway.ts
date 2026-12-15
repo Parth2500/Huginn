@@ -43,6 +43,7 @@ import {
 } from 'src/notifications/notifications.service';
 import { PushSender } from 'src/notifications/push-sender';
 import { DeviceSender } from 'src/notifications/device-sender';
+import { relayFor } from './turn';
 import { Addressed, UpdatesService } from './updates.service';
 
 /** Socket.IO room per user (all their tabs) and per open chat. */
@@ -367,6 +368,18 @@ export class ChatGateway
   }
 
   /** Passes a WebRTC offer, answer or candidate to the other person; the server never reads it. */
+  /** Where to relay the voice: only for someone in a call, so the relay isn't open to everyone. */
+  @SubscribeMessage('call.ice')
+  onCallIce(socket: Socket) {
+    return this.handle(socket, async (user) => {
+      if (!(await this.calls.activeFor(user.Id))) {
+        throw new ChatRuleError('No such call.');
+      }
+      const server = relayFor(user.Id);
+      return { servers: server ? [server] : [] };
+    });
+  }
+
   @SubscribeMessage('call.signal')
   onCallSignal(socket: Socket, request: { callId?: unknown; data?: unknown }) {
     return this.handle(socket, async (user) => {

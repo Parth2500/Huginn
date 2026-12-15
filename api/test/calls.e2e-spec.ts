@@ -1,4 +1,4 @@
-import { randomUUID } from 'crypto';
+import { createHmac, randomUUID } from 'crypto';
 import { DataSource } from 'typeorm';
 import { CallsService } from '../src/chat/calls.service';
 import { ChatsService } from '../src/chat/chats.service';
@@ -20,6 +20,8 @@ import {
 // Read when a call starts or a phone drops, so short timeouts keep these tests quick.
 process.env.CALL_RING_MS = '300';
 process.env.CALL_GONE_MS = '300';
+process.env.TURN_URL = 'turn:100.64.0.1:3478';
+process.env.TURN_SECRET = 'test-secret';
 
 class FakeDeviceSender extends DeviceSender {
   sent: { token: string; data: Record<string, string> }[] = [];
@@ -113,6 +115,33 @@ describe('calls', () => {
     // d kept the default (contacts) and a is one of them.
     await expect(calls.start(a.id, d.id)).resolves.toMatchObject({
       state: 'ringing',
+    });
+  });
+
+  it('hands relay credentials only to someone in a call', async () => {
+    const [a, b, c] = [
+      await person('abe'),
+      await person('bea'),
+      await person('cal'),
+    ];
+    await befriend(a, b);
+    await calls.start(a.id, b.id);
+    const ca = await open(a);
+    const { servers } = await ask(ca.socket, 'call.ice', {});
+    const [server] = servers;
+    expect(server.urls).toEqual(['turn:100.64.0.1:3478?transport=udp']);
+    const [expires, who] = server.username.split(':');
+    expect(Number(expires) * 1000).toBeGreaterThan(Date.now());
+    expect(who).toBe(String(a.id));
+    expect(server.credential).toBe(
+      createHmac('sha1', 'test-secret')
+        .update(server.username)
+        .digest('base64'),
+    );
+    const cc = await open(c);
+    expect(await ask(cc.socket, 'call.ice', {})).toMatchObject({
+      ok: false,
+      error: 'No such call.',
     });
   });
 

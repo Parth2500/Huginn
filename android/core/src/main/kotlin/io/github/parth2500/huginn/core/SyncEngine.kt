@@ -241,6 +241,11 @@ class SyncEngine(
         return error
     }
 
+    /** The voice relay for the call this phone is in; empty when there is none. */
+    suspend fun relays(): List<IceServer> =
+        transport.request("call.ice", data { }).mapCatching { decode(ListSerializer(IceServer.serializer()), it.getValue("servers")) }
+            .getOrDefault(emptyList())
+
     /** Sends a WebRTC offer, answer or candidate to the other person. */
     suspend fun sendSignal(signal: JsonObject): String? {
         val id = _calls.value?.call?.id ?: return "No call"

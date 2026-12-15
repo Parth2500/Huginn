@@ -25,11 +25,37 @@ services:
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
       VAPID_SUBJECT: ${HUGINN_URL}
       FIREBASE_SERVICE_ACCOUNT: ${FIREBASE_SERVICE_ACCOUNT:-}
+      # Voice relay for calls (the coturn service below). Without these, calls have no relay.
+      TURN_URL: turn:${TURN_HOST:-127.0.0.1}:3478
+      TURN_SECRET: ${TURN_SECRET:-}
     volumes:
       - uploads:/huginn/api/uploads
     depends_on:
       postgres:
         condition: service_healthy
+    restart: always
+
+  # Relays call audio between phones that can't reach each other directly. Host networking, bound
+  # to the Tailscale address only, and it will only relay to other Tailscale addresses.
+  turn:
+    image: docker.io/coturn/coturn:latest
+    network_mode: host
+    command:
+      - --listening-ip=${TURN_HOST:-127.0.0.1}
+      - --relay-ip=${TURN_HOST:-127.0.0.1}
+      - --listening-port=3478
+      - --min-port=49160
+      - --max-port=49200
+      - --use-auth-secret
+      - --static-auth-secret=${TURN_SECRET:?set it in .env.prod}
+      - --realm=huginn
+      - --fingerprint
+      - --no-tls
+      - --no-cli
+      - --no-tcp-relay
+      - --no-multicast-peers
+      - --denied-peer-ip=0.0.0.0-255.255.255.255
+      - --allowed-peer-ip=100.64.0.0-100.127.255.255
     restart: always
 
   postgres:

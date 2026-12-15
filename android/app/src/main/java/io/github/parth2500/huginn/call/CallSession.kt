@@ -3,6 +3,7 @@ package io.github.parth2500.huginn.call
 import android.content.Context
 import android.media.AudioManager
 import android.util.Log
+import io.github.parth2500.huginn.core.IceServer
 import io.github.parth2500.huginn.core.SyncEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -59,7 +60,7 @@ class CallSession(context: Context, private val engine: SyncEngine, private val 
     private val waiting = mutableListOf<IceCandidate>()
 
     /** [initiator] is the person who rang: they offer once the other side has answered. */
-    fun start(initiator: Boolean) {
+    fun start(initiator: Boolean, relays: List<IceServer>) {
         // Listen first, so nothing the other phone sends while this one is setting up is missed.
         listener = scope.launch { engine.signals.collect(::onSignal) }
         timeout = scope.launch {
@@ -75,7 +76,11 @@ class CallSession(context: Context, private val engine: SyncEngine, private val 
             .setAudioDeviceModule(devices)
             .createPeerConnectionFactory()
             .also { factory = it }
-        val config = PeerConnection.RTCConfiguration(emptyList()).apply {
+        val servers = relays.map { PeerConnection.IceServer.builder(it.urls).setUsername(it.username).setPassword(it.credential).createIceServer() }
+        val config = PeerConnection.RTCConfiguration(servers).apply {
+            // Through the relay only: the phones' own addresses aren't reachable from each other
+            // under Tailscale, and this keeps them out of what the other phone is told.
+            if (servers.isNotEmpty()) iceTransportsType = PeerConnection.IceTransportsType.RELAY
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
             continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
         }
@@ -159,7 +164,6 @@ class CallSession(context: Context, private val engine: SyncEngine, private val 
 
     private val observer = object : PeerConnection.Observer {
         override fun onIceCandidate(candidate: IceCandidate) {
-            Log.i(TAG, "local candidate: ${candidate.sdp}")
             scope.launch {
                 engine.sendSignal(buildJsonObject {
                     put("type", "candidate")
@@ -171,7 +175,6 @@ class CallSession(context: Context, private val engine: SyncEngine, private val 
         }
 
         override fun onConnectionChange(newState: PeerConnection.PeerConnectionState) {
-            Log.i(TAG, "connection: $newState")
             when (newState) {
                 PeerConnection.PeerConnectionState.CONNECTED -> _state.value = Link.Connected
                 PeerConnection.PeerConnectionState.FAILED -> fail("The voice connection failed.")

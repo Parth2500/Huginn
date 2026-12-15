@@ -76,6 +76,10 @@ data class Call(
     val endedAt: String? = null,
 )
 
+/** A relay the voice can go through, with credentials that expire within the hour. */
+@Serializable
+data class IceServer(val urls: List<String>, val username: String, val credential: String)
+
 /** The call this phone is in or ringing for, and the other person. */
 data class CallState(val call: Call, val peer: User, val incoming: Boolean)
 
