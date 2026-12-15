@@ -1,6 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'crypto';
-import { Account, connect, register, startApp, TestApp } from './helpers';
+import {
+  Account,
+  connect,
+  openToGroups,
+  register,
+  startApp,
+  TestApp,
+} from './helpers';
 
 describe('Running a group (1.7)', () => {
   let app: TestApp;
@@ -28,6 +35,7 @@ describe('Running a group (1.7)', () => {
     admin = await register(app.base, 'g_admin');
     member = await register(app.base, 'g_member');
     late = await register(app.base, 'g_late');
+    await openToGroups(app.base, admin, member, late);
     for (const [name, account] of Object.entries({
       owner,
       admin,

@@ -1,4 +1,11 @@
-import { ask, connect, register, startApp, TestApp } from './helpers';
+import {
+  ask,
+  connect,
+  openToGroups,
+  register,
+  startApp,
+  TestApp,
+} from './helpers';
 
 /** System messages (product-spec.md §3.10): recorded events, worded by each client. */
 describe('system messages', () => {
@@ -14,6 +21,7 @@ describe('system messages', () => {
     const ana = await register(t.base, 'ana.system');
     const ben = await register(t.base, 'ben.system');
     const cy = await register(t.base, 'cy.system');
+    await openToGroups(t.base, ben, cy);
     const a = await connect(t.base, ana);
     const b = await connect(t.base, ben);
     const group = await ask(a.socket, 'group.create', {

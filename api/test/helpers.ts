@@ -135,3 +135,12 @@ export const accept = (socket: Socket, chatId: number) =>
   ask(socket, 'chat.state', { chatIds: [chatId], accept: true });
 
 export const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Lets anyone add these people to groups (the default is Contacts, so strangers can't). */
+export async function openToGroups(base: string, ...accounts: Account[]) {
+  for (const account of accounts) {
+    const c = await connect(base, account);
+    await ask(c.socket, 'settings.update', { groupAddPolicy: 'everyone' });
+    c.socket.close();
+  }
+}

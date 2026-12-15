@@ -25,6 +25,8 @@ import {
   Receipts,
   SystemEvent,
   UpdatePayload,
+  DEFAULT_PRIVACY,
+  Privacy,
 } from './chat.types';
 import { toMessageDto } from './chat.mappers';
 import { Addressed, UpdatesService } from './updates.service';
@@ -631,6 +633,9 @@ export class ChatsService {
     const mine = new Map(
       members.filter((m) => m.userId === userId).map((m) => [m.chatId, m]),
     );
+    const photoPrivacy = await this.privacyOf([
+      ...new Set(members.map((m) => m.userId)),
+    ]);
 
     // Someone who left or was removed sees nothing that happened afterwards.
     for (const chat of chats) {
@@ -749,7 +754,15 @@ export class ChatsService {
               (m.status === 'active' || m.status === 'request') &&
               (me.status === 'active' || me.status === 'request'),
           )
-          .map((m): MemberDto => ({ ...toPublicUser(m.user), role: m.role })),
+          .map((m): MemberDto => ({
+            ...toPublicUser(m.user),
+            avatarUrl:
+              m.userId === userId ||
+              photoPrivacy.get(m.userId)?.photoVisibility !== 'nobody'
+                ? (m.user.avatarUrl ?? null)
+                : null,
+            role: m.role,
+          })),
         lastMessage: visibleLast,
         unreadCount: unreadBy.get(chat.id) ?? 0,
         me: {
@@ -905,6 +918,9 @@ export class ChatsService {
       if (existing !== others.length) {
         throw new ChatRuleError("Some of those people couldn't be found.");
       }
+      if (!(await this.mayAdd(creatorId, others))) {
+        throw new ChatRuleError("Some of those people can't be added.");
+      }
       const chat = await manager.save(
         manager.create(Chat, {
           kind: 'group',
@@ -999,6 +1015,86 @@ export class ChatsService {
   }
 
   /** Your read receipts setting (product-spec.md §5.4); on unless you turned it off. */
+  /** Privacy choices of these people; anyone who never changed them has the defaults. */
+  async privacyOf(ids: number[]): Promise<Map<number, Privacy>> {
+    const rows: (Privacy & { userId: number })[] = ids.length
+      ? await this.dataSource.query(
+          `SELECT "userId", "lastSeenVisibility", "photoVisibility", "groupAddPolicy"
+             FROM user_settings WHERE "userId" = ANY($1)`,
+          [ids],
+        )
+      : [];
+    return new Map(
+      ids.map((id) => [
+        id,
+        rows.find((r) => r.userId === id) ?? { ...DEFAULT_PRIVACY },
+      ]),
+    );
+  }
+
+  /** Changes some privacy choices. Unknown or malformed values are refused, not ignored. */
+  async setPrivacy(userId: number, change: Record<string, unknown>) {
+    const allowed: Record<keyof Privacy, string[]> = {
+      lastSeenVisibility: ['everyone', 'contacts', 'nobody'],
+      photoVisibility: ['everyone', 'contacts', 'nobody'],
+      groupAddPolicy: ['everyone', 'contacts'],
+    };
+    const keys = Object.keys(change) as (keyof Privacy)[];
+    for (const key of keys) {
+      if (!allowed[key]?.includes(change[key] as string)) {
+        throw new ChatRuleError('That privacy choice is not available.');
+      }
+    }
+    for (const key of keys) {
+      // The key comes from the fixed list above, never from the request.
+      await this.dataSource.query(
+        `INSERT INTO user_settings ("userId", "${key}") VALUES ($1, $2)
+         ON CONFLICT ("userId") DO UPDATE SET "${key}" = EXCLUDED."${key}"`,
+        [userId, change[key]],
+      );
+    }
+  }
+
+  /** Of the person's contacts, who may see their online status and last seen (and they theirs). */
+  async presenceAudience(userId: number, contacts?: number[]) {
+    const ids = contacts ?? (await this.contactIds(userId));
+    const privacy = await this.privacyOf([userId, ...ids]);
+    if (privacy.get(userId)?.lastSeenVisibility === 'nobody') {
+      return [];
+    }
+    return ids.filter((id) => privacy.get(id)?.lastSeenVisibility !== 'nobody');
+  }
+
+  /** Whether the group-add rule lets `adderId` add all of these people. */
+  async mayAdd(adderId: number, ids: number[]): Promise<boolean> {
+    const privacy = await this.privacyOf(ids);
+    for (const id of ids) {
+      if (
+        privacy.get(id)?.groupAddPolicy !== 'everyone' &&
+        !(await this.sharesChat(this.dataSource.manager, adderId, id))
+      ) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /** Writes when the person last had a connection (once per real session end). */
+  async recordLastSeen(userId: number, at: Date) {
+    await this.dataSource.query(
+      `UPDATE "user" SET "lastSeenAt" = $2 WHERE "Id" = $1`,
+      [userId, at],
+    );
+  }
+
+  async lastSeenAt(userId: number): Promise<Date | null> {
+    const [row]: { lastSeenAt: Date | null }[] = await this.dataSource.query(
+      `SELECT "lastSeenAt" FROM "user" WHERE "Id" = $1`,
+      [userId],
+    );
+    return row?.lastSeenAt ?? null;
+  }
+
   async readReceipts(userId: number): Promise<boolean> {
     const [row]: { readReceipts: boolean }[] = await this.dataSource.query(
       `SELECT "readReceipts" FROM user_settings WHERE "userId" = $1`,

@@ -6,6 +6,7 @@ import {
   connect,
   pause,
   register,
+  openToGroups,
   startApp,
   TestApp,
 } from './helpers';
@@ -111,6 +112,7 @@ describe('receipts', () => {
   it('waits for every member in a group', async () => {
     const a = await open(ana);
     const b = await open(ben);
+    await openToGroups(t.base, ben, cy);
     const c = await open(cy);
     const group = await ask(a.socket, 'group.create', {
       title: 'Tick crew',
@@ -135,6 +137,7 @@ describe('receipts', () => {
   it('lists who it reached and who read it, with times, in message info', async () => {
     const a = await open(ana);
     const b = await open(ben);
+    await openToGroups(t.base, ben, cy);
     const c = await open(cy);
     const group = await ask(a.socket, 'group.create', {
       title: 'Info crew',
