@@ -281,3 +281,18 @@ fun searchMessages(list: List<Stored>, term: String): List<Long> {
         .filter { it.kind != "system" && it.text?.contains(needle, ignoreCase = true) == true }
         .map { it.id }
 }
+
+/** A readable name for a device from its browser or app signature. */
+fun deviceName(userAgent: String?): String {
+    val ua = userAgent.orEmpty()
+    if (ua.contains("okhttp", true) || ua.contains("Huginn", true)) return "Huginn for Android"
+    val browser = listOf("Edg" to "Edge", "Firefox" to "Firefox", "Chrome" to "Chrome", "Safari" to "Safari")
+        .firstOrNull { ua.contains(it.first) }?.second ?: return "Unknown device"
+    val system = listOf("Android" to "Android", "iPhone" to "iPhone", "iPad" to "iPad", "Windows" to "Windows", "Mac OS" to "Mac", "Linux" to "Linux")
+        .firstOrNull { ua.contains(it.first) }?.second
+    return if (system == null) browser else "$browser on $system"
+}
+
+/** "Active now" for the last few minutes, else when it was last used. */
+fun lastActive(iso: String, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String =
+    if (ChronoUnit.MINUTES.between(Instant.parse(iso), now) < 5) "Active now" else "Last active ${lastSeenText(iso, now, zone)}"

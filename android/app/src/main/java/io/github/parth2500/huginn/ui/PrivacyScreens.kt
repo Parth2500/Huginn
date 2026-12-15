@@ -33,7 +33,11 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import io.github.parth2500.huginn.core.AuthClient
+import io.github.parth2500.huginn.core.Device
 import io.github.parth2500.huginn.core.Privacy
+import io.github.parth2500.huginn.core.deviceName
+import io.github.parth2500.huginn.core.lastActive
 import io.github.parth2500.huginn.core.Session
 import io.github.parth2500.huginn.core.SyncEngine
 import io.github.parth2500.huginn.core.User
@@ -46,7 +50,7 @@ private val WhoCanAdd = Who.take(2)
 
 /** docs/mockups/pages/Privacy.html. */
 @Composable
-internal fun PrivacyPage(engine: SyncEngine, onBack: () -> Unit, onBlocked: () -> Unit) {
+internal fun PrivacyPage(engine: SyncEngine, onBack: () -> Unit, onBlocked: () -> Unit, onDevices: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -70,7 +74,7 @@ internal fun PrivacyPage(engine: SyncEngine, onBack: () -> Unit, onBlocked: () -
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Section("Security") {
-                Row2("Devices", "later") { notYet(context) }
+                Row2("Devices", null, onDevices)
                 Row2("Blocked people", blockedCount?.toString(), onBlocked)
                 Row2("App lock", "later") { notYet(context) }
             }
@@ -166,6 +170,55 @@ internal fun BlockedPage(engine: SyncEngine, session: Session, onBack: () -> Uni
             }
             Text(
                 "Blocked people can't message you, see when you're online or add you to groups.",
+                Modifier.padding(16.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+}
+
+/** docs/mockups/pages/Devices.html: where you are signed in, with sign out for each. */
+@Composable
+internal fun DevicesPage(auth: AuthClient, session: Session, onBack: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    BackHandler(onBack = onBack)
+    var devices by remember { mutableStateOf<List<Device>?>(null) }
+    LaunchedEffect(Unit) { devices = auth.devices(session) ?: run { toast(context, "Couldn't load your devices."); emptyList() } }
+    Page("Devices", onBack) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val list = devices.orEmpty()
+            list.forEach { device ->
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(colors.surface).padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(deviceName(device.userAgent), fontWeight = FontWeight.SemiBold)
+                        Text(
+                            if (device.current) "This device · ${lastActive(device.lastUsedAt)}" else lastActive(device.lastUsedAt),
+                            color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    if (!device.current) TextButton(onClick = {
+                        scope.launch {
+                            if (auth.signOutDevice(session, device.id)) devices = devices?.filter { it.id != device.id }
+                            else toast(context, "Couldn't sign that device out. Try again.")
+                        }
+                    }) { Text("Sign out", color = colors.error) }
+                }
+            }
+            if (list.any { !it.current }) TextButton(
+                onClick = {
+                    scope.launch {
+                        if (auth.signOutDevice(session, null)) devices = devices?.filter { it.current }
+                        else toast(context, "Couldn't sign the others out. Try again.")
+                    }
+                },
+                Modifier.align(Alignment.CenterHorizontally),
+            ) { Text("Sign out all other devices", color = colors.error) }
+            Text(
+                "Signing out a device ends its session. It has to sign in again to use Huginn.",
                 Modifier.padding(16.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
             )
         }

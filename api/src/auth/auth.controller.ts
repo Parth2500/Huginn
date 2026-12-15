@@ -7,6 +7,7 @@ import {
   Get,
   HttpCode,
   Inject,
+  Param,
   Post,
   Query,
   Req,
@@ -100,6 +101,35 @@ export class AuthController {
   @Get('session')
   session(@Req() req: RequestModel) {
     return this.userService.getOwnProfile(req.user.Id);
+  }
+
+  /** Signed-in devices (product-spec §7): this one is flagged `current`. */
+  @Get('sessions')
+  async deviceList(@Req() req: RequestModel) {
+    return (await this.sessions.list(req.user.Id)).map((s) => ({
+      id: s.id,
+      userAgent: s.userAgent,
+      provider: s.provider,
+      createdAt: s.createdAt,
+      lastUsedAt: s.lastUsedAt,
+      current: s.id === req.session.id,
+    }));
+  }
+
+  /** Signs out every other device. Declared before ':id' so "others" isn't read as an id. */
+  @Delete('sessions/others')
+  async signOutOthers(@Req() req: RequestModel) {
+    return {
+      ended: await this.sessions.revokeOthers(req.user.Id, req.session.id),
+    };
+  }
+
+  @Delete('sessions/:id')
+  async signOutDevice(@Param('id') id: string, @Req() req: RequestModel) {
+    if (!(await this.sessions.revokeOwned(req.user.Id, id))) {
+      throw new NotFoundException('That device is not signed in.');
+    }
+    return { ended: 1 };
   }
 
   /**

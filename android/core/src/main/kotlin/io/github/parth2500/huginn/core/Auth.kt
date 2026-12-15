@@ -91,6 +91,29 @@ class AuthClient(private val http: OkHttpClient) {
         }
     }
 
+    /** Your signed-in devices, most recent first. Null when they couldn't be loaded. */
+    suspend fun devices(session: Session): List<Device>? = withContext(Dispatchers.IO) {
+        val url = session.server.toHttpUrlOrNull()?.resolve("api/auth/sessions") ?: return@withContext null
+        try {
+            http.newCall(Request.Builder().url(url).header("Cookie", session.cookie).build()).execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                runCatching { HuginnJson.decodeFromString(ListSerializer(Device.serializer()), response.body.string()) }.getOrNull()
+            }
+        } catch (_: IOException) {
+            null
+        }
+    }
+
+    /** Signs out one device, or with a null [id] every other one. */
+    suspend fun signOutDevice(session: Session, id: String?): Boolean = withContext(Dispatchers.IO) {
+        val url = session.server.toHttpUrlOrNull()?.resolve("api/auth/sessions/${id ?: "others"}") ?: return@withContext false
+        try {
+            http.newCall(Request.Builder().url(url).header("Cookie", session.cookie).delete().build()).execute().use { it.isSuccessful }
+        } catch (_: IOException) {
+            false
+        }
+    }
+
     /** Null when it couldn't be loaded. */
     suspend fun profile(session: Session, userId: Long): Profile? = withContext(Dispatchers.IO) {
         val url = session.server.toHttpUrlOrNull()?.resolve("api/users/$userId/profile") ?: return@withContext null

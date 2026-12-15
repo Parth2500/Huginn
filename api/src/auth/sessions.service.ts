@@ -114,6 +114,33 @@ export class SessionsService implements OnModuleInit, OnModuleDestroy {
     return { session, user, extended };
   }
 
+  /** The person's signed-in devices, most recently used first. */
+  list(userId: number): Promise<Session[]> {
+    return this.sessions.find({
+      where: { userId },
+      order: { lastUsedAt: 'DESC' },
+    });
+  }
+
+  /** Signs one of the person's own sessions out. False when it isn't theirs. */
+  async revokeOwned(userId: number, id: string): Promise<boolean> {
+    const session = await this.sessions.findOneBy({ id, userId });
+    if (!session) {
+      return false;
+    }
+    await this.revoke(session);
+    return true;
+  }
+
+  /** Signs out every session of the person but this one. Returns how many ended. */
+  async revokeOthers(userId: number, keepId: string): Promise<number> {
+    const others = (await this.list(userId)).filter((s) => s.id !== keepId);
+    for (const session of others) {
+      await this.revoke(session);
+    }
+    return others.length;
+  }
+
   async revoke(session: Session) {
     await this.sessions.delete(session.id);
     this.ended.next(session.id);
