@@ -39,6 +39,8 @@ sealed interface ChatChange {
     data class Unread(val on: Boolean) : ChatChange
     data object Clear : ChatChange
     data object Delete : ChatChange
+    /** Accepts a message request. */
+    data object Accept : ChatChange
 }
 
 /** One class for every event: [type] says which of the optional fields are set. */
@@ -88,6 +90,8 @@ data class ChatState(
     val lastReadMessageId: Long = 0,
     val clearedBeforeMessageId: Long = 0,
     val hiddenAt: String? = null,
+    /** Direct chats: you blocked the other person. */
+    val blocked: Boolean = false,
 )
 
 @Serializable

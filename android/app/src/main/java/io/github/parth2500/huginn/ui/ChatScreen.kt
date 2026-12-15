@@ -64,6 +64,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Button
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -118,6 +119,7 @@ import io.github.parth2500.huginn.core.TextStyle
 import io.github.parth2500.huginn.core.Tick
 import io.github.parth2500.huginn.core.chatTitle
 import io.github.parth2500.huginn.core.clockTime
+import io.github.parth2500.huginn.core.ChatChange
 import io.github.parth2500.huginn.core.composerNotice
 import io.github.parth2500.huginn.core.dayLabel
 import io.github.parth2500.huginn.core.personName
@@ -154,6 +156,7 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
     var infoFor by remember(chatId) { mutableStateOf<Message?>(null) }
     var actionsFor by remember(chatId) { mutableStateOf<Message?>(null) }
     var deleting by remember(chatId) { mutableStateOf<Message?>(null) }
+    var blocking by remember(chatId) { mutableStateOf(false) }
     var replyingTo by rememberSaveable(chatId) { mutableStateOf<Long?>(null) }
     var editing by rememberSaveable(chatId) { mutableStateOf<Long?>(null) }
     var draft by rememberSaveable(chatId) { mutableStateOf("") }
@@ -201,7 +204,23 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
                 else -> Messages(current, list, meId, engine, hasOlder && status == Status.ONLINE, arrival) { actionsFor = it }
             }
         }
-        if (current != null) {
+        if (current != null && current.me.status == "request") {
+            // A first message from a stranger: read it, then decide.
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { scope.launch { report(engine.changeState(listOf(chatId), ChatChange.Delete) ?: run { onBack(); null }) } }, Modifier.weight(1f)) { Text("Delete") }
+                TextButton(onClick = { blocking = true }, Modifier.weight(1f)) { Text("Block", color = MaterialTheme.colorScheme.error) }
+                Button(onClick = { scope.launch { report(engine.changeState(listOf(chatId), ChatChange.Accept)) } }, Modifier.weight(1f)) { Text("Accept") }
+            }
+        } else if (current != null && current.me.blocked) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "You blocked ${chatTitle(current, meId)}.", Modifier.weight(1f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                val other = current.members.find { it.id != meId }
+                TextButton(onClick = { other?.let { scope.launch { report(engine.block(it.id, false)) } } }) { Text("Unblock") }
+            }
+        } else if (current != null) {
             val notice = composerNotice(current)
             if (notice != null) {
                 Text(
@@ -258,6 +277,13 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
             Entry("Select messages", R.drawable.ic_check, "later", inset = 24.dp) { notYet(context) }
             Entry("Mute notifications", R.drawable.ic_muted, "later", inset = 24.dp) { notYet(context) }
             Entry("Clear chat", R.drawable.ic_close, "later", inset = 24.dp) { notYet(context) }
+            if (current.kind == "direct" && current.me.status != "request") {
+                Entry(if (current.me.blocked) "Unblock" else "Block", R.drawable.ic_close, danger = !current.me.blocked, inset = 24.dp) {
+                    options = false
+                    val other = current.members.find { it.id != meId }
+                    if (current.me.blocked) other?.let { scope.launch { report(engine.block(it.id, false)) } } else blocking = true
+                }
+            }
             if (group) Entry("Leave group", R.drawable.ic_back, "later", danger = true, inset = 24.dp) { notYet(context) }
             Spacer(Modifier.height(16.dp))
         }
@@ -285,6 +311,28 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
             action("Delete") { deleting = picked }
             Spacer(Modifier.height(16.dp))
         }
+    }
+    if (current != null && blocking) {
+        val name = chatTitle(current, meId)
+        val other = current.members.find { it.id != meId }
+        AlertDialog(
+            onDismissRequest = { blocking = false },
+            title = { Text("Block $name?") },
+            text = { Text("They can't message you, and won't be told. Their messages are never delivered to you. They can't see when you're online, and can't add you to groups.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    blocking = false
+                    other?.let {
+                        scope.launch {
+                            val problem = engine.block(it.id, true)
+                            report(problem)
+                            if (problem == null && current.me.status == "request") onBack()
+                        }
+                    }
+                }) { Text("Block", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { blocking = false }) { Text("Cancel") } },
+        )
     }
     val asked = infoFor
     if (current != null && asked != null) InfoSheet(engine, current, asked) { infoFor = null }

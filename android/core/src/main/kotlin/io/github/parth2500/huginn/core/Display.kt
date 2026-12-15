@@ -65,9 +65,17 @@ fun systemText(event: SystemEvent?, meId: Long, members: List<User>): String {
 private fun isHidden(chat: Chat): Boolean =
     chat.me.hiddenAt?.let { Instant.parse(chat.lastActivityAt) <= Instant.parse(it) } == true
 
+/** A first message from someone you don't share a chat with, waiting for you to accept it. */
+fun isRequest(chat: Chat) = chat.me.status == "request"
+
+/** Message requests, newest first. A deleted one is gone until the sender writes again. */
+fun requestChats(all: List<Chat>): List<Chat> = all
+    .filter { isRequest(it) && !isHidden(it) }
+    .sortedWith(compareByDescending<Chat> { Instant.parse(it.lastActivityAt) }.thenByDescending { it.id })
+
 /** The main list: pinned chats in the order they were pinned, then by newest activity. */
 fun visibleChats(all: List<Chat>, archived: Boolean = false): List<Chat> = all
-    .filter { (it.me.archivedAt != null) == archived && !isHidden(it) }
+    .filter { (it.me.archivedAt != null) == archived && !isHidden(it) && !isRequest(it) }
     .sortedWith(
         compareBy<Chat> { if (it.me.pinnedAt != null) it.me.pinOrder ?: 0 else Int.MAX_VALUE }
             .thenByDescending { Instant.parse(it.lastActivityAt) }

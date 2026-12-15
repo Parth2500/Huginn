@@ -69,6 +69,7 @@ import io.github.parth2500.huginn.core.User
 import io.github.parth2500.huginn.core.filterChats
 import io.github.parth2500.huginn.core.isUnread
 import io.github.parth2500.huginn.core.personName
+import io.github.parth2500.huginn.core.requestChats
 import kotlinx.coroutines.delay
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import io.github.parth2500.huginn.core.isMuted
@@ -88,7 +89,7 @@ import kotlinx.coroutines.launch
 fun ChatsScreen(
     store: ChatStore, engine: SyncEngine, session: Session,
     filter: MutableState<ChatFilter>, archived: MutableState<Boolean>,
-    actions: CoroutineScope, onSearch: () -> Unit, onNewGroup: () -> Unit, onSettings: () -> Unit, onNewChat: () -> Unit, onOpen: (Long) -> Unit,
+    actions: CoroutineScope, onSearch: () -> Unit, onNewGroup: () -> Unit, onSettings: () -> Unit, onNewChat: () -> Unit, onRequests: () -> Unit, onOpen: (Long) -> Unit,
 ) {
     val all by remember(store) { store.chats() }.collectAsState(null)
     val status by engine.status.collectAsState()
@@ -107,6 +108,7 @@ fun ChatsScreen(
 
     val main = remember(all) { visibleChats(all.orEmpty()) }
     val away = remember(all) { visibleChats(all.orEmpty(), archived = true) }
+    val waiting = remember(all) { requestChats(all.orEmpty()).size }
     val shown = if (inArchive) away else filterChats(main, filter.value, meId)
     // Read back from what's on screen, so a chat that has gone is no longer selected.
     val chosen = shown.filter { picked?.contains(it.id) == true }
@@ -197,6 +199,8 @@ fun ChatsScreen(
                         if (unread > 0) "Archived · $unread unread" else "Archived (${away.size})"
                     },
                     onArchived = { archived.value = true },
+                    requestsLabel = if (inArchive || waiting == 0 || Look.folderTabs) null else "Message requests ($waiting)",
+                    onRequests = onRequests,
                     onNewGroup = onNewGroup, onSettings = onSettings,
                     onSearch = if (Look.searchIcon && !inArchive) onSearch else null,
                     onReadAll = if ((main + away).any(::isUnread)) {
@@ -209,7 +213,7 @@ fun ChatsScreen(
                 if (!Look.searchIcon) SearchPill(onSearch)
                 if (all?.isNotEmpty() == true) FilterPills(filter)
                 if (Look.folderTabs && all?.isNotEmpty() == true) {
-                    FolderTabs(away.size, away.count(::isUnread), onRequests = { tell("Message requests aren't built yet.") }, onArchived = { archived.value = true })
+                    FolderTabs(waiting, away.size, away.count(::isUnread), onRequests = onRequests, onArchived = { archived.value = true })
                 }
             }
             val list = all
@@ -307,6 +311,7 @@ fun ChatsScreen(
 @Composable
 private fun ListHeader(
     inArchive: Boolean, onBack: () -> Unit, onSelect: (() -> Unit)?, archivedLabel: String?, onArchived: () -> Unit,
+    requestsLabel: String?, onRequests: () -> Unit,
     onNewGroup: () -> Unit, onReadAll: (() -> Unit)?, onSettings: () -> Unit, onSearch: (() -> Unit)?,
 ) {
     var menu by remember { mutableStateOf(false) }
@@ -332,6 +337,7 @@ private fun ListHeader(
                     fun item(label: String, icon: Int, enabled: Boolean = true, run: () -> Unit) =
                         Entry(label, icon, enabled = enabled, inset = 24.dp) { menu = false; run() }
                     if (!inArchive) item("New group", R.drawable.ic_contacts, run = onNewGroup)
+                    if (requestsLabel != null) item(requestsLabel, R.drawable.ic_inbox, run = onRequests)
                     if (archivedLabel != null) item(archivedLabel, R.drawable.ic_archive, run = onArchived)
                     if (!inArchive) item("Mark all as read", R.drawable.ic_ticks, enabled = onReadAll != null) { onReadAll?.invoke() }
                     if (onSelect != null) item("Select chats", R.drawable.ic_check, run = onSelect)
@@ -344,7 +350,7 @@ private fun ListHeader(
 
 /** docs/mockups/pages/Main.html: the two folders as buttons under the filters. */
 @Composable
-private fun FolderTabs(archived: Int, unread: Int, onRequests: () -> Unit, onArchived: () -> Unit) {
+private fun FolderTabs(requests: Int, archived: Int, unread: Int, onRequests: () -> Unit, onArchived: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     @Composable
     fun Tab(label: String, icon: Int, count: String?, hot: Boolean, modifier: Modifier, onClick: () -> Unit) {
@@ -359,7 +365,7 @@ private fun FolderTabs(archived: Int, unread: Int, onRequests: () -> Unit, onArc
         }
     }
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Tab("Requests", R.drawable.ic_inbox, "later", false, Modifier.weight(1f), onRequests)
+        Tab("Requests", R.drawable.ic_inbox, requests.takeIf { it > 0 }?.toString(), requests > 0, Modifier.weight(1f), onRequests)
         Tab(
             "Archived", R.drawable.ic_archive,
             if (unread > 0) "$unread ●" else archived.takeIf { it > 0 }?.toString(), unread > 0, Modifier.weight(1f), onArchived,

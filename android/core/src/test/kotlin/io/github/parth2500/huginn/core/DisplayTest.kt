@@ -170,4 +170,16 @@ class DisplayTest {
         assertEquals(true, deleteBlocked(listOf(listed(8), listed(9, kind = "group"))))
         assertEquals(false, deleteBlocked(listOf(listed(9, kind = "group", me = ChatState(status = "left")))))
     }
+
+    @Test fun requestsStayOutOfTheListsAndHaveTheirOwn() {
+        val all = listOf(
+            listed(1, name = "maya"),
+            listed(2, me = ChatState(status = "request")),
+            listed(3, me = ChatState(status = "request", hiddenAt = "2026-12-14T23:00:00Z")),
+            listed(4, me = ChatState(status = "request")),
+        )
+        assertEquals(listOf(1L), visibleChats(all).map { it.id })
+        assertEquals(emptyList<Chat>(), visibleChats(all, archived = true))
+        assertEquals(listOf(4L, 2L), requestChats(all).map { it.id })
+    }
 }

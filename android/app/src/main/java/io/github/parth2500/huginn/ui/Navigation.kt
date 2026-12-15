@@ -81,6 +81,7 @@ fun Navigation(app: HuginnApp, session: Session, engine: SyncEngine) {
     var newChat by rememberSaveable { mutableStateOf(false) }
     var newGroup by rememberSaveable { mutableStateOf(false) }
     var searching by rememberSaveable { mutableStateOf(false) }
+    var requests by rememberSaveable { mutableStateOf(false) }
     var writeTo by remember { mutableStateOf<User?>(null) }
     // Over the open chat: its group's info, and a person's profile above that.
     var info by rememberSaveable { mutableStateOf(false) }
@@ -160,6 +161,9 @@ fun Navigation(app: HuginnApp, session: Session, engine: SyncEngine) {
                 onOpen = { searching = false; openChat = it },
                 onBack = { searching = false; query.value = "" },
             )
+        } else if (requests) {
+            BackHandler { requests = false }
+            RequestsScreen(app.store, session, onOpen = { openChat = it }, onBack = { requests = false })
         } else if (newGroup) {
             NewGroupScreen(
                 app.store, app.auth, engine, session,
@@ -199,7 +203,7 @@ fun Navigation(app: HuginnApp, session: Session, engine: SyncEngine) {
                     if (tab == 1) {
                         CallsScreen(app.store, session, onSearch = { searching = true })
                     } else if (tab == 2) {
-                        PeopleScreen(app.store, session, onOpen = { openChat = it }, onNewGroup = { newGroup = true }, onSearch = { searching = true })
+                        PeopleScreen(app.store, session, onOpen = { openChat = it }, onNewGroup = { newGroup = true }, onRequests = { requests = true }, onSearch = { searching = true })
                     } else if (tab == 0) {
                         ChatsScreen(
                             app.store, engine, session, filter, archived,
@@ -208,6 +212,7 @@ fun Navigation(app: HuginnApp, session: Session, engine: SyncEngine) {
                             onNewGroup = { newGroup = true },
                             onSettings = { tab = 3 },
                             onNewChat = { writeTo = null; newChat = true },
+                            onRequests = { requests = true },
                         ) { openChat = it }
                     } else {
                         YouScreen(app.store, app.auth, session, onOpen = { openChat = it }, onLogOut = app::signOut, onPage = { barHidden = it })
