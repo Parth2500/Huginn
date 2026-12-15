@@ -130,7 +130,9 @@ class CallSession(context: Context, private val engine: SyncEngine, private val 
         val peer = connection ?: return
         when (val type = signal["type"]?.jsonPrimitive?.content) {
             "offer", "answer" -> {
-                val description = SessionDescription(SessionDescription.Type.fromCanonicalForm(type), signal.getValue("sdp").jsonPrimitive.content)
+                val description = runCatching {
+                    SessionDescription(SessionDescription.Type.fromCanonicalForm(type), signal.getValue("sdp").jsonPrimitive.content)
+                }.getOrNull() ?: return
                 peer.setRemoteDescription(done {
                     remoteSet = true
                     waiting.forEach(peer::addIceCandidate)
@@ -141,11 +143,14 @@ class CallSession(context: Context, private val engine: SyncEngine, private val 
                 }, description)
             }
             "candidate" -> {
-                val candidate = IceCandidate(
-                    signal.getValue("sdpMid").jsonPrimitive.content,
-                    signal.getValue("sdpMLineIndex").jsonPrimitive.int,
-                    signal.getValue("candidate").jsonPrimitive.content,
-                )
+                // The other phone's input: a malformed candidate is dropped, never a crash.
+                val candidate = runCatching {
+                    IceCandidate(
+                        signal.getValue("sdpMid").jsonPrimitive.content,
+                        signal.getValue("sdpMLineIndex").jsonPrimitive.int,
+                        signal.getValue("candidate").jsonPrimitive.content,
+                    )
+                }.getOrNull() ?: return
                 // A candidate can overtake its offer; hold it until the remote description is in.
                 if (remoteSet) peer.addIceCandidate(candidate) else waiting += candidate
             }
