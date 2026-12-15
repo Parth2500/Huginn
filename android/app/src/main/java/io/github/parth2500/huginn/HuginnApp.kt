@@ -14,6 +14,7 @@ import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.svg.SvgDecoder
+import io.github.parth2500.huginn.call.CallController
 import io.github.parth2500.huginn.core.AuthClient
 import io.github.parth2500.huginn.core.Session
 import io.github.parth2500.huginn.core.SocketTransport
@@ -50,6 +51,10 @@ class HuginnApp : Application(), SingletonImageLoader.Factory {
     var engine by mutableStateOf<SyncEngine?>(null)
         private set
 
+    /** Turns an active call into voice; there is one per signed-in engine. */
+    var callController by mutableStateOf<CallController?>(null)
+        private set
+
     /** A chat a notification asked for; the screens take it from here. */
     var requestedChat by mutableStateOf<Long?>(null)
 
@@ -81,7 +86,8 @@ class HuginnApp : Application(), SingletonImageLoader.Factory {
 
             override fun onStop(owner: LifecycleOwner) {
                 foreground = false
-                engine?.stop()
+                // A call needs the connection for its signals; the controller stops it when the call is over.
+                if (engine?.calls?.value == null) engine?.stop()
             }
         })
     }
@@ -101,6 +107,7 @@ class HuginnApp : Application(), SingletonImageLoader.Factory {
         engineScope = running
         this.session = session
         this.engine = engine
+        callController = CallController(this, engine, running) { if (!foreground) engine.stop() }
         if (foreground) engine.start()
         if (pushAvailable) FirebaseMessaging.getInstance().token.addOnSuccessListener(::registerDevice)
         running.launch {
@@ -125,6 +132,7 @@ class HuginnApp : Application(), SingletonImageLoader.Factory {
         val running = engineScope ?: return
         engine?.stop()
         engine = null
+        callController = null
         engineScope = null
         // Stops pushes even if the server can't be told now.
         if (pushAvailable) FirebaseMessaging.getInstance().deleteToken()

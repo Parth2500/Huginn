@@ -79,7 +79,7 @@ fun YouScreen(
         "privacy" -> return PrivacyPage(engine, onBack = { page = null }, onBlocked = { page = "blocked" }, onDevices = { page = "devices" })
         "devices" -> return DevicesPage(auth, session) { page = null }
         "notifications" -> return NotificationsPage({ page = null }, { openNotificationSettings(context) }, { page = "incoming" })
-        "incoming" -> return CallScreen("Noor Rahman", 7, null, incoming = true) { page = "notifications" }
+        "incoming" -> return CallScreen("Noor Rahman", 7, null, CallPhase.Incoming, onAccept = { notYet(context) }, onEnd = { page = "notifications" })
         "storage" -> return StoragePage({ page = null }) { page = "usage" }
         "usage" -> return StorageUsePage(session.server) { page = "storage" }
         "account" -> return AccountPage(auth, session) { page = null }

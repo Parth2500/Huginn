@@ -176,7 +176,7 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
     var actionsFor by remember(chatId) { mutableStateOf<Message?>(null) }
     var deleting by remember(chatId) { mutableStateOf<Message?>(null) }
     var blocking by remember(chatId) { mutableStateOf(false) }
-    var calling by remember(chatId) { mutableStateOf(false) }
+    val withMic = rememberWithMic()
     var attaching by remember(chatId) { mutableStateOf(false) }
     var picking by remember(chatId) { mutableStateOf(false) }
     var forwarding by remember(chatId) { mutableStateOf<Message?>(null) }
@@ -219,14 +219,6 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
     }
 
     forwarding?.let { return ForwardPage(store, session, 1) { forwarding = null } }
-    chat?.takeIf { calling }?.let { c ->
-        val who = c.members.find { it.id != meId }.takeIf { c.kind == "direct" }
-        return CallScreen(
-            chatTitle(c, meId), who?.id ?: c.id,
-            who?.let { pictureUrl(session.server, it.id, it.avatarUrl) } ?: groupPictureUrl(session.server, c.id, c.avatarUrl),
-            incoming = false,
-        ) { calling = false }
-    }
     if (attaching) AttachTray { attaching = false }
     if (picking) DatePickDialog { picking = false }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding().imePadding()) {
@@ -248,7 +240,12 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
         ) else Header(
             chat, session, onBack, chat?.let { statusLine(it, meId, online, typing.values.toList(), lastSeen) }, typing.isNotEmpty(),
             here = chat?.members?.any { it.id != meId && it.id in online } == true,
-            onInfo = onInfo, onCall = { calling = true }, onOptions = { options = true },
+            onInfo = onInfo, onOptions = { options = true },
+            onCall = {
+                // Voice calls are one to one; the call screen takes over once the server says it is ringing.
+                val other = chat?.takeIf { it.kind == "direct" }?.members?.firstOrNull { it.id != meId }
+                if (other == null) notYet(context) else withMic { scope.launch { report(engine.startCall(other)) } }
+            },
         )
         StatusStrip(status)
         val list = stored

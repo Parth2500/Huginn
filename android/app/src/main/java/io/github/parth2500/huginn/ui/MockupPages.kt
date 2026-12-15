@@ -1,5 +1,6 @@
 package io.github.parth2500.huginn.ui
 
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -46,6 +47,7 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -68,9 +70,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import kotlinx.coroutines.delay
 import io.github.parth2500.huginn.R
 import io.github.parth2500.huginn.core.ChatStore
 import io.github.parth2500.huginn.core.Session
+import io.github.parth2500.huginn.core.callDuration
 import io.github.parth2500.huginn.core.chatTitle
 import io.github.parth2500.huginn.core.groupFallbackUrl
 import io.github.parth2500.huginn.core.groupPictureUrl
@@ -424,11 +428,34 @@ internal fun DatePickDialog(onDismiss: () -> Unit) {
     }
 }
 
-/** docs/mockups/pages/Incoming.html and InCall.html. Calls arrive in Phase 6; these show how they will look. */
+/** Where a call is, which decides the words and buttons on its screen. */
+internal enum class CallPhase { Incoming, Calling, Connecting, Active, Failed }
+
+/** docs/mockups/pages/Incoming.html and InCall.html. */
 @Composable
-internal fun CallScreen(name: String, id: Long, picture: String?, incoming: Boolean, onEnd: () -> Unit) {
+internal fun CallScreen(
+    name: String,
+    id: Long,
+    picture: String?,
+    phase: CallPhase,
+    detail: String? = null,
+    /** [android.os.SystemClock.elapsedRealtime] when the voice came up, for the timer. */
+    connectedAt: Long? = null,
+    muted: Boolean = false,
+    speaker: Boolean = false,
+    onAccept: () -> Unit = {},
+    onEnd: () -> Unit,
+    onMute: () -> Unit = {},
+    onSpeaker: () -> Unit = {},
+) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
+    val seconds by produceState(0L, connectedAt) {
+        while (connectedAt != null) {
+            value = (SystemClock.elapsedRealtime() - connectedAt) / 1000
+            delay(500)
+        }
+    }
     BackHandler(onBack = onEnd)
     Column(
         Modifier.fillMaxSize().background(colors.background).statusBarsPadding().navigationBarsPadding().padding(24.dp),
@@ -437,17 +464,28 @@ internal fun CallScreen(name: String, id: Long, picture: String?, incoming: Bool
         Spacer(Modifier.weight(1f))
         Avatar(name, id, 132.dp, picture)
         Text(name, Modifier.padding(top = 20.dp), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        Text(if (incoming) "Incoming voice call" else "Calling…", Modifier.padding(top = 6.dp), color = colors.onSurfaceVariant)
+        val line = when (phase) {
+            CallPhase.Incoming -> "Incoming voice call"
+            CallPhase.Calling -> "Calling…"
+            CallPhase.Connecting -> "Connecting…"
+            CallPhase.Active -> callDuration(seconds)
+            CallPhase.Failed -> detail ?: "The call failed."
+        }
+        Text(line, Modifier.padding(top = 6.dp), color = colors.onSurfaceVariant)
         Spacer(Modifier.weight(1.4f))
         Row(Modifier.fillMaxWidth().padding(bottom = 24.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-            if (incoming) {
-                CallButton("Decline", R.drawable.ic_close, Color(0xFFB91C1C), onEnd)
-                CallButton("Message", R.drawable.ic_chat, colors.surfaceVariant) { onEnd() }
-                CallButton("Accept", R.drawable.ic_call, Color(0xFF15803D)) { notYet(context); onEnd() }
-            } else {
-                CallButton("Mute", R.drawable.ic_mic, colors.surfaceVariant) { notYet(context) }
-                CallButton("Add", R.drawable.ic_add, colors.surfaceVariant) { notYet(context) }
-                CallButton("End", R.drawable.ic_call, Color(0xFFB91C1C), onEnd)
+            when (phase) {
+                CallPhase.Incoming -> {
+                    CallButton("Decline", R.drawable.ic_close, Color(0xFFB91C1C), onEnd)
+                    CallButton("Message", R.drawable.ic_chat, colors.surfaceVariant) { notYet(context) }
+                    CallButton("Accept", R.drawable.ic_call, Color(0xFF15803D), onAccept)
+                }
+                CallPhase.Failed -> CallButton("Close", R.drawable.ic_close, Color(0xFFB91C1C), onEnd)
+                else -> {
+                    CallButton(if (muted) "Unmute" else "Mute", R.drawable.ic_mic, if (muted) colors.primary else colors.surfaceVariant, onMute)
+                    CallButton("Speaker", R.drawable.ic_volume, if (speaker) colors.primary else colors.surfaceVariant, onSpeaker)
+                    CallButton("End", R.drawable.ic_call, Color(0xFFB91C1C), onEnd)
+                }
             }
         }
     }

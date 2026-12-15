@@ -1,0 +1,88 @@
+package io.github.parth2500.huginn.call
+
+import android.content.Context
+import android.os.SystemClock
+import io.github.parth2500.huginn.core.CallState
+import io.github.parth2500.huginn.core.SyncEngine
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+
+private const val CLOSE_AFTER_FAILURE_MS = 4_000L
+
+/**
+ * Turns "the call is active" (from the server) into a voice connection, and keeps what the call
+ * screen shows: the link, the mute and speaker switches, and when the voice came up.
+ * [idle] runs when no call is left, so the app can stop its connection if it is in the background.
+ */
+class CallController(
+    private val context: Context,
+    private val engine: SyncEngine,
+    private val scope: CoroutineScope,
+    private val idle: () -> Unit,
+) {
+    private val _link = MutableStateFlow<Link>(Link.Connecting)
+    val link: StateFlow<Link> = _link
+    private val _muted = MutableStateFlow(false)
+    val muted: StateFlow<Boolean> = _muted
+    private val _speaker = MutableStateFlow(false)
+    val speaker: StateFlow<Boolean> = _speaker
+    private val _connectedAt = MutableStateFlow<Long?>(null)
+    /** [SystemClock.elapsedRealtime] when the voice came up; null until then. */
+    val connectedAt: StateFlow<Long?> = _connectedAt
+
+    private var session: CallSession? = null
+    private var follow: Job? = null
+
+    init {
+        scope.launch { engine.calls.collect(::onCall) }
+    }
+
+    fun setMuted(on: Boolean) {
+        _muted.value = on
+        session?.setMuted(on)
+    }
+
+    fun setSpeaker(on: Boolean) {
+        _speaker.value = on
+        session?.setSpeaker(on)
+    }
+
+    private fun onCall(call: CallState?) {
+        if (call == null) {
+            close()
+            idle()
+        } else if (call.call.state == "active" && session == null) {
+            open(call)
+        }
+    }
+
+    private fun open(call: CallState) {
+        val voice = CallSession(context, engine, scope).also { session = it }
+        follow = scope.launch {
+            voice.state.collect { link ->
+                _link.value = link
+                if (link == Link.Connected && _connectedAt.value == null) _connectedAt.value = SystemClock.elapsedRealtime()
+                if (link is Link.Failed) {
+                    // Leave the reason on screen for a moment, then hang up properly.
+                    delay(CLOSE_AFTER_FAILURE_MS)
+                    engine.endCall()
+                }
+            }
+        }
+        voice.start(initiator = !call.incoming)
+    }
+
+    private fun close() {
+        follow?.cancel()
+        session?.close()
+        session = null
+        _link.value = Link.Connecting
+        _muted.value = false
+        _speaker.value = false
+        _connectedAt.value = null
+    }
+}

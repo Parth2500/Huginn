@@ -11,6 +11,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import io.github.parth2500.huginn.push.EXTRA_CHAT
+import io.github.parth2500.huginn.ui.CallOverlay
 import io.github.parth2500.huginn.ui.HuginnTheme
 import io.github.parth2500.huginn.ui.Look
 import io.github.parth2500.huginn.ui.Navigation
@@ -34,7 +35,10 @@ class MainActivity : ComponentActivity() {
                     val engine = app.engine
                     when {
                         session == null -> SignInScreen(signIn)
-                        engine != null -> Navigation(app, session, engine)
+                        engine != null -> {
+                            Navigation(app, session, engine)
+                            app.callController?.let { CallOverlay(engine, it, session) }
+                        }
                     }
                 }
             }
