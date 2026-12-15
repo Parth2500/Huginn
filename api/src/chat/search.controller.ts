@@ -10,7 +10,7 @@ export class SearchController {
   @Get()
   search(
     @Query('q') q = '',
-    @Query('limit') limit?: string,
+    @Query('limit') limit = '',
     @Req() req: RequestModel,
   ) {
     // "Show all" asks for more; the page size is capped so one request stays cheap.
