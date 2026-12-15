@@ -32,6 +32,7 @@ import {
   MuteFor,
   PROTOCOL_VERSION,
 } from './chat.types';
+import { CallChange, CallsService } from './calls.service';
 import { ChatRuleError, ChatsService } from './chats.service';
 import { GroupChange, GroupsService } from './groups.service';
 import { MessagesService } from './messages.service';
@@ -50,6 +51,10 @@ const chatChannel = (chatId: number) => `chat:${chatId}`;
 /** Every socket signed in with one session, so signing out disconnects them all. */
 const sessionChannel = (sessionId: string) => `session:${sessionId}`;
 /** A person only counts as offline after this long without a connection (architecture §6.1). */
+/** A WebRTC offer or candidate is a few KB; this keeps the relay from carrying anything else. */
+const MAX_SIGNAL_LENGTH = 16_384;
+/** Both phones gone from an active call for this long ends it. */
+const CALL_GONE_MS = 30_000;
 const PRESENCE_GRACE_MS = Number(process.env.PRESENCE_GRACE_MS ?? 60_000);
 
 /**
@@ -87,6 +92,7 @@ export class ChatGateway
     private readonly push: PushSender,
     private readonly devices: DeviceSender,
     private readonly groups: GroupsService,
+    private readonly calls: CallsService,
   ) {}
 
   onModuleInit() {
@@ -98,6 +104,7 @@ export class ChatGateway
       this.groups.changed.subscribe(
         (change) => void this.applyGroupChange(change),
       ),
+      this.calls.changes.subscribe((change) => void this.onCallChange(change)),
     );
   }
 
@@ -173,6 +180,9 @@ export class ChatGateway
         );
         timer.unref();
         this.offlineTimers.set(user.Id, timer);
+      }
+      if (user) {
+        await this.watchCall(user.Id);
       }
     } catch (error) {
       // Shutting down closes the database before the last sockets; nobody is left to tell.
@@ -313,6 +323,73 @@ export class ChatGateway
         Number(request?.userId),
       );
       this.publish(updates);
+      return {};
+    });
+  }
+
+  /** Rings someone (docs/superpowers/specs/2026-12-15-one-to-one-calls-design.md). */
+  @SubscribeMessage('call.start')
+  onCallStart(socket: Socket, request: { userId?: unknown }) {
+    return this.handle(socket, async (user) => {
+      const call = await this.calls.start(user.Id, Number(request?.userId));
+      const from = { id: user.Id, name: user.displayName || user.username };
+      this.toUsers([call.calleeId]).emit('call.incoming', { call, from });
+      // Also a push, so a closed or dozing app wakes; the app shows one ring per call id.
+      void this.pushToDevices(call.calleeId, {
+        type: 'call',
+        callId: `${call.id}`,
+        name: from.name,
+      });
+      return { call };
+    });
+  }
+
+  @SubscribeMessage('call.accept')
+  onCallAccept(socket: Socket, request: { callId?: unknown }) {
+    return this.handle(socket, async (user) => ({
+      call: (await this.calls.accept(user.Id, this.callId(request))).call,
+    }));
+  }
+
+  @SubscribeMessage('call.decline')
+  onCallDecline(socket: Socket, request: { callId?: unknown }) {
+    return this.handle(socket, async (user) => ({
+      call: (await this.calls.decline(user.Id, this.callId(request))).call,
+    }));
+  }
+
+  /** Hang up, or cancel while it rings. */
+  @SubscribeMessage('call.end')
+  onCallEnd(socket: Socket, request: { callId?: unknown }) {
+    return this.handle(socket, async (user) => ({
+      call: (await this.calls.end(user.Id, this.callId(request))).call,
+    }));
+  }
+
+  /** Passes a WebRTC offer, answer or candidate to the other person; the server never reads it. */
+  @SubscribeMessage('call.signal')
+  onCallSignal(socket: Socket, request: { callId?: unknown; data?: unknown }) {
+    return this.handle(socket, async (user) => {
+      const id = this.callId(request);
+      const call = await this.calls.get(id);
+      if (
+        !call ||
+        call.state === 'ended' ||
+        (user.Id !== call.callerId && user.Id !== call.calleeId)
+      ) {
+        throw new ChatRuleError('No such call.');
+      }
+      const { data } = request;
+      if (
+        typeof data !== 'object' ||
+        data === null ||
+        Array.isArray(data) ||
+        JSON.stringify(data).length > MAX_SIGNAL_LENGTH
+      ) {
+        throw new ChatRuleError('That call signal is not valid.');
+      }
+      const other = user.Id === call.callerId ? call.calleeId : call.callerId;
+      this.toUsers([other]).emit('call.signal', { callId: id, data });
       return {};
     });
   }
@@ -499,6 +576,7 @@ export class ChatGateway
         lastSeenVisibility,
         photoVisibility,
         groupAddPolicy,
+        callPolicy,
         ...notify
       } = request ?? {};
       const privacy = Object.fromEntries(
@@ -506,6 +584,7 @@ export class ChatGateway
           lastSeenVisibility,
           photoVisibility,
           groupAddPolicy,
+          callPolicy,
         }).filter(([, v]) => v !== undefined),
       );
       if (readReceipts !== undefined && typeof readReceipts !== 'boolean') {
@@ -800,6 +879,83 @@ export class ChatGateway
   }
 
   /** Pushes committed updates to each recipient's devices. */
+  private callId(request: { callId?: unknown }): number {
+    const id = Number(request?.callId);
+    if (!Number.isInteger(id)) {
+      throw new ChatRuleError('No such call.');
+    }
+    return id;
+  }
+
+  /** Both people see every move of a call; once it ends, the history line follows as a message. */
+  private async onCallChange({ call, updates }: CallChange) {
+    try {
+      this.toUsers([call.callerId, call.calleeId]).emit('call.state', { call });
+      this.publish(updates);
+      if (call.state === 'ended' && !call.answeredAt) {
+        // Never answered: take the ring off the callee's phone.
+        await this.pushToDevices(call.calleeId, {
+          type: 'call.end',
+          callId: `${call.id}`,
+        });
+      }
+    } catch (error) {
+      this.logger.error(
+        `Call ${call.id} update failed: ${error instanceof Error ? error.message : JSON.stringify(error)}`,
+      );
+    }
+  }
+
+  /** A data push to every Android device of one person, open or not. */
+  private async pushToDevices(userId: number, data: Record<string, string>) {
+    if (!this.devices.enabled) {
+      return;
+    }
+    try {
+      for (const { token } of await this.notifications.devicesFor(
+        [userId],
+        [],
+      )) {
+        if ((await this.devices.send(token, data)) === 'gone') {
+          await this.notifications.forgetDevice(token);
+        }
+      }
+    } catch (error) {
+      this.logger.error(
+        `Call push failed: ${error instanceof Error ? error.message : JSON.stringify(error)}`,
+      );
+    }
+  }
+
+  /** The last phone of someone on a call dropped: if the other has gone too, end it after a wait. */
+  private async watchCall(userId: number) {
+    const call = await this.calls.activeFor(userId);
+    if (call?.state !== 'active' || (await this.isOnline(userId))) {
+      return;
+    }
+    setTimeout(
+      () => void this.dropCall(call.id),
+      Number(process.env.CALL_GONE_MS ?? CALL_GONE_MS),
+    ).unref();
+  }
+
+  private async dropCall(callId: number) {
+    try {
+      const call = await this.calls.get(callId);
+      if (
+        call?.state === 'active' &&
+        !(await this.isOnline(call.callerId)) &&
+        !(await this.isOnline(call.calleeId))
+      ) {
+        await this.calls.expire(callId);
+      }
+    } catch (error) {
+      this.logger.debug(
+        `Dropping call ${callId} skipped: ${error instanceof Error ? error.message : JSON.stringify(error)}`,
+      );
+    }
+  }
+
   private publish(updates: Addressed[]) {
     for (const { userId, update } of updates) {
       this.server.to(userChannel(userId)).emit('update', update);

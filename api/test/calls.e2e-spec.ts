@@ -3,9 +3,12 @@ import { DataSource } from 'typeorm';
 import { CallsService } from '../src/chat/calls.service';
 import { ChatsService } from '../src/chat/chats.service';
 import { Message } from '../src/chat/entities/message.entity';
+import { DeviceSender } from '../src/notifications/device-sender';
+import { PushOutcome } from '../src/notifications/push-sender';
 import {
   Account,
   accept,
+  api,
   ask,
   connect,
   pause,
@@ -14,8 +17,20 @@ import {
   TestApp,
 } from './helpers';
 
-// Read when the app loads (inside startApp), so a short ring keeps the timeout test quick.
+// Read when a call starts or a phone drops, so short timeouts keep these tests quick.
 process.env.CALL_RING_MS = '300';
+process.env.CALL_GONE_MS = '300';
+
+class FakeDeviceSender extends DeviceSender {
+  sent: { token: string; data: Record<string, string> }[] = [];
+  get enabled() {
+    return true;
+  }
+  send(token: string, data: Record<string, string>): Promise<PushOutcome> {
+    this.sent.push({ token, data });
+    return Promise.resolve('sent');
+  }
+}
 
 /** One-to-one audio calls: the rules and the history (docs/superpowers/specs/2026-12-15-one-to-one-calls-design.md). */
 describe('calls', () => {
@@ -23,6 +38,7 @@ describe('calls', () => {
   let calls: CallsService;
   let chats: ChatsService;
   let db: DataSource;
+  const devices = new FakeDeviceSender();
   const sockets: { socket: { disconnect(): void } }[] = [];
   const suffix = randomUUID().slice(0, 6);
 
@@ -54,7 +70,9 @@ describe('calls', () => {
   };
 
   beforeAll(async () => {
-    t = await startApp();
+    t = await startApp((builder) =>
+      builder.overrideProvider(DeviceSender).useValue(devices),
+    );
     calls = t.app.get(CallsService);
     chats = t.app.get(ChatsService);
     db = t.app.get(DataSource);
@@ -99,7 +117,7 @@ describe('calls', () => {
   });
 
   it('a second call while someone is on a call is busy', async () => {
-    const [a, b, c] = await Promise.all(['hal', 'ivy', 'jon'].map(person));
+    const [a, b, c] = await Promise.all(['hal', 'ida', 'jon'].map(person));
     await befriend(a, b);
     await befriend(c, b);
     await calls.start(a.id, b.id);
@@ -153,6 +171,139 @@ describe('calls', () => {
     await befriend(a, b);
     const call = await calls.start(a.id, b.id);
     await expect(calls.end(c.id, call.id)).rejects.toThrow();
+  });
+
+  type Client = Awaited<ReturnType<typeof open>>;
+  /** Waits for an event the client has received (or will receive) that fits. */
+  const seen = async (
+    client: Client,
+    name: string,
+    fits: (data: any) => boolean = () => true,
+  ) => {
+    for (let i = 0; i < 150; i++) {
+      const hit = client.events.find((e) => e.name === name && fits(e.data));
+      if (hit) {
+        return hit.data;
+      }
+      await pause(20);
+    }
+    throw new Error(`never saw "${name}"`);
+  };
+
+  it('the callee gets call.incoming, and both sides hear call.state on accept', async () => {
+    const [a, b] = await Promise.all(['vic', 'wes'].map(person));
+    const { ca, cb } = await befriend(a, b);
+    const started = await ask(ca.socket, 'call.start', { userId: b.id });
+    expect(started).toMatchObject({ ok: true, call: { state: 'ringing' } });
+    expect(await seen(cb, 'call.incoming')).toMatchObject({
+      call: { id: started.call.id, callerId: a.id },
+      from: { id: a.id, name: a.username },
+    });
+    await ask(cb.socket, 'call.accept', { callId: started.call.id });
+    for (const client of [ca, cb]) {
+      expect(
+        await seen(client, 'call.state', (d) => d.call.state === 'active'),
+      ).toMatchObject({ call: { id: started.call.id } });
+    }
+  });
+
+  it('a signal reaches the other side only, and only for a live call', async () => {
+    const [a, b, c] = await Promise.all(['xan', 'yul', 'zed'].map(person));
+    const { ca, cb } = await befriend(a, b);
+    const cc = await open(c);
+    const { call } = await ask(ca.socket, 'call.start', { userId: b.id });
+    await ask(cb.socket, 'call.accept', { callId: call.id });
+    const sdp = { type: 'offer', sdp: 'v=0' };
+    expect(
+      await ask(ca.socket, 'call.signal', { callId: call.id, data: sdp }),
+    ).toMatchObject({ ok: true });
+    expect(await seen(cb, 'call.signal')).toEqual({
+      callId: call.id,
+      data: sdp,
+    });
+    expect(ca.events.some((e) => e.name === 'call.signal')).toBe(false);
+    // Someone outside the call can neither signal nor hang it up.
+    for (const event of ['call.signal', 'call.end', 'call.accept']) {
+      expect(
+        await ask(cc.socket, event, { callId: call.id, data: sdp }),
+      ).toMatchObject({ ok: false });
+    }
+    await ask(ca.socket, 'call.end', { callId: call.id });
+    expect(
+      await ask(ca.socket, 'call.signal', { callId: call.id, data: sdp }),
+    ).toMatchObject({ ok: false });
+  });
+
+  it('a signal that is not a small object is refused', async () => {
+    const [a, b] = await Promise.all(['ada', 'bo'].map(person));
+    const { ca, cb } = await befriend(a, b);
+    const { call } = await ask(ca.socket, 'call.start', { userId: b.id });
+    await ask(cb.socket, 'call.accept', { callId: call.id });
+    for (const data of ['text', null, { sdp: 'x'.repeat(40_000) }]) {
+      expect(
+        await ask(ca.socket, 'call.signal', { callId: call.id, data }),
+      ).toMatchObject({ ok: false });
+    }
+  });
+
+  it('"Who can call me" is set over settings.update and refuses what it does not know', async () => {
+    const [a, b] = await Promise.all(['cy', 'di'].map(person));
+    const { ca, cb } = await befriend(a, b);
+    expect(
+      await ask(cb.socket, 'settings.update', { callPolicy: 'sometimes' }),
+    ).toMatchObject({ ok: false });
+    expect(
+      await ask(cb.socket, 'settings.update', { callPolicy: 'nobody' }),
+    ).toMatchObject({ ok: true });
+    expect(await ask(ca.socket, 'call.start', { userId: b.id })).toEqual({
+      ok: false,
+      error: "Can't call this person.",
+    });
+    expect(cb.events.some((e) => e.name === 'call.incoming')).toBe(false);
+  });
+
+  it('rings the callee device by push, and clears it when the caller gives up', async () => {
+    const [a, b] = await Promise.all(['eli', 'fin'].map(person));
+    const { ca } = await befriend(a, b);
+    const token = `fcm-token-fin-${suffix}-0123456789`;
+    const put = await api(t.base, b.cookie, '/notifications/device', {
+      method: 'PUT',
+      body: JSON.stringify({ token }),
+    });
+    expect(put.status).toBe(204);
+    const { call } = await ask(ca.socket, 'call.start', { userId: b.id });
+    const pushed = (type: string) =>
+      devices.sent.find((p) => p.token === token && p.data.type === type);
+    for (let i = 0; i < 100 && !pushed('call'); i++) {
+      await pause(20);
+    }
+    expect(pushed('call')?.data).toEqual({
+      type: 'call',
+      callId: `${call.id}`,
+      name: a.username,
+    });
+    await ask(ca.socket, 'call.end', { callId: call.id });
+    for (let i = 0; i < 100 && !pushed('call.end'); i++) {
+      await pause(20);
+    }
+    expect(pushed('call.end')?.data).toEqual({
+      type: 'call.end',
+      callId: `${call.id}`,
+    });
+  });
+
+  it('a call both phones walk away from ends as failed', async () => {
+    const [a, b] = await Promise.all(['gil', 'hub'].map(person));
+    const { ca, cb } = await befriend(a, b);
+    const { call } = await ask(ca.socket, 'call.start', { userId: b.id });
+    await ask(cb.socket, 'call.accept', { callId: call.id });
+    ca.socket.disconnect();
+    cb.socket.disconnect();
+    await pause(900);
+    expect(await calls.get(call.id)).toMatchObject({
+      state: 'ended',
+      reason: 'failed',
+    });
   });
 
   it('a ringing call nobody answers becomes missed after the timeout', async () => {
