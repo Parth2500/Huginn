@@ -1015,6 +1015,84 @@ export class ChatsService {
   }
 
   /** Your read receipts setting (product-spec.md §5.4); on unless you turned it off. */
+  /**
+   * Search in three groups, up to `limit` each, with `hasMore` for "Show all" (architecture §6.2).
+   * People you blocked, or who blocked you, never show. Photos follow each person's privacy.
+   */
+  async search(userId: number, query: string, limit = 5) {
+    const needle = query.normalize('NFKC').trim().toLowerCase().slice(0, 50);
+    const empty = { contacts: [], groups: [], people: [] };
+    if (!needle) {
+      return {
+        ...empty,
+        hasMore: { contacts: false, groups: false, people: false },
+      };
+    }
+    const like = needle.replace(/[\\%_]/g, (c) => `\\${c}`);
+    // Short searches match the start of a username only; longer ones match anywhere.
+    const wide = needle.length >= 3;
+    const people = (contact: boolean) =>
+      this.dataSource.query(
+        `SELECT u."Id", u.username, u."displayName", u."avatarUrl",
+                COALESCE(s."photoVisibility", 'everyone') AS photo
+           FROM "user" u LEFT JOIN user_settings s ON s."userId" = u."Id"
+          WHERE u."Id" <> $1
+            AND NOT EXISTS (SELECT 1 FROM block b WHERE (b."blockerId" = $1 AND b."blockedId" = u."Id")
+                                                      OR (b."blockerId" = u."Id" AND b."blockedId" = $1))
+            AND EXISTS (SELECT 1 FROM chat_member x JOIN chat_member y ON y."chatId" = x."chatId"
+                         WHERE x."userId" = $1 AND y."userId" = u."Id"
+                           AND x.status = 'active' AND y.status = 'active') = $4
+            AND (u."usernameKey" LIKE $2 || '%'
+                 OR ($3 AND (u."usernameKey" LIKE '%' || $2 || '%' OR lower(u."displayName") LIKE '%' || $2 || '%')))
+          ORDER BY (u."usernameKey" LIKE $2 || '%') DESC, u."usernameKey"
+          LIMIT ${limit + 1}`,
+        [userId, like, wide, contact],
+      );
+    const [contacts, strangers, groups]: Record<string, unknown>[][] =
+      await Promise.all([
+        people(true),
+        people(false),
+        this.dataSource.query(
+          `SELECT c.id, c.title, c."avatarUrl",
+                  (SELECT count(*)::int FROM chat_member m WHERE m."chatId" = c.id AND m.status = 'active') AS members
+             FROM chat c JOIN chat_member me ON me."chatId" = c.id AND me."userId" = $1 AND me.status = 'active'
+            WHERE c.kind = 'group'
+              AND (lower(c.title) LIKE '%' || $2 || '%'
+                   OR EXISTS (SELECT 1 FROM chat_member m JOIN "user" u ON u."Id" = m."userId"
+                               WHERE m."chatId" = c.id AND m.status = 'active' AND m."userId" <> $1
+                                 AND (u."usernameKey" LIKE '%' || $2 || '%' OR lower(u."displayName") LIKE '%' || $2 || '%')))
+            ORDER BY c."lastActivityAt" DESC
+            LIMIT ${limit + 1}`,
+          [userId, like],
+        ),
+      ]);
+    const shown = (
+      rows: Record<string, unknown>[],
+      seen: 'contacts' | 'people',
+    ) =>
+      rows.slice(0, limit).map((u) => ({
+        Id: u.Id,
+        username: u.username,
+        displayName: u.displayName ?? null,
+        // A contact sees every photo but "Nobody"; a stranger only sees "Everyone".
+        avatarUrl:
+          u.photo === 'everyone' ||
+          (seen === 'contacts' && u.photo === 'contacts')
+            ? (u.avatarUrl ?? null)
+            : null,
+      }));
+    return {
+      contacts: shown(contacts, 'contacts'),
+      groups: groups.slice(0, limit),
+      people: shown(strangers, 'people'),
+      hasMore: {
+        contacts: contacts.length > limit,
+        groups: groups.length > limit,
+        people: strangers.length > limit,
+      },
+    };
+  }
+
   /** Privacy choices of these people; anyone who never changed them has the defaults. */
   async privacyOf(ids: number[]): Promise<Map<number, Privacy>> {
     const rows: (Privacy & { userId: number })[] = ids.length
