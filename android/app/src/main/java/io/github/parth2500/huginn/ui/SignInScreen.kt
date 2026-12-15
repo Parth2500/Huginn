@@ -5,7 +5,11 @@ import com.yogesharc.thinkingorbs.OrbState
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.background
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -48,9 +52,26 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 
-/** docs/mockups/pages/Login.html, plus the server address a self-hosted app needs. */
+/** Start, then Log in (docs/mockups/pages/Login.html) or the sign-up pages, which only look the part for now. */
 @Composable
 fun SignInScreen(model: SignInViewModel) {
+    var screen by rememberSaveable { mutableStateOf("start") }
+    when {
+        screen == "start" -> StartScreen({ screen = "up1" }, { screen = "login" })
+        screen == "forgot" -> ForgotScreen { screen = "login" }
+        screen.startsWith("up") -> SignUpFlow(
+            screen.drop(2).toInt(), { screen = "up$it" }, { screen = "login" }, { screen = "start" },
+        )
+        else -> {
+            BackHandler { screen = "start" }
+            LoginForm(model, onForgot = { screen = "forgot" }, onCreate = { screen = "up1" })
+        }
+    }
+}
+
+/** docs/mockups/pages/Login.html, plus the server address a self-hosted app needs. */
+@Composable
+private fun LoginForm(model: SignInViewModel, onForgot: () -> Unit, onCreate: () -> Unit) {
     var reveal by rememberSaveable { mutableStateOf(false) }
     val ready = !model.waiting && model.server.isNotBlank() && model.email.isNotBlank() && model.password.isNotEmpty()
 
@@ -96,6 +117,10 @@ fun SignInScreen(model: SignInViewModel) {
                     }
                 },
             )
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Forgot password?", Modifier.clickable(onClick = onForgot).padding(vertical = 8.dp), fontWeight = FontWeight.Bold)
+            Text("Create account", Modifier.clickable(onClick = onCreate).padding(vertical = 8.dp), fontWeight = FontWeight.Bold)
         }
         Button(
             onClick = model::signIn,

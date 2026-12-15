@@ -66,6 +66,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.parth2500.huginn.R
+import io.github.parth2500.huginn.core.groupFallbackUrl
 import io.github.parth2500.huginn.core.groupPictureUrl
 import io.github.parth2500.huginn.core.AuthClient
 import io.github.parth2500.huginn.core.Chat
@@ -228,7 +229,7 @@ private fun PersonRow(user: User, session: Session, here: Boolean, name: String,
     }
 }
 
-private enum class GroupPage { INFO, ADD, SETTINGS, EDIT }
+private enum class GroupPage { INFO, ADD, SETTINGS, EDIT, MEDIA }
 
 /** docs/mockups/pages/Info.html, with AddMembers.html and GroupSettings.html behind it. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -285,6 +286,7 @@ fun GroupInfoScreen(
             Entry("Transfer ownership", R.drawable.ic_contacts, "later") { notYet(context) }
         }
         GroupPage.EDIT -> EditGroup(auth, engine, session, chat) { page = GroupPage.INFO }
+        GroupPage.MEDIA -> MediaPage { page = GroupPage.INFO }
         GroupPage.INFO -> Page(null, onBack, actions = {
             if (may(GroupAction.EDIT_INFO)) {
                 IconButton(onClick = { page = GroupPage.EDIT }) { Icon(painterResource(R.drawable.ic_edit), "Edit group") }
@@ -292,7 +294,7 @@ fun GroupInfoScreen(
         }) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
                 val title = chat.title.orEmpty()
-                Avatar(title, chat.id, 96.dp, groupPictureUrl(session.server, chat.id, chat.avatarUrl))
+                Avatar(title, chat.id, 96.dp, groupPictureUrl(session.server, chat.id, chat.avatarUrl), groupFallbackUrl(session.server, chat.id))
                 val count = "${chat.members.size} members".takeIf { active }
                 Identity(title, listOfNotNull(count, chat.createdAt?.let { "Created ${date(it, "d MMM yyyy")}" }).joinToString(" · "))
                 chat.description?.let {
@@ -311,7 +313,7 @@ fun GroupInfoScreen(
                         Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Entry("Media, links and files", R.drawable.ic_image, "later") { notYet(context) }
+                Entry("Media, links and files", R.drawable.ic_image) { page = GroupPage.MEDIA }
                 if (may(GroupAction.SETTINGS)) Entry("Group settings", R.drawable.ic_gear) { page = GroupPage.SETTINGS }
                 if (active) {
                     // Long lists get a box to find someone in; the Search tile opens it for short ones.
@@ -505,9 +507,11 @@ fun ProfileScreen(
     var ask by remember { mutableStateOf<Ask?>(null) }
     // Whether you blocked them, asked again after each change.
     var blockChanges by remember { mutableStateOf(0) }
+    var media by rememberSaveable { mutableStateOf(false) }
     val blockedByMe by androidx.compose.runtime.produceState(false, person.id, blockChanges) {
         value = engine.blocked().getOrNull()?.any { it.id == person.id } == true
     }
+    if (media) return MediaPage { media = false }
     BackHandler(onBack = onBack)
 
     val direct = all.find { chat -> chat.kind == "direct" && chat.members.any { it.id == person.id } }
@@ -548,7 +552,7 @@ fun ProfileScreen(
                 }
             }
             Spacer(Modifier.size(8.dp))
-            Entry("Media, links and files", R.drawable.ic_image, "later") { notYet(context) }
+            Entry("Media, links and files", R.drawable.ic_image) { media = true }
             Entry("Groups in common", R.drawable.ic_contacts, "${common.size}") { expanded = !expanded }
             if (expanded) {
                 common.forEach { group ->

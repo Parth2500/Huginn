@@ -42,6 +42,7 @@ import io.github.parth2500.huginn.core.Chat
 import io.github.parth2500.huginn.core.ChatStore
 import io.github.parth2500.huginn.core.Session
 import io.github.parth2500.huginn.core.chatTitle
+import io.github.parth2500.huginn.core.groupFallbackUrl
 import io.github.parth2500.huginn.core.groupPictureUrl
 import io.github.parth2500.huginn.core.pictureUrl
 import io.github.parth2500.huginn.core.visibleChats
@@ -124,6 +125,7 @@ fun CallsScreen(store: ChatStore, session: Session, onSearch: () -> Unit) {
                             chatTitle(call.chat, session.userId), who?.id ?: call.chat.id,
                             picture = who?.let { pictureUrl(session.server, it.id, it.avatarUrl) }
                                 ?: groupPictureUrl(session.server, call.chat.id, call.chat.avatarUrl),
+                            fallback = if (who == null) groupFallbackUrl(session.server, call.chat.id) else null,
                         )
                     },
                     trailingContent = { Icon(painterResource(R.drawable.ic_call), "Call back") },

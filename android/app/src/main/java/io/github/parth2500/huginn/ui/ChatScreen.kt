@@ -13,6 +13,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
+import io.github.parth2500.huginn.core.groupFallbackUrl
 import io.github.parth2500.huginn.core.groupPictureUrl
 import io.github.parth2500.huginn.core.sameRun
 import kotlin.math.abs
@@ -175,6 +176,10 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
     var actionsFor by remember(chatId) { mutableStateOf<Message?>(null) }
     var deleting by remember(chatId) { mutableStateOf<Message?>(null) }
     var blocking by remember(chatId) { mutableStateOf(false) }
+    var calling by remember(chatId) { mutableStateOf(false) }
+    var attaching by remember(chatId) { mutableStateOf(false) }
+    var picking by remember(chatId) { mutableStateOf(false) }
+    var forwarding by remember(chatId) { mutableStateOf<Message?>(null) }
     var muteMenu by remember(chatId) { mutableStateOf(false) }
     var clearing by remember(chatId) { mutableStateOf(false) }
     // Select messages: null when not selecting, else the ticked ids.
@@ -213,12 +218,23 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
         onDispose { engine.close(chatId) }
     }
 
+    forwarding?.let { return ForwardPage(store, session, 1) { forwarding = null } }
+    chat?.takeIf { calling }?.let { c ->
+        val who = c.members.find { it.id != meId }.takeIf { c.kind == "direct" }
+        return CallScreen(
+            chatTitle(c, meId), who?.id ?: c.id,
+            who?.let { pictureUrl(session.server, it.id, it.avatarUrl) } ?: groupPictureUrl(session.server, c.id, c.avatarUrl),
+            incoming = false,
+        ) { calling = false }
+    }
+    if (attaching) AttachTray { attaching = false }
+    if (picking) DatePickDialog { picking = false }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding().imePadding()) {
         if (searching) ChatSearchBar(
             term, { term = it; hit = 0 }, matches.size, hit.coerceAtMost((matches.size - 1).coerceAtLeast(0)),
             onUp = { if (hit < matches.size - 1) hit++ }, onDown = { if (hit > 0) hit-- },
             older = hasOlder && status == Status.ONLINE, onOlder = { scope.launch { engine.older(chatId) } },
-            onClose = { searching = false; term = "" },
+            onClose = { searching = false; term = "" }, onDate = { picking = true },
         ) else if (selected != null) SelectionBar(
             selected.orEmpty().size,
             onClose = { selected = null },
@@ -232,7 +248,7 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
         ) else Header(
             chat, session, onBack, chat?.let { statusLine(it, meId, online, typing.values.toList(), lastSeen) }, typing.isNotEmpty(),
             here = chat?.members?.any { it.id != meId && it.id in online } == true,
-            onInfo = onInfo, onCall = { notYet(context) }, onOptions = { options = true },
+            onInfo = onInfo, onCall = { calling = true }, onOptions = { options = true },
         )
         StatusStrip(status)
         val list = stored
@@ -293,7 +309,7 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
                         else -> null
                     },
                     onCancel = { editing = null; replyingTo = null },
-                    onEmoji = { notYet(context) }, onAttach = { notYet(context) }, enterToSend = enterToSend,
+                    onEmoji = { notYet(context) }, onAttach = { attaching = true }, enterToSend = enterToSend,
                 ) {
                     if (edited != null) {
                         val text = editText
@@ -363,6 +379,7 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
                     action("Edit") { replyingTo = null; editText = picked.text.orEmpty(); editing = picked.id }
                 }
             }
+            if (!picked.deleted) action("Forward") { forwarding = picked }
             if (picked.sender?.id == meId && current.kind != "self") action("Info") { infoFor = picked }
             action("Delete") { deleting = picked }
             Spacer(Modifier.height(16.dp))
@@ -475,6 +492,7 @@ private fun Header(
                     title, if (chat.kind == "direct") partner?.id ?: chat.id else chat.id, 44.dp,
                     partner?.takeIf { chat.kind == "direct" }?.let { pictureUrl(session.server, it.id, it.avatarUrl) }
                         ?: groupPictureUrl(session.server, chat.id, chat.avatarUrl),
+                    fallback = if (chat.kind == "group") groupFallbackUrl(session.server, chat.id) else null,
                 )
             }
             Column {
@@ -935,7 +953,7 @@ private fun TypingDots(color: Color) {
 @Composable
 private fun ChatSearchBar(
     term: String, onTerm: (String) -> Unit, count: Int, at: Int, onUp: () -> Unit, onDown: () -> Unit,
-    older: Boolean, onOlder: () -> Unit, onClose: () -> Unit,
+    older: Boolean, onOlder: () -> Unit, onClose: () -> Unit, onDate: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val focus = remember { FocusRequester() }
@@ -957,6 +975,7 @@ private fun ChatSearchBar(
                 Icon(painterResource(R.drawable.ic_chevrons_down), "Older match", Modifier.rotate(180f))
             }
             IconButton(onClick = onDown, enabled = at > 0) { Icon(painterResource(R.drawable.ic_chevrons_down), "Newer match") }
+            IconButton(onClick = onDate) { Icon(painterResource(R.drawable.ic_calendar), "Jump to a date") }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(

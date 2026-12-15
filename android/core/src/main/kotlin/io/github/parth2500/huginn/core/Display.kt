@@ -177,9 +177,13 @@ fun tombstone(message: Message, meId: Long): String = when {
 fun pictureUrl(server: String, id: Long, avatarUrl: String?): String =
     server + (avatarUrl?.removePrefix("/")?.ifEmpty { null } ?: "api/avatars/$id.svg")
 
+/** What a group shows when its own photo won't load. */
+// shortcut: ?v=2 steps past a 404 some phones cached before the server drew group pictures; drop it when nobody has that cache.
+fun groupFallbackUrl(server: String, chatId: Long): String = server + "api/avatars/group/$chatId.svg?v=2"
+
 /** A group's photo, else the landscape the server draws for it. */
 fun groupPictureUrl(server: String, chatId: Long, avatarUrl: String?): String =
-    server + (avatarUrl?.removePrefix("/")?.ifEmpty { null } ?: "api/avatars/group/$chatId.svg")
+    server + (avatarUrl?.removePrefix("/")?.ifEmpty { null } ?: "api/avatars/group/$chatId.svg?v=2")
 
 private const val CHANGE_MINUTES = 15L
 

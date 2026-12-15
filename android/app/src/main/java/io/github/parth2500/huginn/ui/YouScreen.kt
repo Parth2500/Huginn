@@ -78,6 +78,10 @@ fun YouScreen(
         "appearance" -> return Appearance(engine) { page = null }
         "privacy" -> return PrivacyPage(engine, onBack = { page = null }, onBlocked = { page = "blocked" }, onDevices = { page = "devices" })
         "devices" -> return DevicesPage(auth, session) { page = null }
+        "notifications" -> return NotificationsPage({ page = null }, { openNotificationSettings(context) }, { page = "incoming" })
+        "incoming" -> return CallScreen("Noor Rahman", 7, null, incoming = true) { page = "notifications" }
+        "storage" -> return StoragePage({ page = null }) { page = "usage" }
+        "usage" -> return StorageUsePage(session.server) { page = "storage" }
         "account" -> return AccountPage(auth, session) { page = null }
         "profile" -> return EditProfilePage(auth, session) { page = null }
         "blocked" -> return BlockedPage(engine, session, onBack = { page = "privacy" })
@@ -107,10 +111,10 @@ fun YouScreen(
         }
         NotificationsOff()
         Card {
-            Item("Notifications", R.drawable.ic_bell) { openNotificationSettings(context) }
+            Item("Notifications", R.drawable.ic_bell) { page = "notifications" }
             Item("Privacy and security", R.drawable.ic_lock) { page = "privacy" }
             Item("Chats and appearance", R.drawable.ic_chat) { page = "appearance" }
-            Item("Data and storage", R.drawable.ic_file, "later") { notYet(context) }
+            Item("Data and storage", R.drawable.ic_file) { page = "storage" }
         }
         Card {
             Item("Devices", R.drawable.ic_devices) { page = "devices" }
