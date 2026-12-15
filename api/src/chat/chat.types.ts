@@ -28,6 +28,14 @@ export type SystemEvent = {
   | { type: 'group.removed'; userId: number }
   | { type: 'group.role'; userId: number; role: MemberRole }
   | { type: 'group.left' }
+  /** A call has finished; `seconds` is talk time (0 unless it was answered). */
+  | {
+      type: 'call.ended';
+      callId: number;
+      callerId: number;
+      reason: 'completed' | 'declined' | 'missed' | 'failed';
+      seconds: number;
+    }
 );
 
 export interface MessageDto {
@@ -165,10 +173,13 @@ export interface Privacy {
   lastSeenVisibility: 'everyone' | 'contacts' | 'nobody';
   photoVisibility: 'everyone' | 'contacts' | 'nobody';
   groupAddPolicy: 'everyone' | 'contacts';
+  /** Who may ring you. Calls need a direct chat, so Everyone and Contacts behave alike for now. */
+  callPolicy: 'everyone' | 'contacts' | 'nobody';
 }
 
 export const DEFAULT_PRIVACY: Privacy = {
   lastSeenVisibility: 'contacts',
   photoVisibility: 'everyone',
   groupAddPolicy: 'contacts',
+  callPolicy: 'contacts',
 };

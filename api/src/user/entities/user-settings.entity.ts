@@ -20,6 +20,9 @@ export class UserSettings {
   @Column({ type: 'varchar', length: 8, default: 'contacts' })
   groupAddPolicy: Exclude<Visibility, 'nobody'>;
 
+  @Column({ type: 'varchar', length: 8, default: 'contacts' })
+  callPolicy: Visibility;
+
   @Column({ type: 'boolean', default: true })
   messageRequests: boolean;
 
