@@ -10,11 +10,11 @@ export class SearchController {
   @Get()
   search(
     @Query('q') q = '',
-    @Query('limit') limit?: string,
-    @Req() req?: RequestModel,
+    @Query('limit') limit = '',
+    @Req() req: RequestModel,
   ) {
     // "Show all" asks for more; the page size is capped so one request stays cheap.
     const size = Math.min(Math.max(Math.floor(Number(limit)) || 5, 1), 50);
-    return this.chats.search(req!.user.Id, String(q), size);
+    return this.chats.search(req.user.Id, String(q), size);
   }
 }
