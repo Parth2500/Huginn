@@ -62,6 +62,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.activity.compose.BackHandler
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.input.ImeAction
+import io.github.parth2500.huginn.core.searchMessages
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Button
@@ -166,6 +175,13 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
     var editing by rememberSaveable(chatId) { mutableStateOf<Long?>(null) }
     var draft by rememberSaveable(chatId) { mutableStateOf("") }
     var options by remember(chatId) { mutableStateOf(false) }
+    // Search in chat: over what this phone has stored, newest match first.
+    var searching by remember(chatId) { mutableStateOf(false) }
+    var term by remember(chatId) { mutableStateOf("") }
+    var hit by remember(chatId) { mutableIntStateOf(0) }
+    val matches = remember(stored, term) { searchMessages(stored.orEmpty(), term) }
+    val focus = matches.getOrNull(hit.coerceAtMost((matches.size - 1).coerceAtLeast(0)))
+    BackHandler(searching) { searching = false; term = "" }
     // Read position and unread count as they were on arrival: opening the chat moves them.
     var arrival by remember(chatId) { mutableStateOf<Pair<Long, Int>?>(null) }
     var editText by rememberSaveable(chatId) { mutableStateOf("") }
@@ -188,7 +204,12 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
     }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding().imePadding()) {
-        Header(
+        if (searching) ChatSearchBar(
+            term, { term = it; hit = 0 }, matches.size, hit.coerceAtMost((matches.size - 1).coerceAtLeast(0)),
+            onUp = { if (hit < matches.size - 1) hit++ }, onDown = { if (hit > 0) hit-- },
+            older = hasOlder && status == Status.ONLINE, onOlder = { scope.launch { engine.older(chatId) } },
+            onClose = { searching = false; term = "" },
+        ) else Header(
             chat, session, onBack, chat?.let { statusLine(it, meId, online, typing.values.toList(), lastSeen) }, typing.isNotEmpty(),
             here = chat?.members?.any { it.id != meId && it.id in online } == true,
             onInfo = onInfo, onCall = { notYet(context) }, onOptions = { options = true },
@@ -206,7 +227,7 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
                     if (status == Status.ONLINE) "No messages yet. Say hello." else "No messages on this phone yet.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                else -> Messages(current, list, meId, engine, hasOlder && status == Status.ONLINE, arrival) { actionsFor = it }
+                else -> Messages(current, list, meId, engine, hasOlder && status == Status.ONLINE, arrival, focus) { actionsFor = it }
             }
         }
         if (current != null && current.me.status == "request") {
@@ -278,7 +299,7 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
                     onInfo(current)
                 }
             }
-            Entry("Search in chat", R.drawable.ic_search, "later", inset = 24.dp) { notYet(context) }
+            Entry("Search in chat", R.drawable.ic_search, inset = 24.dp) { options = false; searching = true }
             Entry("Select messages", R.drawable.ic_check, "later", inset = 24.dp) { notYet(context) }
             Entry("Mute notifications", R.drawable.ic_muted, "later", inset = 24.dp) { notYet(context) }
             Entry("Clear chat", R.drawable.ic_close, "later", inset = 24.dp) { notYet(context) }
@@ -419,7 +440,7 @@ private fun Header(
 
 @Composable
 private fun Messages(
-    chat: Chat, list: List<Stored>, meId: Long, engine: SyncEngine, showOlder: Boolean, unread: Pair<Long, Int>?, onActions: (Message) -> Unit,
+    chat: Chat, list: List<Stored>, meId: Long, engine: SyncEngine, showOlder: Boolean, unread: Pair<Long, Int>?, focus: Long?, onActions: (Message) -> Unit,
 ) {
     val state = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -456,6 +477,11 @@ private fun Messages(
             jumped = true
             state.scrollToItem(unreadAt)
         }
+    }
+    // A search match: scrolled to and kept lit.
+    LaunchedEffect(focus) {
+        val at = rows.indexOfFirst { it is Stored.Sent && it.message.id == focus }
+        if (focus != null && at >= 0) state.animateScrollToItem(at)
     }
     val away by remember { derivedStateOf { state.firstVisibleItemIndex > 2 } }
 
@@ -500,7 +526,7 @@ private fun Messages(
                             Note(systemText(item.message.system, meId, chat.members))
                         } else {
                             Bubble(
-                                chat, item.message, meId, first, last, flash == item.message.id,
+                                chat, item.message, meId, first, last, flash == item.message.id || focus == item.message.id,
                                 onQuote = { id ->
                                     val at = rows.indexOfFirst { it is Stored.Sent && it.message.id == id }
                                     // shortcut: only what's already on screen's list; older quotes need "Load earlier messages".
@@ -832,6 +858,47 @@ private fun TypingDots(color: Color) {
         repeat(3) { dot ->
             val lit = 1f - minOf(1f, abs((wave - dot + 1.5f) % 3f - 1.5f))
             drawCircle(color, size.height / 2, Offset(size.height / 2 + dot * size.height * 4 / 3, size.height / 2), alpha = 0.3f + 0.7f * lit)
+        }
+    }
+}
+
+/** Replaces the header while searching: the box, which match you are on, and ↑ older / ↓ newer. */
+@Composable
+private fun ChatSearchBar(
+    term: String, onTerm: (String) -> Unit, count: Int, at: Int, onUp: () -> Unit, onDown: () -> Unit,
+    older: Boolean, onOlder: () -> Unit, onClose: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    Column {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onClose) { Icon(painterResource(R.drawable.ic_back), "Close search") }
+            TextField(
+                term, { onTerm(it.take(100)) }, Modifier.weight(1f).focusRequester(focus),
+                placeholder = { Text("Search in chat") }, singleLine = true,
+                shape = RoundedCornerShape(28.dp),
+                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = colors.surfaceContainerHigh, unfocusedContainerColor = colors.surfaceContainerHigh,
+                    focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+                ),
+            )
+            IconButton(onClick = onUp, enabled = at < count - 1) {
+                Icon(painterResource(R.drawable.ic_chevrons_down), "Older match", Modifier.rotate(180f))
+            }
+            IconButton(onClick = onDown, enabled = at > 0) { Icon(painterResource(R.drawable.ic_chevrons_down), "Newer match") }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                when {
+                    term.isBlank() -> "Searches the messages on this phone."
+                    count == 0 -> "No matches on this phone."
+                    else -> "${at + 1} of $count"
+                },
+                Modifier.weight(1f), color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelMedium,
+            )
+            if (older) TextButton(onClick = onOlder) { Text("Search older messages") }
         }
     }
 }

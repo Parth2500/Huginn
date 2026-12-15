@@ -19,6 +19,13 @@ class DisplayTest {
         at: String = "2026-12-10T10:00:00.000Z",
     ) = Chat(id = id, kind = kind, title = title, members = people, me = state, lastActivityAt = at)
 
+    @Test fun findsMessagesByTextNewestFirst() {
+        fun sent(id: Long, text: String?, kind: String = "text") = Stored.Sent(Message(id, 1, kind = kind, text = text, createdAt = "2026-12-10T10:00:00Z"))
+        val list = listOf(sent(1, "Lunch at noon?"), sent(2, "ok"), sent(3, "lunch is on me", ), sent(4, "LUNCH", "system"), sent(5, null))
+        assertEquals(listOf(3L, 1L), searchMessages(list, " Lunch "))
+        assertEquals(emptyList<Long>(), searchMessages(list, "  "))
+    }
+
     @Test fun wordsWhenSomeoneWasLastSeen() {
         val now = Instant.parse("2026-12-15T12:00:00Z")
         assertEquals("today at 9:30 AM", lastSeenText("2026-12-15T09:30:00Z", now, ZoneOffset.UTC))
