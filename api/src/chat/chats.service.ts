@@ -10,6 +10,7 @@ import {
 } from 'typeorm';
 import { User } from 'src/user/entities/user.entity';
 import { toPublicUser } from 'src/user/entities/user.interface';
+import { Block } from './entities/block.entity';
 import { ChatMember } from './entities/chat-member.entity';
 import { Chat } from './entities/chat.entity';
 import { Message } from './entities/message.entity';
@@ -109,9 +110,16 @@ export class ChatsService {
         '(m.hiddenAt IS NULL OR COALESCE(m.leftAt, c.lastActivityAt) > m.hiddenAt)',
       )
       .andWhere(
+        folder === 'requests'
+          ? `m.status = 'request' AND NOT EXISTS (SELECT 1 FROM block b WHERE b."blockerId" = m."userId" AND b."blockedId" = c."createdById")`
+          : "m.status <> 'request'",
+      )
+      .andWhere(
         folder === 'archived'
           ? 'm.archivedAt IS NOT NULL'
-          : 'm.archivedAt IS NULL',
+          : folder === 'main'
+            ? 'm.archivedAt IS NULL'
+            : '1 = 1',
       )
       // For a former member, a group's activity ends when they did.
       .addSelect('COALESCE(m.leftAt, c.lastActivityAt)', 'activity')
@@ -132,7 +140,11 @@ export class ChatsService {
     const ids = page.slice(0, LIST_PAGE);
     if (!before && folder === 'main') {
       const pinned = await this.members.find({
-        where: { userId, pinnedAt: Not(IsNull()) },
+        where: {
+          userId,
+          status: In(['active', 'left', 'removed']),
+          pinnedAt: Not(IsNull()),
+        },
         select: { chatId: true },
       });
       for (const { chatId } of pinned) {
@@ -173,8 +185,18 @@ export class ChatsService {
             AND (m."hiddenAt" IS NULL OR c."lastActivityAt" > m."hiddenAt")`,
         [userId],
       );
+    const [requests]: { count: string }[] = await this.dataSource.query(
+      `SELECT COUNT(*) AS count
+         FROM chat_member m
+         JOIN chat c ON c.id = m."chatId"
+        WHERE m."userId" = $1 AND m.status = 'request' AND c."deletedAt" IS NULL
+          AND NOT EXISTS (SELECT 1 FROM block b WHERE b."blockerId" = m."userId" AND b."blockedId" = c."createdById")
+          AND (m."hiddenAt" IS NULL OR c."lastActivityAt" > m."hiddenAt")`,
+      [userId],
+    );
     return {
       archived: { count: Number(row.count), unread: Number(row.unread) },
+      requests: { count: Number(requests.count) },
     };
   }
 
@@ -196,7 +218,7 @@ export class ChatsService {
         where: {
           userId,
           chatId: In(chatIds),
-          status: In(['active', 'left', 'removed']),
+          status: In(['active', 'left', 'removed', 'request']),
         },
       });
       if (rows.length !== chatIds.length) {
@@ -205,7 +227,16 @@ export class ChatsService {
       const now = new Date();
       let receipts: { userId: number; payload: UpdatePayload }[] = [];
 
-      if ('pin' in change) {
+      if ('accept' in change) {
+        if (rows.some((r) => r.status !== 'request')) {
+          throw new ChatRuleError('That is not a message request.');
+        }
+        await manager.update(
+          ChatMember,
+          { chatId: In(chatIds), userId },
+          { status: 'active' },
+        );
+      } else if ('pin' in change) {
         if (change.pin) {
           // In request order: the query returns rows in no fixed order.
           const toPin = rows
@@ -293,8 +324,10 @@ export class ChatsService {
           await manager.query(
             `UPDATE chat_member m
                 SET "clearedBeforeMessageId" = GREATEST(m."clearedBeforeMessageId", COALESCE(c."lastMessageId", 0)),
-                    "lastReadMessageId" = GREATEST(m."lastReadMessageId", COALESCE(c."lastMessageId", 0)),
-                    "lastDeliveredMessageId" = GREATEST(m."lastDeliveredMessageId", COALESCE(c."lastMessageId", 0)),
+                    "lastReadMessageId" = CASE WHEN m.status = 'request' THEN m."lastReadMessageId"
+                      ELSE GREATEST(m."lastReadMessageId", COALESCE(c."lastMessageId", 0)) END,
+                    "lastDeliveredMessageId" = CASE WHEN m.status = 'request' THEN m."lastDeliveredMessageId"
+                      ELSE GREATEST(m."lastDeliveredMessageId", COALESCE(c."lastMessageId", 0)) END,
                     "markedUnread" = false
                FROM chat c
               WHERE c.id = m."chatId" AND m."userId" = $1 AND m."chatId" = ANY($2)`,
@@ -323,7 +356,8 @@ export class ChatsService {
                     "lastDeliveredMessageId" = GREATEST(m."lastDeliveredMessageId", COALESCE(c."lastMessageId", 0)),
                     "markedUnread" = false
                FROM chat c
-              WHERE c.id = m."chatId" AND m."userId" = $1 AND m."chatId" = ANY($2)`,
+              WHERE c.id = m."chatId" AND m."userId" = $1 AND m."chatId" = ANY($2)
+                AND m.status <> 'request'`,
             [userId, chatIds],
           );
         });
@@ -664,6 +698,11 @@ export class ChatsService {
         userId,
       })
       .andWhere('msg.deletedForAllAt IS NULL')
+      // Messages hidden for you (sent while you had blocked the sender) never count.
+      .andWhere(
+        'NOT EXISTS (SELECT 1 FROM message_hidden h WHERE h."messageId" = msg.id AND h."userId" = :userId)',
+        { userId },
+      )
       .groupBy('msg.chatId')
       .getRawMany();
     const unreadBy = new Map(
@@ -671,6 +710,14 @@ export class ChatsService {
     );
 
     const watermarks = await this.watermarkRows(manager, chatIds);
+    const blockedByMe = new Set(
+      (
+        await manager.find(Block, {
+          where: { blockerId: userId },
+          select: { blockedId: true },
+        })
+      ).map((b) => b.blockedId),
+    );
     const summaries: ChatSummary[] = [];
     for (const chat of chats) {
       const me = mine.get(chat.id);
@@ -699,13 +746,24 @@ export class ChatsService {
           .filter(
             (m) =>
               m.chatId === chat.id &&
-              m.status === 'active' &&
-              me.status === 'active',
+              (m.status === 'active' || m.status === 'request') &&
+              (me.status === 'active' || me.status === 'request'),
           )
           .map((m): MemberDto => ({ ...toPublicUser(m.user), role: m.role })),
         lastMessage: visibleLast,
         unreadCount: unreadBy.get(chat.id) ?? 0,
-        me: myState(me),
+        me: {
+          ...myState(me),
+          // Only a direct chat can be blocked: the other person is the one you blocked.
+          blocked:
+            chat.kind === 'direct' &&
+            members.some(
+              (m) =>
+                m.chatId === chat.id &&
+                m.userId !== userId &&
+                blockedByMe.has(m.userId),
+            ),
+        },
         receipts: receiptsOf(
           watermarks.filter((w) => w.chatId === chat.id),
           userId,
@@ -725,6 +783,18 @@ export class ChatsService {
 
   async isActiveMember(chatId: number, userId: number): Promise<boolean> {
     return this.members.exists({ where: { chatId, userId, status: 'active' } });
+  }
+
+  /** Everyone the chat's messages go to: active members and people with a request waiting. */
+  async recipientIds(
+    chatId: number,
+    manager: EntityManager = this.dataSource.manager,
+  ) {
+    const rows = await manager.find(ChatMember, {
+      where: { chatId, status: In(['active', 'request']) },
+      select: { userId: true },
+    });
+    return rows.map((r) => r.userId);
   }
 
   async activeMemberIds(
@@ -794,9 +864,16 @@ export class ChatsService {
     );
     if (inserted.length) {
       const chatId = inserted[0].id;
+      // A first message from someone you share no chat with waits in Message requests.
+      const stranger = !(await this.sharesChat(manager, userId, otherId));
       await manager.insert(ChatMember, [
         { chatId, userId, role: 'member' },
-        { chatId, userId: otherId, role: 'member' },
+        {
+          chatId,
+          userId: otherId,
+          role: 'member',
+          status: stranger ? 'request' : 'active',
+        },
       ]);
       return {
         chat: await manager.findOneByOrFail(Chat, { id: chatId }),
@@ -959,6 +1036,122 @@ export class ChatsService {
     });
   }
 
+  /** Whether two people are in an active chat together (they are contacts). */
+  private async sharesChat(manager: EntityManager, a: number, b: number) {
+    const rows: unknown[] = await manager.query(
+      `SELECT 1 FROM chat_member x JOIN chat_member y ON y."chatId" = x."chatId"
+        WHERE x."userId" = $1 AND y."userId" = $2 AND x.status = 'active' AND y.status = 'active' LIMIT 1`,
+      [a, b],
+    );
+    return rows.length > 0;
+  }
+
+  /** Who has blocked this person, among the given people. */
+  async blockersOf(
+    manager: EntityManager,
+    userId: number,
+    among: number[],
+  ): Promise<Set<number>> {
+    if (among.length === 0) {
+      return new Set();
+    }
+    const rows = await manager.find(Block, {
+      where: { blockedId: userId, blockerId: In(among) },
+    });
+    return new Set(rows.map((r) => r.blockerId));
+  }
+
+  async hasBlocked(userId: number, otherId: number) {
+    return this.dataSource.manager.exists(Block, {
+      where: { blockerId: userId, blockedId: otherId },
+    });
+  }
+
+  /**
+   * Blocks someone. A message request from them is deleted at the same time. Your other devices
+   * learn through `chat.state`. They aren't told (product-spec.md §5.2).
+   */
+  async block(userId: number, otherId: number) {
+    if (!Number.isInteger(otherId) || otherId === userId) {
+      throw new ChatRuleError("That person couldn't be blocked.");
+    }
+    if (
+      !(await this.dataSource.manager.exists(User, { where: { Id: otherId } }))
+    ) {
+      throw new ChatRuleError("That person couldn't be found.");
+    }
+    await this.dataSource.manager.upsert(
+      Block,
+      { blockerId: userId, blockedId: otherId },
+      ['blockerId', 'blockedId'],
+    );
+    return this.announceBlock(userId, otherId, true);
+  }
+
+  async unblock(userId: number, otherId: number) {
+    await this.dataSource.manager.delete(Block, {
+      blockerId: userId,
+      blockedId: otherId,
+    });
+    return this.announceBlock(userId, otherId, false);
+  }
+
+  private async announceBlock(
+    userId: number,
+    otherId: number,
+    blocked: boolean,
+  ) {
+    const direct = await this.findDirect(userId, otherId);
+    if (!direct) {
+      return { updates: [] as Addressed[] };
+    }
+    if (blocked) {
+      const mine = await this.members.findOneBy({ chatId: direct.id, userId });
+      if (mine?.status === 'request') {
+        const { updates } = await this.changeState(userId, [direct.id], {
+          delete: true,
+        });
+        return { updates };
+      }
+    }
+    return this.dataSource.transaction(async (manager) => {
+      const chat = await this.summary(userId, direct.id, manager);
+      const updates = chat
+        ? await this.updates.append(manager, [
+            {
+              userId,
+              payload: {
+                type: 'chat.state' as const,
+                data: {
+                  chatId: chat.id,
+                  me: chat.me,
+                  unreadCount: chat.unreadCount,
+                },
+              },
+            },
+          ])
+        : [];
+      return { updates };
+    });
+  }
+
+  async blockedPeople(userId: number) {
+    const rows = await this.dataSource.manager.find(Block, {
+      where: { blockerId: userId },
+      order: { createdAt: 'DESC' },
+    });
+    if (rows.length === 0) {
+      return [];
+    }
+    const users = await this.dataSource.manager.find(User, {
+      where: { Id: In(rows.map((r) => r.blockedId)) },
+    });
+    return rows
+      .map((r) => users.find((u) => u.Id === r.blockedId))
+      .filter((u): u is User => !!u)
+      .map((u) => toPublicUser(u));
+  }
+
   /** Everyone who shares at least one chat with the user: the people who see their presence. */
   async contactIds(userId: number): Promise<number[]> {
     const rows: { id: number }[] = await this.dataSource.query(
@@ -966,7 +1159,11 @@ export class ChatsService {
          FROM chat_member mine
          JOIN chat_member other ON other."chatId" = mine."chatId"
         WHERE mine."userId" = $1 AND other."userId" <> $1
-          AND mine.status = 'active' AND other.status = 'active'`,
+          AND mine.status = 'active' AND other.status = 'active'
+          AND NOT EXISTS (
+            SELECT 1 FROM block b
+             WHERE (b."blockerId" = $1 AND b."blockedId" = other."userId")
+                OR (b."blockerId" = other."userId" AND b."blockedId" = $1))`,
       [userId],
     );
     return rows.map((row) => Number(row.id));
@@ -986,5 +1183,6 @@ function myState(m: ChatMember): MyChatState {
     lastReadMessageId: m.lastReadMessageId,
     clearedBeforeMessageId: m.clearedBeforeMessageId,
     hiddenAt: m.hiddenAt,
+    blocked: false,
   };
 }

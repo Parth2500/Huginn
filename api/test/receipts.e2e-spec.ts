@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import {
   Account,
+  accept,
   ask,
   connect,
   pause,
@@ -50,6 +51,7 @@ describe('receipts', () => {
     const b = await open(ben);
     const sent = await say(a, { toUserId: ben.id }, 'hello');
     const { chatId } = sent;
+    await accept(b.socket, chatId);
     const id = sent.message.id;
     let chat = (await ask(a.socket, 'chat.get', { chatId })).chat;
     expect(chat.receipts.deliveredUpTo).toBeLessThan(id);

@@ -8,6 +8,7 @@ import {
 import {
   Account,
   api,
+  accept,
   ask,
   connect,
   pause,
@@ -100,7 +101,9 @@ describe('notifications', () => {
     b = await open(ben);
     c = await open(cy);
     directChat = (await say(a, { toUserId: ben.id }, 'first')).chatId;
-    await say(a, { toUserId: cy.id }, 'hi cy');
+    await accept(b.socket, directChat);
+    const cyFirst = await say(a, { toUserId: cy.id }, 'hi cy');
+    await accept(c.socket, cyFirst.chatId);
     await settle();
   });
   afterAll(async () => {

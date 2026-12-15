@@ -2,6 +2,7 @@ import { io } from 'socket.io-client';
 import { randomUUID } from 'crypto';
 import {
   Account,
+  accept,
   ask,
   connect,
   once,
@@ -65,6 +66,7 @@ describe('chats over Socket.IO', () => {
     expect(sent.ok).toBe(true);
     expect(sent.message.text).toBe('hello sam');
     directId = sent.chatId;
+    await accept(s.socket, directId);
 
     await pause(300);
     // New contacts learn at once who is online, not only at their next connect.
@@ -75,7 +77,8 @@ describe('chats over Socket.IO', () => {
     expect(sharedWith(s)).toEqual([[maya.id]]);
     expect(sharedWith(m)).toEqual([[sam.id]]);
     const types = s.updates().map((u) => `${u.seq}:${u.type}`);
-    expect(types).toEqual(['1:chat.new', '2:message.new']);
+    // The third is Sam accepting the request.
+    expect(types).toEqual(['1:chat.new', '2:message.new', '3:chat.state']);
     const chat = s.updates()[0].data.chat;
     expect(chat.kind).toBe('direct');
     expect(chat.directKey).toBeUndefined();

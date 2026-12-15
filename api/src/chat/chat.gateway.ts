@@ -183,12 +183,14 @@ export class ChatGateway
       this.chats.list(
         user.Id,
         request?.before,
-        request?.folder === 'archived' ? 'archived' : 'main',
+        request?.folder === 'archived' || request?.folder === 'requests'
+          ? request.folder
+          : 'main',
       ),
     );
   }
 
-  /** The folder rows above the list: Archived (and, later, Message requests). */
+  /** The folder rows above the list: how many chats are archived, and how many requests wait. */
   @SubscribeMessage('chats.folders')
   onChatsFolders(socket: Socket) {
     return this.handle(socket, (user) => this.chats.folders(user.Id));
@@ -210,7 +212,7 @@ export class ChatGateway
       const change = parseStateChange(request);
       if (!change) {
         throw new ChatRuleError(
-          'Say what to change: pin, archive, mute, unread, clear or delete.',
+          'Say what to change: pin, archive, mute, unread, clear, delete or accept.',
         );
       }
       const { chats, updates } = await this.chats.changeState(
@@ -219,6 +221,15 @@ export class ChatGateway
         change,
       );
       this.publish(updates);
+      if ('accept' in change) {
+        // Contacts now: they can see each other's presence.
+        await this.sharePresence([
+          ...new Set([
+            user.Id,
+            ...chats.flatMap((c) => c.members.map((m) => m.Id)),
+          ]),
+        ]);
+      }
       return {
         results: chats.map((c) => ({
           chatId: c.id,
@@ -227,6 +238,38 @@ export class ChatGateway
         })),
       };
     });
+  }
+
+  /** Blocks someone: their messages are never delivered to you (product-spec.md §5.2). */
+  @SubscribeMessage('user.block')
+  onUserBlock(socket: Socket, request: { userId?: unknown }) {
+    return this.handle(socket, async (user) => {
+      const { updates } = await this.chats.block(
+        user.Id,
+        Number(request?.userId),
+      );
+      this.publish(updates);
+      return {};
+    });
+  }
+
+  @SubscribeMessage('user.unblock')
+  onUserUnblock(socket: Socket, request: { userId?: unknown }) {
+    return this.handle(socket, async (user) => {
+      const { updates } = await this.chats.unblock(
+        user.Id,
+        Number(request?.userId),
+      );
+      this.publish(updates);
+      return {};
+    });
+  }
+
+  @SubscribeMessage('blocks.list')
+  onBlocksList(socket: Socket) {
+    return this.handle(socket, async (user) => ({
+      blocked: await this.chats.blockedPeople(user.Id),
+    }));
   }
 
   /** A new order for your pinned chats: every pinned chat id, first to last. */
@@ -359,9 +402,7 @@ export class ChatGateway
           await this.openChannel(socket, result.chatId);
         }
         this.publish(result.updates);
-        if (result.createdChat) {
-          await this.sharePresence([user.Id, Number(request.toUserId)]);
-        }
+        // Presence is shared once the recipient accepts (a stranger's first message is a request).
         if (!result.duplicate) {
           void this.notify(result.message);
         }
@@ -858,9 +899,15 @@ export class ChatGateway
 function parseStateChange(
   request: Record<string, unknown>,
 ): ChatStateChange | null {
-  const keys = ['pin', 'archive', 'mute', 'unread', 'clear', 'delete'].filter(
-    (k) => request?.[k] !== undefined,
-  );
+  const keys = [
+    'pin',
+    'archive',
+    'mute',
+    'unread',
+    'clear',
+    'delete',
+    'accept',
+  ].filter((k) => request?.[k] !== undefined);
   if (keys.length !== 1) {
     return null;
   }
@@ -869,13 +916,16 @@ function parseStateChange(
     const mutes: MuteFor[] = ['8h', '1w', 'always', null];
     return mutes.includes(value as MuteFor) ? { mute: value as MuteFor } : null;
   }
-  if (keys[0] === 'clear' || keys[0] === 'delete') {
-    // There's no undoing either, so only `true` means anything.
-    return value === true
-      ? keys[0] === 'clear'
-        ? { clear: true }
-        : { delete: true }
-      : null;
+  if (keys[0] === 'clear' || keys[0] === 'delete' || keys[0] === 'accept') {
+    // There's no undoing any of these, so only `true` means anything.
+    if (value !== true) {
+      return null;
+    }
+    return keys[0] === 'clear'
+      ? { clear: true }
+      : keys[0] === 'delete'
+        ? { delete: true }
+        : { accept: true };
   }
   if (typeof value !== 'boolean') {
     return null;

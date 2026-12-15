@@ -1,9 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, In, Repository } from 'typeorm';
+import { DataSource, EntityManager, In, Not, Repository } from 'typeorm';
 import { User } from 'src/user/entities/user.entity';
 import { ChatMember } from './entities/chat-member.entity';
 import { Chat } from './entities/chat.entity';
+import { Block } from './entities/block.entity';
 import { MessageHidden } from './entities/message-hidden.entity';
 import { Message } from './entities/message.entity';
 import { MessageDto, UpdatePayload } from './chat.types';
@@ -118,14 +119,17 @@ export class MessagesService {
       if (!Number.isInteger(chatId)) {
         throw new ChatRuleError("You're not a member of that chat.");
       }
-      const memberIds = await this.chatsService.activeMemberIds(
-        chatId,
-        manager,
-      );
+      const memberIds = await this.chatsService.recipientIds(chatId, manager);
       if (!memberIds.includes(input.senderId)) {
         throw new ChatRuleError("You're not a member of that chat.");
       }
-      await this.checkMaySend(manager, chatId, input.senderId);
+      const direct = await this.checkMaySend(manager, chatId, input.senderId);
+      // In a direct chat, people who blocked the sender get nothing: the message is stored (the
+      // sender keeps their copy, with one tick) but hidden for them and never delivered.
+      const blockers = direct
+        ? await this.chatsService.blockersOf(manager, input.senderId, memberIds)
+        : new Set<number>();
+      const deliverIds = memberIds.filter((id) => !blockers.has(id));
 
       const replyTo = await this.replyTarget(
         manager,
@@ -163,8 +167,24 @@ export class MessagesService {
       );
       await manager.update(
         ChatMember,
-        { chatId, status: 'active' },
+        {
+          chatId,
+          status: In(['active', 'request']),
+          ...(blockers.size > 0 && { userId: Not(In([...blockers])) }),
+        },
         { hiddenAt: null },
+      );
+      if (blockers.size > 0) {
+        await manager.insert(
+          MessageHidden,
+          [...blockers].map((userId) => ({ userId, messageId: saved.id })),
+        );
+      }
+      // Replying to a message request accepts it.
+      const accepted = await manager.update(
+        ChatMember,
+        { chatId, userId: input.senderId, status: 'request' },
+        { status: 'active' },
       );
 
       const withSender = await manager.findOneOrFail(Message, {
@@ -176,10 +196,26 @@ export class MessagesService {
       const entries: { userId: number; payload: UpdatePayload }[] = [];
       if (createdChat) {
         entries.push(
-          ...(await this.chatsService.announceNew(manager, chatId, memberIds)),
+          ...(await this.chatsService.announceNew(manager, chatId, deliverIds)),
         );
       }
-      for (const userId of memberIds) {
+      if (accepted.affected) {
+        const mine = await this.chatsService.summary(
+          input.senderId,
+          chatId,
+          manager,
+        );
+        if (mine) {
+          entries.push({
+            userId: input.senderId,
+            payload: {
+              type: 'chat.state',
+              data: { chatId, me: mine.me, unreadCount: mine.unreadCount },
+            },
+          });
+        }
+      }
+      for (const userId of deliverIds) {
         entries.push({
           userId,
           payload: { type: 'message.new', data: { message } },
@@ -197,7 +233,10 @@ export class MessagesService {
     });
   }
 
-  /** Announcement groups take messages from admins only. */
+  /**
+   * Announcement groups take messages from admins only, and you can't write to someone you
+   * blocked. Returns whether this is a direct chat.
+   */
   private async checkMaySend(
     manager: EntityManager,
     chatId: number,
@@ -207,8 +246,24 @@ export class MessagesService {
     if (chat.deletedAt) {
       throw new ChatRuleError('That group was deleted.');
     }
+    if (chat.kind === 'direct') {
+      const others = (
+        await this.chatsService.recipientIds(chatId, manager)
+      ).filter((id) => id !== senderId);
+      if (
+        others.length > 0 &&
+        (await manager.exists(Block, {
+          where: { blockerId: senderId, blockedId: In(others) },
+        }))
+      ) {
+        throw new ChatRuleError(
+          'You blocked this person. Unblock them to send a message.',
+        );
+      }
+      return true;
+    }
     if (chat.kind !== 'group') {
-      return;
+      return false;
     }
     const member = await manager.findOneByOrFail(ChatMember, {
       chatId,
@@ -217,6 +272,7 @@ export class MessagesService {
     if (!can('send', member.role, chat)) {
       throw new ChatRuleError('Only admins can send messages here.');
     }
+    return false;
   }
 
   /** The message a reply quotes: in the same chat, visible to the sender, and not a system line. */

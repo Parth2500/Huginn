@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { DataSource, EntityManager, In } from 'typeorm';
 import { Subject } from 'rxjs';
 import { User } from 'src/user/entities/user.entity';
+import { Block } from './entities/block.entity';
 import { ChatMember, MemberRole } from './entities/chat-member.entity';
 import { Chat } from './entities/chat.entity';
 import { Message } from './entities/message.entity';
@@ -150,6 +151,14 @@ export class GroupsService {
         ids.length
       ) {
         throw new ChatRuleError("Some of those people couldn't be found.");
+      }
+      // Someone who blocked you can't be added by you.
+      if (
+        await ctx.manager.exists(Block, {
+          where: { blockerId: In(ids), blockedId: userId },
+        })
+      ) {
+        throw new ChatRuleError("Some of those people can't be added.");
       }
       // New (and returning) members see history from here on.
       const from = ctx.chat.lastMessageId ?? 0;

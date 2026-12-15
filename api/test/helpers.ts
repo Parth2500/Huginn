@@ -130,4 +130,8 @@ export function once<T = any>(
   });
 }
 
+/** The first message from a stranger is a request; accepting it makes the two of them contacts. */
+export const accept = (socket: Socket, chatId: number) =>
+  ask(socket, 'chat.state', { chatIds: [chatId], accept: true });
+
 export const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
