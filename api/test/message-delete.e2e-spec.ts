@@ -6,6 +6,7 @@ import {
   connect,
   pause,
   register,
+  openToGroups,
   startApp,
   TestApp,
 } from './helpers';
@@ -129,6 +130,7 @@ describe('deleting messages', () => {
   });
 
   it("lets a group admin delete anyone's message for everyone", async () => {
+    await openToGroups(t.base, ben, cy);
     const a = await open(ana);
     const b = await open(ben);
     const group = await ask(a.socket, 'group.create', {

@@ -215,7 +215,7 @@ fun Navigation(app: HuginnApp, session: Session, engine: SyncEngine) {
                             onRequests = { requests = true },
                         ) { openChat = it }
                     } else {
-                        YouScreen(app.store, app.auth, session, onOpen = { openChat = it }, onLogOut = app::signOut, onPage = { barHidden = it })
+                        YouScreen(app.store, app.auth, engine, session, onOpen = { openChat = it }, onLogOut = app::signOut, onPage = { barHidden = it })
                     }
                 }
                 }

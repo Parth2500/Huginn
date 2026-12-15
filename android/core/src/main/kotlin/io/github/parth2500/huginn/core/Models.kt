@@ -142,3 +142,15 @@ data class Chat(
 
 @Serializable
 data class Update(val seq: Long, val type: String, val data: JsonObject)
+
+/** Who may see your last seen and photo, and who may add you to groups (product-spec §5.4). */
+@Serializable
+data class Privacy(
+    val lastSeenVisibility: String = "contacts",
+    val photoVisibility: String = "everyone",
+    val groupAddPolicy: String = "contacts",
+    val readReceipts: Boolean = true,
+)
+
+/** What someone's privacy lets you know: whether they are online, and when they were last seen. */
+data class Presence(val online: Boolean, val lastSeenAt: String?)

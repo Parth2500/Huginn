@@ -159,3 +159,16 @@ export type UpdatePayload =
 export type UpdateDto = UpdatePayload & { seq: number };
 
 export type Ack<T> = ({ ok: true } & T) | { ok: false; error: string };
+
+/** Who may see a person's last seen and photo, and who may add them to groups. */
+export interface Privacy {
+  lastSeenVisibility: 'everyone' | 'contacts' | 'nobody';
+  photoVisibility: 'everyone' | 'contacts' | 'nobody';
+  groupAddPolicy: 'everyone' | 'contacts';
+}
+
+export const DEFAULT_PRIVACY: Privacy = {
+  lastSeenVisibility: 'contacts',
+  photoVisibility: 'everyone',
+  groupAddPolicy: 'contacts',
+};

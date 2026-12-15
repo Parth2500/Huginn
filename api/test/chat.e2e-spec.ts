@@ -8,6 +8,7 @@ import {
   once,
   pause,
   register,
+  openToGroups,
   startApp,
   TestApp,
 } from './helpers';
@@ -168,6 +169,7 @@ describe('chats over Socket.IO', () => {
   });
 
   it('requires a name and at least two other people for a group', async () => {
+    await openToGroups(t.base, sam, tess);
     const m = await open(maya);
     const tooSmall = await ask(m.socket, 'group.create', {
       title: 'Pair',

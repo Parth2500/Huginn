@@ -49,6 +49,8 @@ const userChannel = (userId: number) => `user:${userId}`;
 const chatChannel = (chatId: number) => `chat:${chatId}`;
 /** Every socket signed in with one session, so signing out disconnects them all. */
 const sessionChannel = (sessionId: string) => `session:${sessionId}`;
+/** A person only counts as offline after this long without a connection (architecture §6.1). */
+const PRESENCE_GRACE_MS = Number(process.env.PRESENCE_GRACE_MS ?? 60_000);
 
 /**
  * Realtime protocol v1 (docs/huginn/architecture.md §4–5).
@@ -103,6 +105,10 @@ export class ChatGateway
     this.subscriptions.forEach((s) => s.unsubscribe());
   }
 
+  /** People whose last connection just closed, and the timers that will mark them offline. */
+  private readonly leaving = new Set<number>();
+  private readonly offlineTimers = new Map<number, NodeJS.Timeout>();
+
   async handleConnection(socket: Socket) {
     try {
       const headers = socket.handshake.headers;
@@ -122,10 +128,16 @@ export class ChatGateway
       const wasOnline = await this.isOnline(user.Id);
       await socket.join(userChannel(user.Id));
 
+      // Back within the grace period: nobody was told they left, so nobody is told they are back.
+      const returned = this.leaving.delete(user.Id);
+      clearTimeout(this.offlineTimers.get(user.Id));
+      this.offlineTimers.delete(user.Id);
       const contacts = await this.chats.contactIds(user.Id);
-      socket.emit('onlineUsers', await this.onlineAmong(contacts));
-      if (!wasOnline) {
-        this.toUsers(contacts).emit('presence', {
+      const audience = await this.chats.presenceAudience(user.Id, contacts);
+      // Who may see you is who you may see (reciprocal), so the audience is also who you hear about.
+      socket.emit('onlineUsers', await this.onlineAmong(audience));
+      if (!wasOnline && !returned) {
+        this.toUsers(audience).emit('presence', {
           userId: user.Id,
           online: true,
         });
@@ -147,12 +159,20 @@ export class ChatGateway
     const user = this.userOf(socket);
     this.sendQueues.delete(socket.id);
     try {
-      if (user && !(await this.isOnline(user.Id))) {
-        const contacts = await this.chats.contactIds(user.Id);
-        this.toUsers(contacts).emit('presence', {
-          userId: user.Id,
-          online: false,
-        });
+      if (
+        user &&
+        !(await this.isOnline(user.Id)) &&
+        !this.leaving.has(user.Id)
+      ) {
+        // Not offline yet: a reload or a network switch reconnects within the grace period.
+        const left = new Date();
+        this.leaving.add(user.Id);
+        const timer = setTimeout(
+          () => void this.goOffline(user.Id, left),
+          PRESENCE_GRACE_MS,
+        );
+        timer.unref();
+        this.offlineTimers.set(user.Id, timer);
       }
     } catch (error) {
       // Shutting down closes the database before the last sockets; nobody is left to tell.
@@ -160,6 +180,50 @@ export class ChatGateway
         `Presence on disconnect skipped: ${error instanceof Error ? error.message : JSON.stringify(error)}`,
       );
     }
+  }
+
+  /** The grace period ended without a new connection: record last seen, tell who may know. */
+  private async goOffline(userId: number, left: Date) {
+    this.leaving.delete(userId);
+    this.offlineTimers.delete(userId);
+    try {
+      if (await this.isOnline(userId)) {
+        return;
+      }
+      await this.chats.recordLastSeen(userId, left);
+      const audience = await this.chats.presenceAudience(userId);
+      this.toUsers(audience).emit('presence', {
+        userId,
+        online: false,
+        lastSeenAt: left,
+      });
+    } catch (error) {
+      this.logger.debug(
+        `Going offline skipped: ${error instanceof Error ? error.message : JSON.stringify(error)}`,
+      );
+    }
+  }
+
+  /** Whether `viewer` may see `target`'s online status and last seen, and what it is. */
+  private async presenceOf(viewerId: number, targetId: number) {
+    if (
+      viewerId === targetId ||
+      !(await this.chats.presenceAudience(targetId)).includes(viewerId)
+    ) {
+      return {};
+    }
+    const online = await this.isOnline(targetId);
+    return {
+      online,
+      lastSeenAt: online ? null : await this.chats.lastSeenAt(targetId),
+    };
+  }
+
+  @SubscribeMessage('presence.get')
+  onPresenceGet(socket: Socket, request: { userId?: unknown }) {
+    return this.handle(socket, async (user) =>
+      this.presenceOf(user.Id, Number(request?.userId)),
+    );
   }
 
   /** Updates since the device's last applied sequence number. */
@@ -324,7 +388,12 @@ export class ChatGateway
       return {
         partner: {
           ...toPublicUser(other),
-          online: await this.isOnline(other.Id),
+          avatarUrl:
+            (await this.chats.privacyOf([other.Id])).get(other.Id)
+              ?.photoVisibility === 'nobody'
+              ? null
+              : (other.avatarUrl ?? null),
+          ...(await this.presenceOf(user.Id, other.Id)),
         },
         chat: direct ? await this.chats.summary(user.Id, direct.id) : null,
       };
@@ -423,10 +492,24 @@ export class ChatGateway
   @SubscribeMessage('settings.update')
   onSettingsUpdate(socket: Socket, request: Record<string, unknown>) {
     return this.handle(socket, async (user) => {
-      const { readReceipts, ...notify } = request ?? {};
+      const {
+        readReceipts,
+        lastSeenVisibility,
+        photoVisibility,
+        groupAddPolicy,
+        ...notify
+      } = request ?? {};
+      const privacy = Object.fromEntries(
+        Object.entries({
+          lastSeenVisibility,
+          photoVisibility,
+          groupAddPolicy,
+        }).filter(([, v]) => v !== undefined),
+      );
       if (readReceipts !== undefined && typeof readReceipts !== 'boolean') {
         throw new ChatRuleError('Say whether read receipts are on or off.');
       }
+      await this.chats.setPrivacy(user.Id, privacy);
       if (Object.keys(notify).length > 0) {
         try {
           await this.notifications.update(user.Id, notify);
@@ -715,6 +798,7 @@ export class ChatGateway
   private async allSettings(userId: number) {
     return {
       readReceipts: await this.chats.readReceipts(userId),
+      ...(await this.chats.privacyOf([userId])).get(userId),
       ...(await this.notifications.settings(userId)),
     };
   }
@@ -875,11 +959,18 @@ export class ChatGateway
           (x.blockerId === a && x.blockedId === b) ||
           (x.blockerId === b && x.blockedId === a),
       );
+    const privacy = await this.chats.privacyOf(userIds);
+    const showing = (id: number) =>
+      privacy.get(id)?.lastSeenVisibility !== 'nobody';
     for (const id of userIds) {
-      this.server.to(userChannel(id)).emit(
-        'presenceBatch',
-        online.filter((o) => o !== id && !hidden(id, o)),
-      );
+      this.server
+        .to(userChannel(id))
+        .emit(
+          'presenceBatch',
+          showing(id)
+            ? online.filter((o) => o !== id && !hidden(id, o) && showing(o))
+            : [],
+        );
     }
   }
 

@@ -154,9 +154,10 @@ export class GroupsService {
       }
       // Someone who blocked you can't be added by you.
       if (
-        await ctx.manager.exists(Block, {
+        (await ctx.manager.exists(Block, {
           where: { blockerId: In(ids), blockedId: userId },
-        })
+        })) ||
+        !(await this.chats.mayAdd(userId, ids))
       ) {
         throw new ChatRuleError("Some of those people can't be added.");
       }

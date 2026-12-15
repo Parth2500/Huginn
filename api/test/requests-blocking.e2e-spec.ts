@@ -6,6 +6,7 @@ import {
   connect,
   pause,
   register,
+  openToGroups,
   startApp,
   TestApp,
 } from './helpers';
@@ -176,6 +177,7 @@ describe('message requests and blocking', () => {
 
     // Someone who blocked you can't be added to your group.
     await send(fs, me.id, 'we are friends');
+    await openToGroups(t.base, friend, extra);
     const group = await ask(ts.socket, 'group.create', {
       title: 'Mean club',
       memberIds: [friend.id, extra.id],
