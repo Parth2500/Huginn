@@ -494,6 +494,7 @@ export class ChatGateway
     return this.handle(socket, async (user) => {
       const {
         readReceipts,
+        keepArchived,
         lastSeenVisibility,
         photoVisibility,
         groupAddPolicy,
@@ -509,7 +510,13 @@ export class ChatGateway
       if (readReceipts !== undefined && typeof readReceipts !== 'boolean') {
         throw new ChatRuleError('Say whether read receipts are on or off.');
       }
+      if (keepArchived !== undefined && typeof keepArchived !== 'boolean') {
+        throw new ChatRuleError('Say whether to keep chats archived or not.');
+      }
       await this.chats.setPrivacy(user.Id, privacy);
+      if (typeof keepArchived === 'boolean') {
+        await this.chats.setKeepArchived(user.Id, keepArchived);
+      }
       if (Object.keys(notify).length > 0) {
         try {
           await this.notifications.update(user.Id, notify);
@@ -798,6 +805,7 @@ export class ChatGateway
   private async allSettings(userId: number) {
     return {
       readReceipts: await this.chats.readReceipts(userId),
+      keepArchived: await this.chats.keepArchived(userId),
       ...(await this.chats.privacyOf([userId])).get(userId),
       ...(await this.notifications.settings(userId)),
     };

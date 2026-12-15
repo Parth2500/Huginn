@@ -26,6 +26,16 @@ class DisplayTest {
         assertEquals(emptyList<Long>(), searchMessages(list, "  "))
     }
 
+    @Test fun namesDevicesAndWhenTheyWereUsed() {
+        assertEquals("Huginn for Android", deviceName("okhttp/4.12.0"))
+        assertEquals("Firefox on Linux", deviceName("Mozilla/5.0 (X11; Linux x86_64; rv:130.0) Gecko/20100101 Firefox/130.0"))
+        assertEquals("Chrome on Android", deviceName("Mozilla/5.0 (Linux; Android 14; Pixel 6a) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36"))
+        assertEquals("Unknown device", deviceName(null))
+        val now = Instant.parse("2026-12-15T12:00:00Z")
+        assertEquals("Active now", lastActive("2026-12-15T11:58:00Z", now, ZoneOffset.UTC))
+        assertEquals("Last active today at 9:30 AM", lastActive("2026-12-15T09:30:00Z", now, ZoneOffset.UTC))
+    }
+
     @Test fun wordsWhenSomeoneWasLastSeen() {
         val now = Instant.parse("2026-12-15T12:00:00Z")
         assertEquals("today at 9:30 AM", lastSeenText("2026-12-15T09:30:00Z", now, ZoneOffset.UTC))

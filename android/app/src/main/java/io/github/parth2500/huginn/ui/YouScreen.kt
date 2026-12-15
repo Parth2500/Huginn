@@ -44,6 +44,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,8 +75,9 @@ fun YouScreen(
     LaunchedEffect(page) { onPage(page != null) }
     DisposableEffect(Unit) { onDispose { onPage(false) } }
     when (page) {
-        "appearance" -> return Appearance { page = null }
-        "privacy" -> return PrivacyPage(engine, onBack = { page = null }, onBlocked = { page = "blocked" })
+        "appearance" -> return Appearance(engine) { page = null }
+        "privacy" -> return PrivacyPage(engine, onBack = { page = null }, onBlocked = { page = "blocked" }, onDevices = { page = "devices" })
+        "devices" -> return DevicesPage(auth, session) { page = null }
         "blocked" -> return BlockedPage(engine, session, onBack = { page = "privacy" })
     }
     val chats by remember { store.chats() }.collectAsState(emptyList())
@@ -108,7 +111,7 @@ fun YouScreen(
             Item("Data and storage", R.drawable.ic_file, "later") { notYet(context) }
         }
         Card {
-            Item("Devices", R.drawable.ic_devices, "later") { notYet(context) }
+            Item("Devices", R.drawable.ic_devices) { page = "devices" }
             Item("Account", R.drawable.ic_you, "later") { notYet(context) }
             Item("Notes to self", R.drawable.ic_bookmark) {
                 chats.find { it.kind == "self" }?.let { onOpen(it.id) }
@@ -159,10 +162,13 @@ private fun DevSwitch(title: String, hint: String, on: Boolean, onChange: (Boole
 }
 
 @Composable
-private fun Appearance(onBack: () -> Unit) {
+private fun Appearance(engine: SyncEngine, onBack: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
     BackHandler(onBack = onBack)
+    val scope = rememberCoroutineScope()
+    var keepArchived by remember { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(Unit) { engine.privacy().onSuccess { keepArchived = it.keepArchived } }
     Page("Chats and appearance", onBack) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp).padding(bottom = 12.dp + LocalTabBarInset.current),
@@ -229,9 +235,14 @@ private fun Appearance(onBack: () -> Unit) {
             DevSwitch("Search icon in the title bar", "Instead of the search pill on Chats", Look.searchIcon) { Look.setSearchIcon(context, it) }
             DevSwitch("Requests and Archived as tabs", "Instead of in the ⋮ menu on Chats", Look.folderTabs) { Look.setFolderTabs(context, it) }
             Label("Chats")
+            DevSwitch("Keep chats archived", "Off brings an archived chat back when someone writes", keepArchived ?: true) { on ->
+                keepArchived?.let {
+                    keepArchived = on
+                    scope.launch { engine.setKeepArchived(on).onFailure { keepArchived = !on; toast(context, "Couldn't save that. Try again.") } }
+                }
+            }
             Card {
                 Item("Enter to send", null, "later") { notYet(context) }
-                Item("Keep chats archived", null, "later") { notYet(context) }
                 Item("Swipe a chat", null, "later") { notYet(context) }
                 Item("Keyboard shortcuts", null, "later") { notYet(context) }
             }

@@ -1157,6 +1157,23 @@ export class ChatsService {
     return true;
   }
 
+  /** Whether a new message leaves an archived chat archived (the default) or brings it back. */
+  async keepArchived(userId: number): Promise<boolean> {
+    const [row]: { keepArchived: boolean }[] = await this.dataSource.query(
+      `SELECT "keepArchived" FROM user_settings WHERE "userId" = $1`,
+      [userId],
+    );
+    return row?.keepArchived ?? true;
+  }
+
+  async setKeepArchived(userId: number, on: boolean) {
+    await this.dataSource.query(
+      `INSERT INTO user_settings ("userId", "keepArchived") VALUES ($1, $2)
+       ON CONFLICT ("userId") DO UPDATE SET "keepArchived" = EXCLUDED."keepArchived"`,
+      [userId, on],
+    );
+  }
+
   /** Writes when the person last had a connection (once per real session end). */
   async recordLastSeen(userId: number, at: Date) {
     await this.dataSource.query(

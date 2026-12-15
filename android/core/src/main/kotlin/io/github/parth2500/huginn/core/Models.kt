@@ -150,6 +150,18 @@ data class Privacy(
     val photoVisibility: String = "everyone",
     val groupAddPolicy: String = "contacts",
     val readReceipts: Boolean = true,
+    val keepArchived: Boolean = true,
+)
+
+/** One signed-in device: a session on the server. */
+@Serializable
+data class Device(
+    val id: String,
+    val userAgent: String? = null,
+    val provider: String = "local",
+    val createdAt: String,
+    val lastUsedAt: String,
+    val current: Boolean = false,
 )
 
 /** What someone's privacy lets you know: whether they are online, and when they were last seen. */

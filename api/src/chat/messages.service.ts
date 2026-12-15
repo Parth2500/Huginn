@@ -174,6 +174,20 @@ export class MessagesService {
         },
         { hiddenAt: null },
       );
+      // People who chose not to keep chats archived get this one back in their list.
+      const unarchivedResult: unknown = await manager.query(
+        `UPDATE chat_member m SET "archivedAt" = NULL FROM user_settings s
+          WHERE m."chatId" = $1 AND m."userId" = ANY($2) AND m."userId" <> $3
+            AND m."archivedAt" IS NOT NULL AND s."userId" = m."userId" AND s."keepArchived" = false
+        RETURNING m."userId"`,
+        [chatId, deliverIds, input.senderId],
+      );
+      // Postgres answers an UPDATE ... RETURNING with [rows, count].
+      const unarchived = (
+        Array.isArray((unarchivedResult as unknown[])[0])
+          ? (unarchivedResult as unknown[])[0]
+          : unarchivedResult
+      ) as { userId: number }[];
       if (blockers.size > 0) {
         await manager.insert(
           MessageHidden,
@@ -211,6 +225,18 @@ export class MessagesService {
             payload: {
               type: 'chat.state',
               data: { chatId, me: mine.me, unreadCount: mine.unreadCount },
+            },
+          });
+        }
+      }
+      for (const { userId } of unarchived) {
+        const theirs = await this.chatsService.summary(userId, chatId, manager);
+        if (theirs) {
+          entries.push({
+            userId,
+            payload: {
+              type: 'chat.state',
+              data: { chatId, me: theirs.me, unreadCount: theirs.unreadCount },
             },
           });
         }
