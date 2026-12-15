@@ -55,7 +55,29 @@ data class SystemEvent(
     val userIds: List<Long>? = null,
     val userId: Long? = null,
     val role: String? = null,
+    /** `call.ended`: which call, who rang, how it ended (`completed`, `declined`, `missed`, `failed`) and talk time. */
+    val callId: Long? = null,
+    val callerId: Long? = null,
+    val reason: String? = null,
+    val seconds: Long? = null,
 )
+
+/** One audio call. [state] is `ringing`, `active` or `ended`; [reason] is set once it has ended. */
+@Serializable
+data class Call(
+    val id: Long,
+    val chatId: Long,
+    val callerId: Long,
+    val calleeId: Long,
+    val state: String,
+    val reason: String? = null,
+    val startedAt: String,
+    val answeredAt: String? = null,
+    val endedAt: String? = null,
+)
+
+/** The call this phone is in or ringing for, and the other person. */
+data class CallState(val call: Call, val peer: User, val incoming: Boolean)
 
 @Serializable
 data class Message(
@@ -149,6 +171,8 @@ data class Privacy(
     val lastSeenVisibility: String = "contacts",
     val photoVisibility: String = "everyone",
     val groupAddPolicy: String = "contacts",
+    /** Who may ring you: `everyone`, `contacts` or `nobody`. */
+    val callPolicy: String = "contacts",
     val readReceipts: Boolean = true,
     val keepArchived: Boolean = true,
     val enterToSend: Boolean = true,

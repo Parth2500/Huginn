@@ -11,6 +11,12 @@ sealed interface ServerEvent {
     /** Who is online: never replayed. [replace] is the list sent on connecting. */
     data class Presence(val ids: List<Long>, val online: Boolean, val replace: Boolean = false) : ServerEvent
     data class Typing(val chatId: Long, val user: User) : ServerEvent
+    /** Someone is ringing you. */
+    data class CallIncoming(val call: Call, val from: User) : ServerEvent
+    /** A call moved on (answered, or ended). */
+    data class CallChanged(val call: Call) : ServerEvent
+    /** A WebRTC offer, answer or candidate from the other person. */
+    data class CallSignal(val callId: Long, val data: JsonObject) : ServerEvent
     data object Unauthorized : ServerEvent
     data object Disconnected : ServerEvent
 }

@@ -2,6 +2,7 @@ package io.github.parth2500.huginn.core
 
 import kotlinx.serialization.json.jsonObject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
@@ -536,5 +537,55 @@ class SyncEngineTest {
         assertEquals("9", transport.sent("user.block").single()["userId"]?.jsonPrimitive?.content)
         assertNull(engine.block(9, false))
         assertEquals(1, transport.sent("user.unblock").size)
+    }
+
+    private val maya = User(7, "maya", "Maya")
+    private fun call(state: String = "ringing", caller: Long = 7, callee: Long = 1) =
+        Call(5, 1, caller, callee, state, startedAt = "2026-12-15T00:00:00.000Z")
+
+    @Test fun anIncomingCallRingsUntilItEnds() = engineTest { engine ->
+        engine.start()
+        transport.emit(ServerEvent.CallIncoming(call(), from = maya))
+        assertEquals(CallState(call(), maya, incoming = true), engine.calls.value)
+        transport.emit(ServerEvent.CallChanged(call("active")))
+        assertEquals("active", engine.calls.value?.call?.state)
+        transport.emit(ServerEvent.CallChanged(call("ended")))
+        assertNull(engine.calls.value)
+    }
+
+    @Test fun startingACallAsksTheServerAndKeepsWhoIsRinging() = engineTest { engine ->
+        transport.reply = { event, _ -> if (event == "call.start") ok("call" to call(caller = 1, callee = 7).element()) else ok() }
+        engine.start()
+        assertNull(engine.startCall(maya))
+        assertEquals("7", transport.sent("call.start").single()["userId"]?.jsonPrimitive?.content)
+        assertEquals(CallState(call(caller = 1, callee = 7), maya, incoming = false), engine.calls.value)
+    }
+
+    @Test fun aRefusedCallSaysWhyAndLeavesNoCall() = engineTest { engine ->
+        transport.reply = { _, _ -> Result.failure(Exception("Can't call this person.")) }
+        engine.start()
+        assertEquals("Can't call this person.", engine.startCall(maya))
+        assertNull(engine.calls.value)
+    }
+
+    @Test fun hangingUpAlwaysClearsTheCallEvenWhenTheServerCannotBeReached() = engineTest { engine ->
+        engine.start()
+        transport.emit(ServerEvent.CallIncoming(call(), from = maya))
+        transport.reply = { _, _ -> Result.failure(Exception("Not connected")) }
+        assertEquals("Not connected", engine.declineCall())
+        assertNull(engine.calls.value)
+        assertEquals("5", transport.sent("call.decline").single()["callId"]?.jsonPrimitive?.content)
+    }
+
+    @Test fun acceptingAnswersTheCallAndSignalsOfOtherCallsAreIgnored() = engineTest { engine ->
+        val signals = mutableListOf<JsonObject>()
+        backgroundScope.launch { engine.signals.collect { signals += it } }
+        engine.start()
+        transport.emit(ServerEvent.CallIncoming(call(), from = maya))
+        assertNull(engine.acceptCall())
+        assertEquals("5", transport.sent("call.accept").single()["callId"]?.jsonPrimitive?.content)
+        transport.emit(ServerEvent.CallSignal(5, json("sdp" to JsonPrimitive("a"))))
+        transport.emit(ServerEvent.CallSignal(99, json("sdp" to JsonPrimitive("b"))))
+        assertEquals(listOf(json("sdp" to JsonPrimitive("a"))), signals)
     }
 }

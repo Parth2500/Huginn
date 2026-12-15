@@ -209,4 +209,20 @@ class DisplayTest {
         assertEquals(emptyList<Chat>(), visibleChats(all, archived = true))
         assertEquals(listOf(4L, 2L), requestChats(all).map { it.id })
     }
+
+    @Test fun callLinesReadLikeAPhone() {
+        fun line(reason: String, seconds: Long = 0) = systemText(
+            SystemEvent("call.ended", actorId = 7, callId = 5, callerId = 7, reason = reason, seconds = seconds), 1, members,
+        )
+        assertEquals("Missed call", line("missed"))
+        assertEquals("Declined call", line("declined"))
+        assertEquals("Call · 4:05", line("completed", 245))
+        assertEquals("Call dropped", line("failed", 12))
+    }
+
+    @Test fun callDurationsCountMinutesAndHours() {
+        assertEquals("0:07", callDuration(7))
+        assertEquals("1:05", callDuration(65))
+        assertEquals("1:02:05", callDuration(3725))
+    }
 }

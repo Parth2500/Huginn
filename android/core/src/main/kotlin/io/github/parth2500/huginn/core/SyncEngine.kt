@@ -8,7 +8,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
@@ -74,6 +76,12 @@ class SyncEngine(
     /** Who is typing in the open chat, id to name. */
     private val _typing = MutableStateFlow(emptyMap<Long, String>())
     val typing: StateFlow<Map<Long, String>> = _typing
+    private val _calls = MutableStateFlow<CallState?>(null)
+    /** The call this phone is ringing for or in, if any. Ending clears it; the chat keeps the history line. */
+    val calls: StateFlow<CallState?> = _calls
+    private val _signals = MutableSharedFlow<JsonObject>(extraBufferCapacity = 64)
+    /** WebRTC offers, answers and candidates from the other person in [calls]. */
+    val signals: SharedFlow<JsonObject> = _signals
     private val quiet = mutableMapOf<Long, Job>()
     private var typed: Job? = null
     private val delivered = mutableMapOf<Long, Long>()
@@ -212,6 +220,32 @@ class SyncEngine(
     /** Blocks or unblocks someone. The chat's state follows as an update. Returns why not, or null. */
     suspend fun block(userId: Long, on: Boolean): String? =
         transport.request(if (on) "user.block" else "user.unblock", data { put("userId", userId) }).exceptionOrNull()?.message
+
+    /** Rings [peer]. Returns why not (the server's words), or null once it is ringing. */
+    suspend fun startCall(peer: User): String? =
+        transport.request("call.start", data { put("userId", peer.id) })
+            .mapCatching { decode(Call.serializer(), it.getValue("call")) }
+            .fold({ _calls.value = CallState(it, peer, incoming = false); null }, { it.message })
+
+    suspend fun acceptCall(): String? = callRequest("call.accept")
+
+    suspend fun declineCall(): String? = callRequest("call.decline", clear = true)
+
+    /** Hangs up, or cancels while it rings. The call is gone here even if the server couldn't be told. */
+    suspend fun endCall(): String? = callRequest("call.end", clear = true)
+
+    private suspend fun callRequest(event: String, clear: Boolean = false): String? {
+        val id = _calls.value?.call?.id ?: return null
+        val error = transport.request(event, data { put("callId", id) }).exceptionOrNull()?.message
+        if (clear) _calls.value = null
+        return error
+    }
+
+    /** Sends a WebRTC offer, answer or candidate to the other person. */
+    suspend fun sendSignal(signal: JsonObject): String? {
+        val id = _calls.value?.call?.id ?: return "No call"
+        return transport.request("call.signal", data { put("callId", id); put("data", signal) }).exceptionOrNull()?.message
+    }
 
     /** Your privacy choices. */
     suspend fun privacy(): Result<Privacy> =
@@ -368,6 +402,11 @@ class SyncEngine(
                     else -> _online.value - event.ids.toSet()
                 }
                 is ServerEvent.Typing -> if (event.chatId == openChat) isTyping(event.user)
+                is ServerEvent.CallIncoming -> if (_calls.value == null) _calls.value = CallState(event.call, event.from, incoming = true)
+                is ServerEvent.CallChanged -> _calls.value?.takeIf { it.call.id == event.call.id }?.let {
+                    _calls.value = if (event.call.state == "ended") null else it.copy(call = event.call)
+                }
+                is ServerEvent.CallSignal -> if (event.callId == _calls.value?.call?.id) _signals.emit(event.data)
                 ServerEvent.Unauthorized -> end(Status.SIGNED_OUT)
                 ServerEvent.Disconnected -> {
                     _online.value = emptySet()
