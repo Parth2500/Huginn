@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -166,20 +168,33 @@ private fun RowScope.MuteTile(chat: Chat, onMute: (String?) -> Unit) {
                 if (muted) onMute(null) else menu = true
             }
         }
-        DropdownMenu(menu, onDismissRequest = { menu = false }) {
+        if (menu) Tray({ menu = false }) {
             listOf("8h" to "For 8 hours", "1w" to "For 1 week", "always" to "Always").forEach { (value, label) ->
-                DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; onMute(value) })
+                Entry(label, R.drawable.ic_muted, inset = 24.dp) { menu = false; onMute(value) }
             }
         }
     }
 }
 
+/** The app's one kind of menu: a tray from the bottom, with [Entry] rows. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun Entry(label: String, icon: Int?, trailing: String? = null, danger: Boolean = false, inset: Dp = 28.dp, onClick: () -> Unit) {
+internal fun Tray(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        content()
+        Spacer(Modifier.height(16.dp))
+    }
+}
+
+@Composable
+internal fun Entry(
+    label: String, icon: Int?, trailing: String? = null, danger: Boolean = false, enabled: Boolean = true, inset: Dp = 28.dp,
+    onClick: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
-    val tint = if (danger) colors.error else colors.onBackground
+    val tint = (if (danger) colors.error else colors.onBackground).copy(alpha = if (enabled) 1f else 0.4f)
     Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 52.dp).padding(horizontal = inset),
+        Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = onClick).heightIn(min = 52.dp).padding(horizontal = inset),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         icon?.let { Icon(painterResource(it), null, tint = tint) }

@@ -15,6 +15,22 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -64,6 +80,7 @@ fun Navigation(app: HuginnApp, session: Session, engine: SyncEngine) {
     var openChat by rememberSaveable { mutableStateOf<Long?>(null) }
     var newChat by rememberSaveable { mutableStateOf(false) }
     var newGroup by rememberSaveable { mutableStateOf(false) }
+    var searching by rememberSaveable { mutableStateOf(false) }
     var writeTo by remember { mutableStateOf<User?>(null) }
     // Over the open chat: its group's info, and a person's profile above that.
     var info by rememberSaveable { mutableStateOf(false) }
@@ -136,6 +153,13 @@ fun Navigation(app: HuginnApp, session: Session, engine: SyncEngine) {
                     ) { openChat = null }
                 }
             }
+        } else if (searching) {
+            SearchScreen(
+                app.store, engine, app.auth, session, query,
+                onWrite = { writeTo = it; searching = false; newChat = true },
+                onOpen = { searching = false; openChat = it },
+                onBack = { searching = false; query.value = "" },
+            )
         } else if (newGroup) {
             NewGroupScreen(
                 app.store, app.auth, engine, session,
@@ -151,30 +175,62 @@ fun Navigation(app: HuginnApp, session: Session, engine: SyncEngine) {
         } else {
             // Back from another tab goes to Chats first. Declared before the tabs, so their own back comes first.
             BackHandler(enabled = tab != 0) { tab = 0 }
-            Column(Modifier.fillMaxSize().statusBarsPadding()) {
-                Box(Modifier.weight(1f)) {
+            // The bar floats over the page, so lists scroll under it instead of ending in a straight line.
+            var barHeight by remember { mutableStateOf(0.dp) }
+            var barHidden by remember { mutableStateOf(false) }
+            val density = LocalDensity.current
+            // Frosted glass: the page is also recorded into a layer, and the bar draws a blurred copy of it behind itself.
+            val page = rememberGraphicsLayer()
+            val frost = rememberGraphicsLayer()
+            var pageAt by remember { mutableStateOf(Offset.Zero) }
+            var barAt by remember { mutableStateOf(Offset.Zero) }
+            val redrawn = remember { mutableLongStateOf(0L) }
+            val glass = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+            val shape = RoundedCornerShape(32.dp)
+            Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                Box(
+                    Modifier.fillMaxSize().onGloballyPositioned { pageAt = it.positionInRoot() }.drawWithContent {
+                        page.record { this@drawWithContent.drawContent() }
+                        drawLayer(page)
+                        redrawn.longValue = System.nanoTime()
+                    },
+                ) {
+                CompositionLocalProvider(LocalTabBarInset provides if (barHidden) 0.dp else barHeight) {
                     if (tab == 1) {
-                        NotYet("Calls", "Calls aren't part of Huginn yet.")
+                        CallsScreen(app.store, session, onSearch = { searching = true })
                     } else if (tab == 2) {
-                        NotYet("Contacts", "A contacts list isn't built yet. Use search on Chats to find people.")
+                        PeopleScreen(app.store, session, onOpen = { openChat = it }, onNewGroup = { newGroup = true }, onSearch = { searching = true })
                     } else if (tab == 0) {
                         ChatsScreen(
-                            app.store, engine, app.auth, session, filter, archived, query,
+                            app.store, engine, session, filter, archived,
                             actions,
+                            onSearch = { searching = true },
                             onNewGroup = { newGroup = true },
                             onSettings = { tab = 3 },
                             onNewChat = { writeTo = null; newChat = true },
-                            onWrite = { writeTo = it; newChat = true },
                         ) { openChat = it }
                     } else {
-                        YouScreen(app.store, app.auth, session, onOpen = { openChat = it }, onLogOut = app::signOut)
+                        YouScreen(app.store, app.auth, session, onOpen = { openChat = it }, onLogOut = app::signOut, onPage = { barHidden = it })
                     }
                 }
-                Row(
-                    Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp)
-                        .clip(RoundedCornerShape(32.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(32.dp))
+                }
+                if (!barHidden) Row(
+                    Modifier.align(Alignment.BottomCenter).onSizeChanged { barHeight = with(density) { it.height.toDp() } }
+                        .fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp)
+                        .onGloballyPositioned { barAt = it.positionInRoot() }
+                        .clip(shape)
+                        .drawWithContent {
+                            redrawn.longValue // draws again whenever the page behind has
+                            // shortcut: Android 12 and later blur; older phones get the tint alone.
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                frost.renderEffect = BlurEffect(48f, 48f, TileMode.Clamp)
+                                frost.record { translate(pageAt.x - barAt.x, pageAt.y - barAt.y) { drawLayer(page) } }
+                                drawLayer(frost)
+                            }
+                            drawRect(glass)
+                            drawContent()
+                        }
+                        .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.04f))), shape)
                         .padding(4.dp)
                         .semantics { }.selectableGroup(),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -187,7 +243,7 @@ fun Navigation(app: HuginnApp, session: Session, engine: SyncEngine) {
                         val colors = MaterialTheme.colorScheme
                         Column(
                             Modifier.weight(1f).clip(RoundedCornerShape(26.dp))
-                                .background(animateColorAsState(if (selected) colors.primaryContainer else colors.surfaceVariant, label = "tab").value)
+                                .background(animateColorAsState(if (selected) colors.primaryContainer else Color.Transparent, label = "tab").value)
                                 .selectable(selected, role = Role.Tab) { tab = index }
                                 .padding(vertical = 8.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -203,14 +259,8 @@ fun Navigation(app: HuginnApp, session: Session, engine: SyncEngine) {
     }
 }
 
-/** A tab whose feature hasn't been built. */
-@Composable
-private fun NotYet(title: String, body: String) {
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
-        Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        Text(body, Modifier.padding(top = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
+/** How much of the page's bottom the floating tab bar covers. */
+internal val LocalTabBarInset = compositionLocalOf { 0.dp }
 
 /** Android 13 and later ask; once, after the first sign-in. */
 @Composable

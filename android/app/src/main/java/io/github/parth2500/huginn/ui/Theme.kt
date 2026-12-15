@@ -73,17 +73,35 @@ object Look {
         private set
     var text by mutableStateOf(TextSize.DEFAULT)
         private set
+    /** Developer switch: search as an icon in the title bar instead of the pill under it. */
+    var searchIcon by mutableStateOf(false)
+        private set
+    /** Developer switch: Requests and Archived as tabs under the filters instead of in the ⋮ menu. */
+    var folderTabs by mutableStateOf(false)
+        private set
 
     fun load(context: Context) {
         val saved = prefs(context)
         theme = ThemeChoice.entries.find { it.name == saved.getString("theme", null) } ?: ThemeChoice.SYSTEM
         text = TextSize.entries.find { it.name == saved.getString("text", null) } ?: TextSize.DEFAULT
+        searchIcon = saved.getBoolean("searchIcon", false)
+        folderTabs = saved.getBoolean("folderTabs", false)
+    }
+
+    fun setSearchIcon(context: Context, on: Boolean) {
+        searchIcon = on
+        prefs(context).edit().putBoolean("searchIcon", on).apply()
     }
 
     fun set(context: Context, theme: ThemeChoice = this.theme, text: TextSize = this.text) {
         this.theme = theme
         this.text = text
         prefs(context).edit().putString("theme", theme.name).putString("text", text.name).apply()
+    }
+
+    fun setFolderTabs(context: Context, on: Boolean) {
+        folderTabs = on
+        prefs(context).edit().putBoolean("folderTabs", on).apply()
     }
 
     private fun prefs(context: Context) = context.getSharedPreferences("appearance", Context.MODE_PRIVATE)

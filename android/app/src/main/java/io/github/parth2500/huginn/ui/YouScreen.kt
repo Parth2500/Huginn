@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Switch
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -36,6 +38,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,10 +61,16 @@ import io.github.parth2500.huginn.core.pictureUrl
 
 /** docs/mockups/pages/You.html, with ChatPrefs.html behind "Chats and appearance". */
 @Composable
-fun YouScreen(store: ChatStore, auth: AuthClient, session: Session, onOpen: (Long) -> Unit, onLogOut: () -> Unit) {
+fun YouScreen(
+    store: ChatStore, auth: AuthClient, session: Session, onOpen: (Long) -> Unit, onLogOut: () -> Unit,
+    /** True while a settings page is open: it takes the whole screen, without the tab bar. */
+    onPage: (Boolean) -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
     var appearance by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(appearance) { onPage(appearance) }
+    DisposableEffect(Unit) { onDispose { onPage(false) } }
     if (appearance) {
         Appearance { appearance = false }
         return
@@ -68,7 +78,8 @@ fun YouScreen(store: ChatStore, auth: AuthClient, session: Session, onOpen: (Lon
     val chats by remember { store.chats() }.collectAsState(emptyList())
     val bio by produceState<String?>(null, session.userId) { value = auth.profile(session, session.userId)?.bio }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 16.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 16.dp)
+            .padding(bottom = LocalTabBarInset.current),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(
@@ -129,13 +140,30 @@ private fun Label(text: String) {
 }
 
 @Composable
+private fun DevSwitch(title: String, hint: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(colors.surface)
+            .toggleable(on, role = Role.Switch, onValueChange = onChange)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title)
+            Text(hint, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        }
+        Switch(on, null)
+    }
+}
+
+@Composable
 private fun Appearance(onBack: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
     BackHandler(onBack = onBack)
     Page("Chats and appearance", onBack) {
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp).padding(bottom = 12.dp),
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp).padding(bottom = 12.dp + LocalTabBarInset.current),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             // What messages look like with the choices below.
@@ -195,6 +223,9 @@ private fun Appearance(onBack: () -> Unit) {
                     }
                 }
             }
+            Label("Developer")
+            DevSwitch("Search icon in the title bar", "Instead of the search pill on Chats", Look.searchIcon) { Look.setSearchIcon(context, it) }
+            DevSwitch("Requests and Archived as tabs", "Instead of in the ⋮ menu on Chats", Look.folderTabs) { Look.setFolderTabs(context, it) }
             Label("Chats")
             Card {
                 Item("Enter to send", null, "later") { notYet(context) }

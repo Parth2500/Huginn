@@ -157,6 +157,9 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
     var replyingTo by rememberSaveable(chatId) { mutableStateOf<Long?>(null) }
     var editing by rememberSaveable(chatId) { mutableStateOf<Long?>(null) }
     var draft by rememberSaveable(chatId) { mutableStateOf("") }
+    var options by remember(chatId) { mutableStateOf(false) }
+    // Read position and unread count as they were on arrival: opening the chat moves them.
+    var arrival by remember(chatId) { mutableStateOf<Pair<Long, Int>?>(null) }
     var editText by rememberSaveable(chatId) { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -167,6 +170,10 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
     }
     fun find(id: Long?) = stored?.filterIsInstance<Stored.Sent>()?.find { it.message.id == id }?.message
 
+    LaunchedEffect(chat == null) {
+        chat?.let { if (arrival == null && it.unreadCount > 0) arrival = it.me.lastReadMessageId to it.unreadCount }
+    }
+
     DisposableEffect(chatId) {
         engine.open(chatId)
         onDispose { engine.close(chatId) }
@@ -176,7 +183,7 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
         Header(
             chat, session, onBack, chat?.let { statusLine(it, meId, online, typing.values.toList()) }, typing.isNotEmpty(),
             here = chat?.members?.any { it.id != meId && it.id in online } == true,
-            onInfo = onInfo,
+            onInfo = onInfo, onCall = { notYet(context) }, onOptions = { options = true },
         )
         StatusStrip(status)
         val list = stored
@@ -191,7 +198,7 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
                     if (status == Status.ONLINE) "No messages yet. Say hello." else "No messages on this phone yet.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                else -> Messages(current, list, meId, engine, hasOlder && status == Status.ONLINE) { actionsFor = it }
+                else -> Messages(current, list, meId, engine, hasOlder && status == Status.ONLINE, arrival) { actionsFor = it }
             }
         }
         if (current != null) {
@@ -219,6 +226,7 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
                         else -> null
                     },
                     onCancel = { editing = null; replyingTo = null },
+                    onEmoji = { notYet(context) }, onAttach = { notYet(context) },
                 ) {
                     if (edited != null) {
                         val text = editText
@@ -237,6 +245,23 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
     }
 
     val current = chat
+    if (current != null && options) {
+        ModalBottomSheet(onDismissRequest = { options = false }) {
+            val group = current.kind == "group"
+            if (current.kind != "self") {
+                Entry(if (group) "Group info" else "Contact info", if (group) R.drawable.ic_contacts else R.drawable.ic_you, inset = 24.dp) {
+                    options = false
+                    onInfo(current)
+                }
+            }
+            Entry("Search in chat", R.drawable.ic_search, "later", inset = 24.dp) { notYet(context) }
+            Entry("Select messages", R.drawable.ic_check, "later", inset = 24.dp) { notYet(context) }
+            Entry("Mute notifications", R.drawable.ic_muted, "later", inset = 24.dp) { notYet(context) }
+            Entry("Clear chat", R.drawable.ic_close, "later", inset = 24.dp) { notYet(context) }
+            if (group) Entry("Leave group", R.drawable.ic_back, "later", danger = true, inset = 24.dp) { notYet(context) }
+            Spacer(Modifier.height(16.dp))
+        }
+    }
     val picked = actionsFor
     if (current != null && picked != null) {
         ModalBottomSheet(onDismissRequest = { actionsFor = null }) {
@@ -287,38 +312,36 @@ private fun quoteName(chat: Chat, senderId: Long?, meId: Long) =
     if (senderId == meId) "You" else personName(chat.members.find { it.id == senderId })
 
 @Composable
-private fun Header(chat: Chat?, session: Session, onBack: () -> Unit, status: String?, typing: Boolean, here: Boolean, onInfo: (Chat) -> Unit) {
+private fun Header(
+    chat: Chat?, session: Session, onBack: () -> Unit, status: String?, typing: Boolean, here: Boolean, onInfo: (Chat) -> Unit,
+    onCall: () -> Unit, onOptions: () -> Unit,
+) {
     val meId = session.userId
     val colors = MaterialTheme.colorScheme
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        IconButton(onClick = onBack, Modifier.size(56.dp).background(colors.surface, CircleShape).border(1.dp, colors.outlineVariant, CircleShape)) {
-            Icon(painterResource(R.drawable.ic_back), "Back")
-        }
+    // The same bar as every other page: back, then the title, then plain icon buttons.
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = onBack) { Icon(painterResource(R.drawable.ic_back), "Back") }
         if (chat == null) return@Row
         val title = chatTitle(chat, meId)
         val partner = chat.members.find { it.id != meId }
         Row(
-            Modifier.weight(1f).clip(CircleShape).background(colors.surface).border(1.dp, colors.outlineVariant, CircleShape)
-                .clickable(enabled = chat.kind != "self", onClickLabel = "Details") { onInfo(chat) }.heightIn(min = 56.dp).padding(start = 4.dp, top = 4.dp, bottom = 4.dp, end = 12.dp),
+            Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                .clickable(enabled = chat.kind != "self", onClickLabel = "Details") { onInfo(chat) }.padding(vertical = 4.dp, horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (chat.kind == "self") {
-                NotesAvatar(48.dp)
+                NotesAvatar(44.dp)
             } else {
                 Avatar(
-                    title, if (chat.kind == "direct") partner?.id ?: chat.id else chat.id, 48.dp,
+                    title, if (chat.kind == "direct") partner?.id ?: chat.id else chat.id, 44.dp,
                     partner?.takeIf { chat.kind == "direct" }?.let { pictureUrl(session.server, it.id, it.avatarUrl) }
                         ?: groupPictureUrl(session.server, chat.id, chat.avatarUrl),
                 )
             }
             Column {
                 Text(
-                    title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge,
+                    title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -334,12 +357,16 @@ private fun Header(chat: Chat?, session: Session, onBack: () -> Unit, status: St
                 }
             }
         }
+        if (chat.kind != "self") {
+            IconButton(onClick = onCall) { Icon(painterResource(R.drawable.ic_call), "Call") }
+        }
+        IconButton(onClick = onOptions) { Icon(painterResource(R.drawable.ic_more), "Chat options") }
     }
 }
 
 @Composable
 private fun Messages(
-    chat: Chat, list: List<Stored>, meId: Long, engine: SyncEngine, showOlder: Boolean, onActions: (Message) -> Unit,
+    chat: Chat, list: List<Stored>, meId: Long, engine: SyncEngine, showOlder: Boolean, unread: Pair<Long, Int>?, onActions: (Message) -> Unit,
 ) {
     val state = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -347,6 +374,15 @@ private fun Messages(
     var loading by remember(chat.id) { mutableStateOf(false) }
     // Newest first, drawn from the bottom up.
     val rows = remember(list) { list.asReversed() }
+
+    // The oldest message from someone else that was unread on arrival.
+    val firstUnread = remember(rows, unread) {
+        unread?.let { (readUpTo, _) ->
+            rows.filterIsInstance<Stored.Sent>().lastOrNull {
+                it.message.id > readUpTo && it.message.sender?.id != meId && it.message.kind != "system"
+            }?.message?.id
+        }
+    }
 
     // Follow new messages when already at the bottom, and always your own.
     val newest = rows.firstOrNull()?.key()
@@ -358,6 +394,17 @@ private fun Messages(
         }
         if (mine || state.firstVisibleItemIndex <= 1) state.scrollToItem(0)
     }
+
+    // Opens on the first unread message, once.
+    val unreadAt = rows.indexOfFirst { it is Stored.Sent && it.message.id == firstUnread }
+    var jumped by remember(chat.id) { mutableStateOf(false) }
+    LaunchedEffect(unreadAt) {
+        if (!jumped && unreadAt >= 0) {
+            jumped = true
+            state.scrollToItem(unreadAt)
+        }
+    }
+    val away by remember { derivedStateOf { state.firstVisibleItemIndex > 2 } }
 
     // The day of the topmost message stays pinned (as on the web) once its own label has scrolled away.
     val pinned by remember(rows) {
@@ -393,6 +440,7 @@ private fun Messages(
             val last = !sameRun(item, rows.getOrNull(index - 1), meId)
             Column(Modifier.animateItem().fillMaxWidth().padding(top = if (first) 8.dp else 2.dp)) {
                 if (older == null || dayLabel(older.at()) != day) Chip(day)
+                if (item is Stored.Sent && item.message.id == firstUnread && unread != null) UnreadLine(unread.second)
                 when (item) {
                     is Stored.Sent ->
                         if (item.message.kind == "system") {
@@ -441,7 +489,24 @@ private fun Messages(
         scrolled, Modifier.align(Alignment.TopCenter).offset(y = (-4).dp).clearAndSetSemantics { },
         enter = fadeIn(), exit = fadeOut(),
     ) { pinned?.let { Chip(it) } }
+    AnimatedVisibility(away, Modifier.align(Alignment.BottomEnd).padding(12.dp), enter = fadeIn(), exit = fadeOut()) {
+        val colors = MaterialTheme.colorScheme
+        IconButton(
+            onClick = { scope.launch { state.animateScrollToItem(0) } },
+            Modifier.size(44.dp).background(colors.surface, CircleShape).border(1.dp, colors.outlineVariant, CircleShape),
+        ) { Icon(painterResource(R.drawable.ic_chevrons_down), "Scroll to the latest message") }
     }
+    }
+}
+
+@Composable
+private fun UnreadLine(count: Int) {
+    Text(
+        if (count == 1) "1 unread message" else "$count unread messages",
+        Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp).semantics { heading() },
+        textAlign = TextAlign.Center, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 private fun Stored.key(): String = when (this) {
@@ -616,6 +681,8 @@ private fun Composer(
     onText: (String) -> Unit,
     banner: Pair<String, String>?,
     onCancel: () -> Unit,
+    onEmoji: () -> Unit,
+    onAttach: () -> Unit,
     onSend: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -641,6 +708,8 @@ private fun Composer(
             text, { onText(it.take(MAX_LENGTH)) },
             Modifier.weight(1f).semantics { contentDescription = "Message" },
             placeholder = { Text("Message") },
+            leadingIcon = { IconButton(onClick = onEmoji) { Icon(painterResource(R.drawable.ic_smile), "Emoji") } },
+            trailingIcon = { IconButton(onClick = onAttach) { Icon(painterResource(R.drawable.ic_attach), "Attach") } },
             maxLines = 5,
             shape = RoundedCornerShape(26.dp),
             colors = OutlinedTextFieldDefaults.colors(

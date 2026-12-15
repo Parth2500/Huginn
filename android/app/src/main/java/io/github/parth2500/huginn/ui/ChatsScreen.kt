@@ -19,6 +19,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -83,22 +86,21 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun ChatsScreen(
-    store: ChatStore, engine: SyncEngine, auth: AuthClient, session: Session,
-    filter: MutableState<ChatFilter>, archived: MutableState<Boolean>, query: MutableState<String>,
-    actions: CoroutineScope, onNewGroup: () -> Unit, onSettings: () -> Unit, onNewChat: () -> Unit, onWrite: (User) -> Unit, onOpen: (Long) -> Unit,
+    store: ChatStore, engine: SyncEngine, session: Session,
+    filter: MutableState<ChatFilter>, archived: MutableState<Boolean>,
+    actions: CoroutineScope, onSearch: () -> Unit, onNewGroup: () -> Unit, onSettings: () -> Unit, onNewChat: () -> Unit, onOpen: (Long) -> Unit,
 ) {
     val all by remember(store) { store.chats() }.collectAsState(null)
     val status by engine.status.collectAsState()
     val online by engine.online.collectAsState()
     val colors = MaterialTheme.colorScheme
     val meId = session.userId
-    val term = query.value.trim()
     val inArchive = archived.value
     val snackbar = remember { SnackbarHostState() }
     val ui = rememberCoroutineScope()
     // Null when not selecting; empty right after "Select chats".
     var picked by remember { mutableStateOf<Set<Long>?>(null) }
-    val selecting = picked != null && term.isEmpty()
+    val selecting = picked != null
     // The one row left open on its Pin and Mute buttons.
     var swiped by remember { mutableStateOf<Long?>(null) }
     var confirming by remember { mutableStateOf<Pair<List<Chat>, ChatChange>?>(null) }
@@ -166,12 +168,8 @@ fun ChatsScreen(
         return archive to listOf(pin, mute)
     }
 
-    BackHandler(selecting || term.isNotEmpty() || inArchive) {
-        when {
-            selecting -> picked = null
-            query.value.isNotEmpty() -> query.value = ""
-            else -> archived.value = false
-        }
+    BackHandler(selecting || inArchive) {
+        if (selecting) picked = null else archived.value = false
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -192,14 +190,15 @@ fun ChatsScreen(
             } else {
                 ListHeader(
                     inArchive, onBack = { archived.value = false },
-                    onSelect = if (term.isEmpty() && shown.isNotEmpty()) { { picked = emptySet() } } else null,
+                    onSelect = if (shown.isNotEmpty()) { { picked = emptySet() } } else null,
                     // In the menu, not the list: an archived chat should be out of sight.
-                    archivedLabel = if (inArchive || term.isNotEmpty() || away.isEmpty()) null else {
+                    archivedLabel = if (inArchive || away.isEmpty() || Look.folderTabs) null else {
                         val unread = away.count(::isUnread)
                         if (unread > 0) "Archived · $unread unread" else "Archived (${away.size})"
                     },
                     onArchived = { archived.value = true },
                     onNewGroup = onNewGroup, onSettings = onSettings,
+                    onSearch = if (Look.searchIcon && !inArchive) onSearch else null,
                     onReadAll = if ((main + away).any(::isUnread)) {
                         { actions.launch { engine.markAllRead()?.let(::tell) } }
                     } else null,
@@ -207,16 +206,18 @@ fun ChatsScreen(
             }
             StatusStrip(status)
             if (!inArchive) {
-                SearchField(query)
-                if (term.isEmpty() && all?.isNotEmpty() == true) FilterPills(filter)
+                if (!Look.searchIcon) SearchPill(onSearch)
+                if (all?.isNotEmpty() == true) FilterPills(filter)
+                if (Look.folderTabs && all?.isNotEmpty() == true) {
+                    FolderTabs(away.size, away.count(::isUnread), onRequests = { tell("Message requests aren't built yet.") }, onArchived = { archived.value = true })
+                }
             }
             val list = all
             when {
-                list == null || (list.isEmpty() && term.isEmpty() && status == Status.CONNECTING) ->
+                list == null || (list.isEmpty() && status == Status.CONNECTING) ->
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Orb(OrbState.Searching, size = 64.dp, color = colors.primary, label = "Loading chats")
                     }
-                term.isNotEmpty() -> SearchResults(list, term, engine, auth, session, online, onWrite, onOpen)
                 else -> {
                     val empty = when {
                         inArchive -> if (away.isEmpty()) "No archived chats" to "Archive a chat to keep your list tidy without leaving it." else null
@@ -231,7 +232,7 @@ fun ChatsScreen(
                     // Keyed, so each folder and filter starts at its top.
                     key(inArchive, filter.value) {
                         // Room for the floating button under the last row.
-                        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
+                        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp + LocalTabBarInset.current)) {
                             if (inArchive) {
                                 item("note") {
                                     Text(
@@ -275,8 +276,8 @@ fun ChatsScreen(
             }
         }
         // The message sits just above the tab bar, and the button rides up out of its way.
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), horizontalAlignment = Alignment.End) {
-            if (!inArchive && term.isEmpty() && !selecting) {
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = LocalTabBarInset.current), horizontalAlignment = Alignment.End) {
+            if (!inArchive && !selecting) {
                 FloatingActionButton(
                     onClick = onNewChat, modifier = Modifier.padding(16.dp),
                     containerColor = IndigoBadge, contentColor = Color.White,
@@ -306,7 +307,7 @@ fun ChatsScreen(
 @Composable
 private fun ListHeader(
     inArchive: Boolean, onBack: () -> Unit, onSelect: (() -> Unit)?, archivedLabel: String?, onArchived: () -> Unit,
-    onNewGroup: () -> Unit, onReadAll: (() -> Unit)?, onSettings: () -> Unit,
+    onNewGroup: () -> Unit, onReadAll: (() -> Unit)?, onSettings: () -> Unit, onSearch: (() -> Unit)?,
 ) {
     var menu by remember { mutableStateOf(false) }
     Row(
@@ -320,43 +321,65 @@ private fun ListHeader(
             if (inArchive) "Archived" else "Huginn", Modifier.weight(1f).semantics { heading() },
             style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
         )
+        if (onSearch != null) {
+            IconButton(onClick = onSearch) { Icon(painterResource(R.drawable.ic_search), "Search") }
+        }
         if (!inArchive || onSelect != null) {
             Box {
                 IconButton(onClick = { menu = true }) { Icon(painterResource(R.drawable.ic_more), "More options") }
-                DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                if (menu) Tray({ menu = false }) {
                     @Composable
-                    fun item(label: String, enabled: Boolean = true, run: () -> Unit) =
-                        DropdownMenuItem(text = { Text(label) }, enabled = enabled, onClick = { menu = false; run() })
-                    if (!inArchive) item("New group", run = onNewGroup)
-                    if (archivedLabel != null) item(archivedLabel, run = onArchived)
-                    if (!inArchive) item("Mark all as read", enabled = onReadAll != null) { onReadAll?.invoke() }
-                    if (onSelect != null) item("Select chats", run = onSelect)
-                    if (!inArchive) item("Settings", run = onSettings)
+                    fun item(label: String, icon: Int, enabled: Boolean = true, run: () -> Unit) =
+                        Entry(label, icon, enabled = enabled, inset = 24.dp) { menu = false; run() }
+                    if (!inArchive) item("New group", R.drawable.ic_contacts, run = onNewGroup)
+                    if (archivedLabel != null) item(archivedLabel, R.drawable.ic_archive, run = onArchived)
+                    if (!inArchive) item("Mark all as read", R.drawable.ic_ticks, enabled = onReadAll != null) { onReadAll?.invoke() }
+                    if (onSelect != null) item("Select chats", R.drawable.ic_check, run = onSelect)
+                    if (!inArchive) item("Settings", R.drawable.ic_gear, run = onSettings)
                 }
             }
         }
     }
 }
 
+/** docs/mockups/pages/Main.html: the two folders as buttons under the filters. */
 @Composable
-private fun SearchField(query: MutableState<String>) {
+private fun FolderTabs(archived: Int, unread: Int, onRequests: () -> Unit, onArchived: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    TextField(
-        query.value, { query.value = it.take(50) },
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-        placeholder = { Text("Search people and chats") },
-        leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) },
-        trailingIcon = if (query.value.isEmpty()) null else {
-            { IconButton(onClick = { query.value = "" }) { Icon(painterResource(R.drawable.ic_close), "Clear search") } }
-        },
-        singleLine = true,
-        shape = RoundedCornerShape(28.dp),
-        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
-        colors = TextFieldDefaults.colors(
-            focusedContainerColor = colors.surfaceContainerHigh, unfocusedContainerColor = colors.surfaceContainerHigh,
-            focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
-        ),
-    )
+    @Composable
+    fun Tab(label: String, icon: Int, count: String?, hot: Boolean, modifier: Modifier, onClick: () -> Unit) {
+        Row(
+            modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(12.dp)).background(colors.surfaceContainerHigh)
+                .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(painterResource(icon), null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
+            Text(label, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, maxLines = 1)
+            count?.let { Text(it, color = if (hot) colors.primary else colors.onSurfaceVariant, style = MaterialTheme.typography.labelLarge) }
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Tab("Requests", R.drawable.ic_inbox, "later", false, Modifier.weight(1f), onRequests)
+        Tab(
+            "Archived", R.drawable.ic_archive,
+            if (unread > 0) "$unread ●" else archived.takeIf { it > 0 }?.toString(), unread > 0, Modifier.weight(1f), onArchived,
+        )
+    }
+}
+
+/** Looks like the search field; tapping it opens the Search page. */
+@Composable
+private fun SearchPill(onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(28.dp))
+            .background(colors.surfaceContainerHigh).clickable(role = Role.Button, onClickLabel = "Search", onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(painterResource(R.drawable.ic_search), null, tint = colors.onSurfaceVariant)
+        Text("Search people and chats", color = colors.onSurfaceVariant)
+    }
 }
 
 @Composable
@@ -379,79 +402,4 @@ private fun EmptyNote(title: String, body: String) {
             Text(body, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         }
     }
-}
-
-/** Your own chats by name, then people you could write to. */
-@Composable
-private fun SearchResults(
-    all: List<Chat>, term: String, engine: SyncEngine, auth: AuthClient, session: Session, online: Set<Long>,
-    onWrite: (User) -> Unit, onOpen: (Long) -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    val scope = rememberCoroutineScope()
-    var found by remember { mutableStateOf<List<User>?>(emptyList()) }
-    var searching by remember { mutableStateOf(true) }
-    var problem by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
-
-    // Waits for a pause in typing; a newer search cancels this one.
-    LaunchedEffect(term) {
-        searching = true
-        problem = null
-        delay(250)
-        found = auth.searchUsers(session, term)
-        searching = false
-    }
-
-    val chats = filterChats(visibleChats(all) + visibleChats(all, archived = true), ChatFilter.ALL, session.userId, term)
-    // Someone whose chat is already listed above isn't listed twice.
-    val listed = chats.filter { it.kind == "direct" }.flatMap { chat -> chat.members.map { it.id } }.toSet()
-    val people = if (searching) emptyList() else found.orEmpty().filter { it.id != session.userId && it.id !in listed }
-
-    // Room to scroll the last results up past the keyboard.
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = WindowInsets.ime.asPaddingValues()) {
-        if (chats.isNotEmpty()) item("chats") { Section("Chats") }
-        items(chats, key = { it.id }) { ChatRow(it, session, online, onClick = { onOpen(it.id) }) }
-        if (people.isNotEmpty()) item("people") { Section("People") }
-        items(people, key = { "user ${it.id}" }) { user ->
-            ListItem(
-                headlineContent = { Text(personName(user)) },
-                supportingContent = if (personName(user) == user.username) null else { { Text("@${user.username}") } },
-                leadingContent = { Avatar(personName(user), user.id, picture = pictureUrl(session.server, user.id, user.avatarUrl)) },
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                modifier = Modifier.clickable(enabled = !busy) {
-                    busy = true
-                    problem = null
-                    scope.launch {
-                        engine.openDirect(user.id)
-                            .onSuccess { chat -> if (chat != null) onOpen(chat) else onWrite(user) }
-                            .onFailure { problem = "Couldn't open that chat. Check your connection." }
-                        busy = false
-                    }
-                },
-            )
-        }
-        item("note") {
-            val note = problem ?: when {
-                searching -> null
-                found == null -> "Couldn't search for people. Check your connection."
-                chats.isEmpty() && people.isEmpty() -> "No chats or people match “$term”."
-                else -> null
-            }
-            if (searching) {
-                Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                    Orb(OrbState.Searching, size = 40.dp, color = colors.primary, label = "Searching")
-                }
-            }
-            note?.let { Text(it, Modifier.padding(16.dp), color = if (problem == null) colors.onSurfaceVariant else colors.error) }
-        }
-    }
-}
-
-@Composable
-private fun Section(name: String) {
-    Text(
-        name, Modifier.padding(horizontal = 16.dp, vertical = 8.dp).semantics { heading() },
-        style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
-    )
 }

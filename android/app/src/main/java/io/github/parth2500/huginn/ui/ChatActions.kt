@@ -70,12 +70,12 @@ fun SelectionBar(
             IconButton(enabled = any, onClick = { if (allMuted) onChange(chosen, ChatChange.Mute(null), null) else muteMenu = true }) {
                 Icon(painterResource(if (allMuted) R.drawable.ic_bell else R.drawable.ic_muted), if (allMuted) "Unmute" else "Mute")
             }
-            DropdownMenu(muteMenu, onDismissRequest = { muteMenu = false }) {
+            if (muteMenu) Tray({ muteMenu = false }) {
                 listOf("8h" to "For 8 hours", "1w" to "For 1 week", "always" to "Always").forEach { (value, label) ->
-                    DropdownMenuItem(text = { Text(label) }, onClick = {
+                    Entry(label, R.drawable.ic_muted, inset = 24.dp) {
                         muteMenu = false
                         onChange(chosen, ChatChange.Mute(value), null)
-                    })
+                    }
                 }
             }
         }
@@ -100,10 +100,9 @@ fun SelectionBar(
         }
         Box {
             IconButton(onClick = { moreMenu = true }) { Icon(painterResource(R.drawable.ic_more), "More options") }
-            DropdownMenu(moreMenu, onDismissRequest = { moreMenu = false }) {
+            if (moreMenu) Tray({ moreMenu = false }) {
                 @Composable
-                fun item(label: String, run: () -> Unit) =
-                    DropdownMenuItem(text = { Text(label) }, onClick = { moreMenu = false; run() })
+                fun item(label: String, run: () -> Unit) = Entry(label, null, inset = 24.dp) { moreMenu = false; run() }
                 item("Select all", onSelectAll)
                 if (any) {
                     val unread = chosen.any(::isUnread)
