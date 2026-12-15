@@ -151,6 +151,7 @@ data class Privacy(
     val groupAddPolicy: String = "contacts",
     val readReceipts: Boolean = true,
     val keepArchived: Boolean = true,
+    val enterToSend: Boolean = true,
 )
 
 /** One signed-in device: a session on the server. */
@@ -166,3 +167,6 @@ data class Device(
 
 /** What someone's privacy lets you know: whether they are online, and when they were last seen. */
 data class Presence(val online: Boolean, val lastSeenAt: String?)
+
+/** What the Account page shows: where you sign in with. */
+data class AccountInfo(val email: String?, val heimdallLinked: Boolean, val heimdallAvailable: Boolean)

@@ -71,6 +71,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.input.ImeAction
 import io.github.parth2500.huginn.core.searchMessages
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Button
@@ -129,6 +130,7 @@ import io.github.parth2500.huginn.core.Tick
 import io.github.parth2500.huginn.core.chatTitle
 import io.github.parth2500.huginn.core.clockTime
 import io.github.parth2500.huginn.core.ChatChange
+import io.github.parth2500.huginn.core.isMuted
 import io.github.parth2500.huginn.core.composerNotice
 import io.github.parth2500.huginn.core.dayLabel
 import io.github.parth2500.huginn.core.personName
@@ -167,10 +169,17 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
         value = partnerId?.takeIf { it !in online }?.let { engine.presence(it).getOrNull()?.lastSeenAt }
     }
     val typing by engine.typing.collectAsState()
+    // Enter sends unless the setting says it starts a new line.
+    val enterToSend by produceState(true) { engine.privacy().onSuccess { value = it.enterToSend } }
     var infoFor by remember(chatId) { mutableStateOf<Message?>(null) }
     var actionsFor by remember(chatId) { mutableStateOf<Message?>(null) }
     var deleting by remember(chatId) { mutableStateOf<Message?>(null) }
     var blocking by remember(chatId) { mutableStateOf(false) }
+    var muteMenu by remember(chatId) { mutableStateOf(false) }
+    var clearing by remember(chatId) { mutableStateOf(false) }
+    // Select messages: null when not selecting, else the ticked ids.
+    var selected by remember(chatId) { mutableStateOf<Set<Long>?>(null) }
+    var deletingSelected by remember(chatId) { mutableStateOf(false) }
     var replyingTo by rememberSaveable(chatId) { mutableStateOf<Long?>(null) }
     var editing by rememberSaveable(chatId) { mutableStateOf<Long?>(null) }
     var draft by rememberSaveable(chatId) { mutableStateOf("") }
@@ -182,6 +191,7 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
     val matches = remember(stored, term) { searchMessages(stored.orEmpty(), term) }
     val focus = matches.getOrNull(hit.coerceAtMost((matches.size - 1).coerceAtLeast(0)))
     BackHandler(searching) { searching = false; term = "" }
+    BackHandler(selected != null) { selected = null }
     // Read position and unread count as they were on arrival: opening the chat moves them.
     var arrival by remember(chatId) { mutableStateOf<Pair<Long, Int>?>(null) }
     var editText by rememberSaveable(chatId) { mutableStateOf("") }
@@ -209,6 +219,16 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
             onUp = { if (hit < matches.size - 1) hit++ }, onDown = { if (hit > 0) hit-- },
             older = hasOlder && status == Status.ONLINE, onOlder = { scope.launch { engine.older(chatId) } },
             onClose = { searching = false; term = "" },
+        ) else if (selected != null) SelectionBar(
+            selected.orEmpty().size,
+            onClose = { selected = null },
+            onCopy = {
+                val text = stored.orEmpty().filterIsInstance<Stored.Sent>().map { it.message }
+                    .filter { it.id in selected.orEmpty() && !it.deleted }.joinToString("\n") { it.text.orEmpty() }
+                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Messages", text))
+                selected = null
+            },
+            onDelete = { deletingSelected = true },
         ) else Header(
             chat, session, onBack, chat?.let { statusLine(it, meId, online, typing.values.toList(), lastSeen) }, typing.isNotEmpty(),
             here = chat?.members?.any { it.id != meId && it.id in online } == true,
@@ -227,7 +247,9 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
                     if (status == Status.ONLINE) "No messages yet. Say hello." else "No messages on this phone yet.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                else -> Messages(current, list, meId, engine, hasOlder && status == Status.ONLINE, arrival, focus) { actionsFor = it }
+                else -> Messages(current, list, meId, engine, hasOlder && status == Status.ONLINE, arrival, focus, selected.orEmpty()) { message ->
+                    selected?.let { now -> selected = if (message.id in now) now - message.id else now + message.id } ?: run { actionsFor = message }
+                }
             }
         }
         if (current != null && current.me.status == "request") {
@@ -271,7 +293,7 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
                         else -> null
                     },
                     onCancel = { editing = null; replyingTo = null },
-                    onEmoji = { notYet(context) }, onAttach = { notYet(context) },
+                    onEmoji = { notYet(context) }, onAttach = { notYet(context) }, enterToSend = enterToSend,
                 ) {
                     if (edited != null) {
                         val text = editText
@@ -300,9 +322,16 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
                 }
             }
             Entry("Search in chat", R.drawable.ic_search, inset = 24.dp) { options = false; searching = true }
-            Entry("Select messages", R.drawable.ic_check, "later", inset = 24.dp) { notYet(context) }
-            Entry("Mute notifications", R.drawable.ic_muted, "later", inset = 24.dp) { notYet(context) }
-            Entry("Clear chat", R.drawable.ic_close, "later", inset = 24.dp) { notYet(context) }
+            Entry("Select messages", R.drawable.ic_check, inset = 24.dp) { options = false; selected = emptySet() }
+            if (isMuted(current)) {
+                Entry("Unmute notifications", R.drawable.ic_bell, inset = 24.dp) {
+                    options = false
+                    scope.launch { report(engine.changeState(listOf(chatId), ChatChange.Mute(null))) }
+                }
+            } else {
+                Entry("Mute notifications", R.drawable.ic_muted, inset = 24.dp) { options = false; muteMenu = true }
+            }
+            Entry("Clear chat", R.drawable.ic_close, inset = 24.dp) { options = false; clearing = true }
             if (current.kind == "direct" && current.me.status != "request") {
                 Entry(if (current.me.blocked) "Unblock" else "Block", R.drawable.ic_close, danger = !current.me.blocked, inset = 24.dp) {
                     options = false
@@ -310,7 +339,8 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
                     if (current.me.blocked) other?.let { scope.launch { report(engine.block(it.id, false)) } } else blocking = true
                 }
             }
-            if (group) Entry("Leave group", R.drawable.ic_back, "later", danger = true, inset = 24.dp) { notYet(context) }
+            // Leaving can need a new owner, so it lives in the group info.
+            if (group && current.me.status == "active") Entry("Leave group", R.drawable.ic_back, danger = true, inset = 24.dp) { options = false; onInfo(current) }
             Spacer(Modifier.height(16.dp))
         }
     }
@@ -358,6 +388,40 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
                 }) { Text("Block", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = { TextButton(onClick = { blocking = false }) { Text("Cancel") } },
+        )
+    }
+    if (current != null && muteMenu) Tray({ muteMenu = false }) {
+        listOf("8h" to "For 8 hours", "1w" to "For 1 week", "always" to "Always").forEach { (value, label) ->
+            Entry(label, R.drawable.ic_muted, inset = 24.dp) {
+                muteMenu = false
+                scope.launch { report(engine.changeState(listOf(chatId), ChatChange.Mute(value))) }
+            }
+        }
+    }
+    if (current != null && clearing) ConfirmChange(listOf(current), ChatChange.Clear, meId, { clearing = false }) {
+        clearing = false
+        scope.launch { report(engine.changeState(listOf(chatId), ChatChange.Clear)) }
+    }
+    val picked2 = selected.orEmpty()
+    if (current != null && deletingSelected) {
+        val chosen = stored.orEmpty().filterIsInstance<Stored.Sent>().map { it.message }.filter { it.id in picked2 }
+        fun delete(forAll: Boolean) {
+            deletingSelected = false
+            selected = null
+            scope.launch { report(engine.delete(chosen.map { it.id }, forAll)) }
+        }
+        AlertDialog(
+            onDismissRequest = { deletingSelected = false },
+            title = { Text(if (chosen.size == 1) "Delete 1 message?" else "Delete ${chosen.size} messages?") },
+            confirmButton = {
+                Column(horizontalAlignment = Alignment.End) {
+                    if (chosen.isNotEmpty() && chosen.all { canDeleteForAll(current, it, meId) }) {
+                        TextButton(onClick = { delete(true) }) { Text("Delete for everyone") }
+                    }
+                    TextButton(onClick = { delete(false) }) { Text("Delete for me") }
+                    TextButton(onClick = { deletingSelected = false }) { Text("Cancel") }
+                }
+            },
         )
     }
     val asked = infoFor
@@ -440,7 +504,7 @@ private fun Header(
 
 @Composable
 private fun Messages(
-    chat: Chat, list: List<Stored>, meId: Long, engine: SyncEngine, showOlder: Boolean, unread: Pair<Long, Int>?, focus: Long?, onActions: (Message) -> Unit,
+    chat: Chat, list: List<Stored>, meId: Long, engine: SyncEngine, showOlder: Boolean, unread: Pair<Long, Int>?, focus: Long?, marked: Set<Long>, onActions: (Message) -> Unit,
 ) {
     val state = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -526,7 +590,7 @@ private fun Messages(
                             Note(systemText(item.message.system, meId, chat.members))
                         } else {
                             Bubble(
-                                chat, item.message, meId, first, last, flash == item.message.id || focus == item.message.id,
+                                chat, item.message, meId, first, last, flash == item.message.id || focus == item.message.id || item.message.id in marked,
                                 onQuote = { id ->
                                     val at = rows.indexOfFirst { it is Stored.Sent && it.message.id == id }
                                     // shortcut: only what's already on screen's list; older quotes need "Load earlier messages".
@@ -762,6 +826,7 @@ private fun Composer(
     onCancel: () -> Unit,
     onEmoji: () -> Unit,
     onAttach: () -> Unit,
+    enterToSend: Boolean,
     onSend: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -796,7 +861,11 @@ private fun Composer(
                 unfocusedContainerColor = colors.surface,
                 unfocusedBorderColor = colors.outlineVariant,
             ),
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            keyboardOptions = KeyboardOptions(
+                capitalization = KeyboardCapitalization.Sentences,
+                imeAction = if (enterToSend) ImeAction.Send else ImeAction.Default,
+            ),
+            keyboardActions = KeyboardActions(onSend = { if (text.isNotBlank()) onSend() }),
         )
         IconButton(
             onClick = onSend,
@@ -900,5 +969,19 @@ private fun ChatSearchBar(
             )
             if (older) TextButton(onClick = onOlder) { Text("Search older messages") }
         }
+    }
+}
+
+/** Replaces the header while selecting messages. */
+@Composable
+private fun SelectionBar(count: Int, onClose: () -> Unit, onCopy: () -> Unit, onDelete: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = onClose) { Icon(painterResource(R.drawable.ic_close), "Stop selecting") }
+        Text(
+            if (count == 0) "Select messages" else "$count selected", Modifier.weight(1f).padding(start = 8.dp),
+            style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+        )
+        IconButton(enabled = count > 0, onClick = onCopy) { Icon(painterResource(R.drawable.ic_copy), "Copy") }
+        IconButton(enabled = count > 0, onClick = onDelete) { Icon(painterResource(R.drawable.ic_delete), "Delete") }
     }
 }

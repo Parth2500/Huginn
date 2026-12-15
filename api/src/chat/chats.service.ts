@@ -1157,19 +1157,24 @@ export class ChatsService {
     return true;
   }
 
-  /** Whether a new message leaves an archived chat archived (the default) or brings it back. */
-  async keepArchived(userId: number): Promise<boolean> {
-    const [row]: { keepArchived: boolean }[] = await this.dataSource.query(
-      `SELECT "keepArchived" FROM user_settings WHERE "userId" = $1`,
-      [userId],
-    );
-    return row?.keepArchived ?? true;
+  /** On/off choices about chats (both default to on): the keys are the only columns ever written. */
+  async chatFlags(userId: number) {
+    const [row]: { keepArchived: boolean; enterToSend: boolean }[] =
+      await this.dataSource.query(
+        `SELECT "keepArchived", "enterToSend" FROM user_settings WHERE "userId" = $1`,
+        [userId],
+      );
+    return row ?? { keepArchived: true, enterToSend: true };
   }
 
-  async setKeepArchived(userId: number, on: boolean) {
+  async setChatFlag(
+    userId: number,
+    key: 'keepArchived' | 'enterToSend',
+    on: boolean,
+  ) {
     await this.dataSource.query(
-      `INSERT INTO user_settings ("userId", "keepArchived") VALUES ($1, $2)
-       ON CONFLICT ("userId") DO UPDATE SET "keepArchived" = EXCLUDED."keepArchived"`,
+      `INSERT INTO user_settings ("userId", "${key}") VALUES ($1, $2)
+       ON CONFLICT ("userId") DO UPDATE SET "${key}" = EXCLUDED."${key}"`,
       [userId, on],
     );
   }

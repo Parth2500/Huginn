@@ -225,9 +225,9 @@ class SyncEngine(
     suspend fun setReadReceipts(on: Boolean): Result<Privacy> =
         transport.request("settings.update", data { put("readReceipts", on) }).mapCatching { decode(Privacy.serializer(), it.getValue("settings")) }
 
-    /** Whether a new message leaves an archived chat archived (on) or brings it back (off). */
-    suspend fun setKeepArchived(on: Boolean): Result<Privacy> =
-        transport.request("settings.update", data { put("keepArchived", on) }).mapCatching { decode(Privacy.serializer(), it.getValue("settings")) }
+    /** An on/off choice about chats: `keepArchived` (off brings an archived chat back on a new message) or `enterToSend`. */
+    suspend fun setFlag(key: String, on: Boolean): Result<Privacy> =
+        transport.request("settings.update", data { put(key, on) }).mapCatching { decode(Privacy.serializer(), it.getValue("settings")) }
 
     /** Whether they are online and when they were last seen; null when privacy hides it. */
     suspend fun presence(userId: Long): Result<Presence?> =

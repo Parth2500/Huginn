@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import io.github.parth2500.huginn.core.AccountInfo
 import io.github.parth2500.huginn.core.AuthClient
 import io.github.parth2500.huginn.core.Device
 import io.github.parth2500.huginn.core.Privacy
@@ -221,6 +222,67 @@ internal fun DevicesPage(auth: AuthClient, session: Session, onBack: () -> Unit)
                 "Signing out a device ends its session. It has to sign in again to use Huginn.",
                 Modifier.padding(16.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
             )
+        }
+    }
+}
+
+/** docs/mockups/pages/Account.html: how you sign in. Changing it comes later; so do export and delete (Phase 5). */
+@Composable
+internal fun AccountPage(auth: AuthClient, session: Session, onBack: () -> Unit) {
+    val context = LocalContext.current
+    BackHandler(onBack = onBack)
+    var info by remember { mutableStateOf<AccountInfo?>(null) }
+    LaunchedEffect(Unit) { info = auth.account(session) ?: run { toast(context, "Couldn't load your account."); null } }
+    Page("Account", onBack) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Section("Sign in") {
+                Row2("Email", info?.email) { }
+                Row2("Password", "later") { notYet(context) }
+                Row2("Heimdall", info?.let { if (it.heimdallLinked) "Connected" else if (it.heimdallAvailable) "Not connected" else "Not available" }) { notYet(context) }
+            }
+            Section("Your data") {
+                Row2("Export my data", "Phase 5") { notYet(context) }
+                Row2("Delete my account", "Phase 5") { notYet(context) }
+            }
+        }
+    }
+}
+
+/** Your name and bio. The photo and username come later. */
+@Composable
+internal fun EditProfilePage(auth: AuthClient, session: Session, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    BackHandler(onBack = onBack)
+    var name by remember { mutableStateOf<String?>(null) }
+    var bio by remember { mutableStateOf("") }
+    var saving by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        val profile = auth.profile(session, session.userId)
+        name = profile?.displayName.orEmpty()
+        bio = profile?.bio.orEmpty()
+    }
+    Page("Edit profile", onBack) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            androidx.compose.material3.OutlinedTextField(
+                name.orEmpty(), { name = it.take(40) }, Modifier.fillMaxWidth(), enabled = name != null,
+                label = { Text("Display name") }, singleLine = true,
+            )
+            androidx.compose.material3.OutlinedTextField(
+                bio, { bio = it.take(160) }, Modifier.fillMaxWidth(), enabled = name != null,
+                label = { Text("Bio") }, maxLines = 4,
+            )
+            androidx.compose.material3.Button(
+                onClick = {
+                    saving = true
+                    scope.launch {
+                        val problem = auth.updateProfile(session, name.orEmpty(), bio)
+                        saving = false
+                        if (problem == null) onBack() else toast(context, problem)
+                    }
+                },
+                Modifier.fillMaxWidth(), enabled = name != null && !saving,
+            ) { Text("Save") }
         }
     }
 }

@@ -5,7 +5,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -88,6 +91,46 @@ class AuthClient(private val http: OkHttpClient) {
             http.newCall(Request.Builder().url(url).header("Cookie", session.cookie).delete().build()).execute().use { it.isSuccessful }
         } catch (_: IOException) {
             false
+        }
+    }
+
+    private fun getObject(session: Session, path: String): JsonObject? {
+        val url = session.server.toHttpUrlOrNull()?.resolve(path) ?: return null
+        return try {
+            http.newCall(Request.Builder().url(url).header("Cookie", session.cookie).build()).execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                runCatching { HuginnJson.parseToJsonElement(response.body.string()).jsonObject }.getOrNull()
+            }
+        } catch (_: IOException) {
+            null
+        }
+    }
+
+    /** Your email and whether Heimdall is linked. Null when it couldn't be loaded. */
+    suspend fun account(session: Session): AccountInfo? = withContext(Dispatchers.IO) {
+        val me = getObject(session, "api/auth/session") ?: return@withContext null
+        val methods = getObject(session, "api/auth/methods") ?: return@withContext null
+        val heimdall = methods["heimdall"]?.jsonObject
+        AccountInfo(
+            me["email"]?.jsonPrimitive?.contentOrNull,
+            heimdall?.get("linked")?.jsonPrimitive?.booleanOrNull == true,
+            heimdall?.get("available")?.jsonPrimitive?.booleanOrNull == true,
+        )
+    }
+
+    /** Saves your display name and bio. Returns why not, or null. */
+    suspend fun updateProfile(session: Session, displayName: String, bio: String): String? = withContext(Dispatchers.IO) {
+        val url = session.server.toHttpUrlOrNull()?.resolve("api/users/me") ?: return@withContext "Couldn't reach the server."
+        val body = buildJsonObject {
+            put("displayName", displayName.trim())
+            put("bio", bio.trim())
+        }.toString().toRequestBody("application/json".toMediaType())
+        try {
+            http.newCall(Request.Builder().url(url).header("Cookie", session.cookie).patch(body).build()).execute().use {
+                if (it.isSuccessful) null else "Couldn't save your profile."
+            }
+        } catch (_: IOException) {
+            "No connection. Try again when you're back."
         }
     }
 

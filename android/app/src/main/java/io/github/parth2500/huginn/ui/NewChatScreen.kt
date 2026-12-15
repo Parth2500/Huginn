@@ -26,6 +26,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,6 +46,7 @@ import com.yogesharc.thinkingorbs.Orb
 import com.yogesharc.thinkingorbs.OrbState
 import io.github.parth2500.huginn.R
 import io.github.parth2500.huginn.core.AuthClient
+import io.github.parth2500.huginn.core.ChatStore
 import io.github.parth2500.huginn.core.Session
 import io.github.parth2500.huginn.core.SyncEngine
 import io.github.parth2500.huginn.core.User
@@ -60,7 +62,8 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun NewChatScreen(
-    auth: AuthClient, engine: SyncEngine, session: Session,
+    store: ChatStore, auth: AuthClient, engine: SyncEngine, session: Session,
+    onNewGroup: () -> Unit,
     /** Someone already picked (from the list's search): straight to the first message. */
     start: User? = null,
     onOpen: (Long) -> Unit, onBack: () -> Unit,
@@ -104,7 +107,7 @@ fun NewChatScreen(
         Row(Modifier.padding(horizontal = 4.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = ::back) { Icon(painterResource(R.drawable.ic_back), "Back") }
             Text(
-                "New chat", Modifier.padding(start = 8.dp).semantics { heading() },
+                "New message", Modifier.padding(start = 8.dp).semantics { heading() },
                 style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
             )
         }
@@ -118,6 +121,10 @@ fun NewChatScreen(
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
             )
+            val chats by remember { store.chats() }.collectAsState(emptyList())
+            // The people you already talk to, for when nothing is typed yet.
+            val contacts = chats.filter { it.kind == "direct" && it.me.status == "active" }
+                .mapNotNull { chat -> chat.members.find { it.id != session.userId }?.let { chat.id to it } }
             val people = found.orEmpty().filter { it.id != session.userId }
             val note = when {
                 query.isBlank() -> "Type any part of a username to see matches."
@@ -134,6 +141,24 @@ fun NewChatScreen(
                 }
             }
             LazyColumn {
+                if (query.isBlank()) {
+                    item("group") { Entry("New group", R.drawable.ic_contacts, onClick = onNewGroup) }
+                    item("notes") {
+                        Entry("Notes to self", R.drawable.ic_bookmark) { chats.find { it.kind == "self" }?.let { onOpen(it.id) } }
+                    }
+                    if (contacts.isNotEmpty()) item("label") {
+                        Text("Contacts", Modifier.padding(start = 28.dp, top = 12.dp, bottom = 4.dp), fontWeight = FontWeight.Bold, color = colors.primary)
+                    }
+                    items(contacts, key = { "contact ${it.first}" }) { (chatId, user) ->
+                        ListItem(
+                            headlineContent = { Text(personName(user)) },
+                            supportingContent = { Text("@${user.username}") },
+                            leadingContent = { Avatar(personName(user), user.id, 40.dp, pictureUrl(session.server, user.id, user.avatarUrl)) },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            modifier = Modifier.clickable { onOpen(chatId) },
+                        )
+                    }
+                }
                 items(if (searching) emptyList() else people, key = { it.id }) { user ->
                     ListItem(
                         headlineContent = { Text(personName(user)) },
