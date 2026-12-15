@@ -4,6 +4,8 @@ import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -102,15 +104,21 @@ class AuthClient(private val http: OkHttpClient) {
         }
     }
 
-    /** People whose username contains [query]. Null when the search couldn't be made. */
+    /**
+     * People matching [query]: contacts first, then new people, with photos as their privacy allows.
+     * Null when the search couldn't be made.
+     */
     suspend fun searchUsers(session: Session, query: String): List<User>? = withContext(Dispatchers.IO) {
-        val url = session.server.toHttpUrlOrNull()?.resolve("api/users/search")
-            ?.newBuilder()?.addQueryParameter("q", query)?.build() ?: return@withContext null
+        val url = session.server.toHttpUrlOrNull()?.resolve("api/search")
+            ?.newBuilder()?.addQueryParameter("q", query)?.addQueryParameter("limit", "10")?.build() ?: return@withContext null
         val request = Request.Builder().url(url).header("Cookie", session.cookie).build()
         try {
             http.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return@use null
-                runCatching { HuginnJson.decodeFromString<List<User>>(response.body.string()) }.getOrNull()
+                runCatching {
+                    val body = HuginnJson.parseToJsonElement(response.body.string()).jsonObject
+                    listOf("contacts", "people").flatMap { HuginnJson.decodeFromJsonElement(ListSerializer(User.serializer()), body.getValue(it)) }
+                }.getOrNull()
             }
         } catch (_: IOException) {
             null
