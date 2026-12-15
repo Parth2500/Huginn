@@ -272,3 +272,12 @@ fun pinBlocked(all: List<Chat>, picked: List<Chat>): Boolean {
 
 /** A group you're still in has to be left before it can be deleted. */
 fun deleteBlocked(picked: List<Chat>) = picked.any { it.kind == "group" && it.me.status == "active" }
+
+/** Ids of the stored messages whose text contains [term], newest first (search in chat, on the phone). */
+fun searchMessages(list: List<Stored>, term: String): List<Long> {
+    val needle = term.trim()
+    if (needle.isEmpty()) return emptyList()
+    return list.asReversed().mapNotNull { (it as? Stored.Sent)?.message }
+        .filter { it.kind != "system" && it.text?.contains(needle, ignoreCase = true) == true }
+        .map { it.id }
+}
