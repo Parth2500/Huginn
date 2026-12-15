@@ -113,12 +113,12 @@ tested and demoable, never half-migrated.
 | 1.5 ✓ | **Ticks** (done 2026-10-24, [#5](https://github.com/Parth2500/Huginn/issues/5); message info comes with 1.4) | Sent, delivered and read from watermarks; failed with retry; read-receipt privacy with reciprocity |
 | 1.6 ✓ | **Timeline polish** (done 2026-10-24, [#6](https://github.com/Parth2500/Huginn/issues/6); more system events come with 1.7) | Unread divider and scroll-to-first-unread, drafts per chat, simple formatting, system messages |
 | 1.7 ✓ | **Groups, full** ([#7](https://github.com/Parth2500/Huginn/issues/7)) | Group info drawer, edit name/photo/description, members list with roles, add and remove, promote and demote, group settings, leave (with owner transfer), delete for everyone, announcements mode |
-| 1.8a | **Blocking and message requests** ([#8](https://github.com/Parth2500/Huginn/issues/8)) | Block and unblock, the blocked list, message requests (accept, delete, block) |
-| 1.8b | **Privacy and last seen** ([#64](https://github.com/Parth2500/Huginn/issues/64)) | Privacy settings (last seen, photo, groups), last seen with the 60-second grace period and watch-on-open presence |
+| 1.8a | **Blocking and message requests** ([#8](https://github.com/Parth2500/Huginn/issues/8); server and Android done 2026-12-15, web waits) | Block and unblock, the blocked list, message requests (accept, delete, block) |
+| 1.8b | **Privacy and last seen** ([#64](https://github.com/Parth2500/Huginn/issues/64); server and Android done 2026-12-15 except watch-on-open presence and photo privacy for message senders; web waits) | Privacy settings (last seen, photo, groups), last seen with the 60-second grace period and watch-on-open presence |
 | 1.9 ✓ | **Notifications** (mentions arrive with 4.x; [#9](https://github.com/Parth2500/Huginn/issues/9)) | Permission banner, in-tab notifications, Web Push through the service worker, previews on/off, sounds, per-chat mute, mentions breaking mute, do-not-disturb, app badge |
-| 1.9b | **Grouped search** | Contacts, Groups and New people in one search box, from the server, with "Show all" |
-| 1.10 | **Search in chat** | Device-side index over the local store, highlighted matches with ↑/↓, a results list, "search older messages" |
-| 1.11 | **Settings** | All sections; signed-in devices with sign out; theme switch; keyboard shortcuts |
+| 1.9b | **Grouped search** (server API and Android done 2026-12-15; web waits) | Contacts, Groups and New people in one search box, from the server, with "Show all" |
+| 1.10 | **Search in chat** (Android done 2026-12-15 without a results list; web waits) | Device-side index over the local store, highlighted matches with ↑/↓, a results list, "search older messages" |
+| 1.11 | **Settings** (Android: Privacy, Blocked people, Devices, Keep chats archived done 2026-12-15; Account, Enter to send, shortcuts and web wait) | All sections; signed-in devices with sign out; theme switch; keyboard shortcuts |
 | 1.12 | **Phone layout** ([#66](https://github.com/Parth2500/Huginn/issues/66); built before 1.9b to 1.11) | A bottom bar (Chats, People, You), New message as a full screen, New group in two steps |
 
 Phase 1 also sets up Playwright tests in CI ([#65](https://github.com/Parth2500/Huginn/issues/65)), which the definition of done asks for. What is left over from 1.7 and 1.9 is in [#63](https://github.com/Parth2500/Huginn/issues/63).
