@@ -1,0 +1,18 @@
+:host { display: grid; gap: 8px; margin-top: 8px; }
+
+h3 { font-size: 14px; font-weight: 600; outline: none; }
+p { font-size: 13px; color: var(--text-2); .btn { margin-left: 8px; } }
+
+ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+}
+.lines { display: grid; flex: 1; min-width: 0; }
+.name, .handle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.name { font-weight: 600; }
+.handle { font-size: 14px; color: var(--text-2); }

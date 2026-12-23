@@ -71,16 +71,20 @@
 </div>
 @if (actions()) {
   <div class="actions">
-    <button type="button" class="act" (click)="reply.emit()" aria-label="Reply" title="Reply">
-      <app-icon name="reply" />
-    </button>
+    @if (canReply()) {
+      <button type="button" class="act" (click)="reply.emit()" aria-label="Reply" title="Reply">
+        <app-icon name="reply" />
+      </button>
+    }
     <button type="button" class="act more" (click)="menuOpen.set(!menuOpen())" aria-haspopup="menu"
       [attr.aria-expanded]="menuOpen()" aria-label="More actions" title="More">
       <app-icon name="more-horizontal" />
     </button>
     @if (menuOpen()) {
       <div class="msg-menu" role="menu" aria-label="Message actions" (keydown.escape)="menuOpen.set(false)">
-        <button type="button" role="menuitem" (click)="choose('reply')"><app-icon name="reply" />Reply</button>
+        @if (canReply()) {
+          <button type="button" role="menuitem" (click)="choose('reply')"><app-icon name="reply" />Reply</button>
+        }
         @if (message().text) {
           <button type="button" role="menuitem" (click)="choose('copy')"><app-icon name="copy" />Copy text</button>
         }

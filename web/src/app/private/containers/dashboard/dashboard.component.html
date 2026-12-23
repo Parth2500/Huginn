@@ -1,6 +1,6 @@
 <div class="shell" [class.detail-open]="detailOpen()" [class.on-you]="editingProfile()"
     [class.tab-people]="tab() === 'people'"
-    [class.empty-start]="loaded() && chats().length === 0 && !detailOpen() && tab() === 'chats'"
+    [class.empty-start]="emptyStart()"
     [class.searching]="searching()">
     <aside class="sidebar" aria-label="Chats">
       <header class="side-head">

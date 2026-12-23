@@ -11,7 +11,7 @@
     <app-avatar [user]="shown" size="xl" [online]="online()"></app-avatar>
     <h3 id="profile-name">{{ shown | displayName }}</h3>
     <p class="handle">@{{ shown.username }}</p>
-    <p class="presence" [class.on]="online()">{{ online() ? 'Online' : 'Offline' }}</p>
+    <p class="presence" [class.on]="online()">{{ blocked() ? 'Blocked' : online() ? 'Online' : 'Offline' }}</p>
 
     @if (!isMe && !inChatWith()) {
       <div class="actions">
@@ -40,6 +40,12 @@
       }
     </dl>
 
+    @if (!isMe) {
+      <button #blockButton type="button" class="btn block" [class.danger]="!blocked()" (click)="toggleBlock()" [disabled]="busy()">
+        <app-icon name="ban"></app-icon> {{ blocked() ? 'Unblock' : 'Block' }} @{{ shown.username }}{{ blocked() ? '' : '…' }}
+      </button>
+    }
+
     @if (!profile && !failed) {
       <p class="loading" role="status"><span class="spinner" aria-hidden="true"></span> Loading profile…</p>
     }
@@ -51,3 +57,7 @@
     }
   </div>
 </aside>
+
+@if (asking()) {
+  <app-block-dialog [person]="shown" [request]="request()" (confirm)="endAsking()" (cancel)="endAsking()" />
+}

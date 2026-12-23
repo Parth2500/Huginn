@@ -7,6 +7,7 @@ import {
   Injector,
   afterNextRender,
   computed,
+  effect,
   inject,
   input,
   output,
@@ -31,7 +32,9 @@ import {
 import { ChatService } from '../../services/chat.service';
 import { ChatsStore } from '../../state/chats.store';
 import { DraftsStore } from '../../state/drafts.store';
+import { BlockDialogComponent } from '../block-dialog/block-dialog.component';
 import { ChatMenuComponent } from '../chat-menu/chat-menu.component';
+import { RequestListComponent } from '../request-list/request-list.component';
 import { SelectionBarComponent } from '../selection-bar/selection-bar.component';
 
 /** Past this many pixels sideways, a touch is a swipe rather than a tap or a scroll. */
@@ -51,7 +54,7 @@ const FILTERS: { value: ChatFilter; label: string }[] = [
 
 /**
  * The rail's chat list (ux-design.md §2): the filter chips, the main list with pins first, the
- * Archived folder and its view, each row's badges, and the row menu.
+ * Message requests and Archived folders and their views, each row's badges, and the row menu.
  */
 @Component({
   selector: 'app-chat-list',
@@ -71,6 +74,8 @@ const FILTERS: { value: ChatFilter; label: string }[] = [
     IconComponent,
     ChatMenuComponent,
     ConfirmDialogComponent,
+    BlockDialogComponent,
+    RequestListComponent,
     SelectionBarComponent,
     InitialsPipe,
     TonePipe,
@@ -95,14 +100,17 @@ export class ChatListComponent {
   readonly loaded = this.store.loaded;
   readonly fresh = this.store.fresh;
   readonly allChats = this.store.chats;
-  /** Which list shows: the main one, or the Archived folder. */
-  readonly folder = signal<'main' | 'archived'>('main');
+  /** Which list shows: the main one, or a folder. */
+  readonly folder = signal<'main' | 'archived' | 'requests'>('main');
   /** The main list's filter chips (product-spec.md §1.9). */
   readonly filters = FILTERS;
   readonly filter = signal<ChatFilter>('all');
   readonly listChats = computed(() => {
     if (this.folder() === 'archived') {
       return this.store.archivedChats();
+    }
+    if (this.folder() === 'requests') {
+      return this.store.requestChats();
     }
     const filter = this.filter();
     const open = this.selectedChatId();
@@ -141,8 +149,16 @@ export class ChatListComponent {
   private anchor: number | undefined;
   readonly archivedFolder = computed(() => this.store.folders().archived);
   readonly hasMoreChats = computed(() =>
-    this.folder() === 'archived' ? !!this.store.nextArchived() : !!this.store.next(),
+    this.folder() === 'archived'
+      ? !!this.store.nextArchived()
+      : this.folder() === 'requests'
+        ? !!this.store.nextRequests()
+        : !!this.store.next(),
   );
+  readonly requestCount = this.store.requestCount;
+  readonly hasNewRequests = this.store.hasNewRequests;
+  readonly requestsLoaded = computed(() => this.store.nextRequests() !== undefined);
+  readonly requestsFailed = signal(false);
   readonly loadingMore = signal(false);
   /** The open row menu, where it opened, and what gets focus back when it closes. */
   readonly menu = signal<{
@@ -155,6 +171,8 @@ export class ChatListComponent {
   readonly confirming = signal<{ chat: Chat; action: 'clear' | 'delete'; focus: HTMLElement } | null>(
     null,
   );
+  /** Blocking someone, waiting for the dialog's answer. */
+  readonly blocking = signal<{ person: IUser; focus: HTMLElement | undefined } | null>(null);
   private longPress: ReturnType<typeof setTimeout> | undefined;
   /** A long-press opened the menu: the click that follows mustn't open the chat. */
   private suppressClick = false;
@@ -163,10 +181,19 @@ export class ChatListComponent {
   private swipeStart: { chat: Chat; x: number; y: number; base: number } | null = null;
   private swiping = false;
 
-  /** How many things the phone's back button can close here: a menu, selection, Archived. */
+  /** How many things the phone's back button can close here: a menu, selection, a folder. */
   readonly backLayers = computed(
-    () => (this.menu() ? 1 : 0) + (this.selecting() ? 1 : 0) + (this.folder() === 'archived' ? 1 : 0),
+    () => (this.menu() ? 1 : 0) + (this.selecting() ? 1 : 0) + (this.folder() !== 'main' ? 1 : 0),
   );
+
+  constructor() {
+    // Whatever is on screen in the folder, or arrives while it's open, has been seen.
+    effect(() => {
+      if (this.folder() === 'requests') {
+        this.store.markRequestsSeen();
+      }
+    });
+  }
 
   goBack() {
     if (this.menu()) {
@@ -188,6 +215,30 @@ export class ChatListComponent {
     }
   }
 
+  async showRequests() {
+    this.endSelection();
+    this.folder.set('requests');
+    this.focusBack();
+    this.requestsFailed.set(false);
+    if (!this.requestsLoaded()) {
+      this.requestsFailed.set(!(await this.chatService.loadRequests()));
+    }
+  }
+
+  /** Accepted from its card: it's an ordinary chat now, so show it as one. */
+  onAccepted(chat: Chat) {
+    this.showMain();
+    this.open.emit(chat);
+  }
+
+  /** The control that had focus is going: the folder's back button is always there. */
+  focusBack() {
+    afterNextRender(
+      () => this.host.nativeElement.querySelector<HTMLElement>('.folder-back')?.focus(),
+      { injector: this.injector },
+    );
+  }
+
   showMain() {
     this.endSelection();
     this.folder.set('main');
@@ -197,6 +248,8 @@ export class ChatListComponent {
     this.loadingMore.set(true);
     if (this.folder() === 'archived') {
       await this.chatService.loadArchived(true);
+    } else if (this.folder() === 'requests') {
+      await this.chatService.loadRequests(true);
     } else {
       await this.chatService.loadMoreChats();
     }
@@ -462,6 +515,34 @@ export class ChatListComponent {
         void this.undo(chat.id, undo),
       );
     }
+  }
+
+  /** Block asks first; Unblock just happens. */
+  async onBlockChoice(chat: Chat, on: boolean) {
+    const focus = this.menu()?.returnFocus;
+    const person = this.directPartner(chat);
+    this.closeMenu();
+    this.endSelection();
+    if (!person) {
+      return;
+    }
+    if (on) {
+      this.blocking.set({ person, focus });
+      return;
+    }
+    const error = await this.chatService.setBlocked(person.Id!, false);
+    if (error) {
+      this.toast.error(error);
+    } else {
+      this.toast.show(`You unblocked @${person.username}.`);
+    }
+  }
+
+  endBlocking() {
+    const focus = this.blocking()?.focus;
+    this.blocking.set(null);
+    // Opened from the selection bar, whose button has gone: fall back to the list.
+    this.focusAfterDialog(focus?.isConnected ? focus : undefined);
   }
 
   private async undo(chatId: number, change: ChatStateChange) {

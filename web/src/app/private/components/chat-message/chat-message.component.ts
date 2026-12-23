@@ -64,6 +64,8 @@ export class ChatMessageComponent {
   /** The hover pill and ⋯ menu (ux-design.md §3.3): off while selecting or sending. */
   readonly actions = input(false);
   readonly canEdit = input(false);
+  /** False where there's no composer to reply in. */
+  readonly canReply = input(true);
   /** Your own stored message: Info is in its menu. */
   readonly canInfo = input(false);
   readonly info = output<void>();

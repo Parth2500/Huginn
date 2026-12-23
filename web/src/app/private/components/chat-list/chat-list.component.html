@@ -13,13 +13,18 @@
         <app-icon name="arrow-left" />
       </button>
       <h2>Archived</h2>
+    } @else if (folder() === 'requests') {
+      <button type="button" class="folder-back icon-btn" (click)="showMain()" aria-label="Back to chats">
+        <app-icon name="arrow-left" />
+      </button>
+      <h2>Message requests</h2>
     } @else {
       <h2>Chats</h2>
     }
     @if (loaded()) {
       <span class="count tabular">{{ listChats().length }}{{ hasMoreChats() ? '+' : '' }}</span>
     }
-    @if (loaded() && listChats().length > 0) {
+    @if (loaded() && listChats().length > 0 && folder() !== 'requests') {
       <button type="button" class="select-btn icon-btn" (click)="startSelection()" aria-label="Select chats"
         title="Select chats">
         <app-icon name="list-checks" />
@@ -35,7 +40,7 @@
     }
   </div>
 }
-<nav class="room-list" [class.selecting]="selecting()" [attr.aria-label]="folder() === 'archived' ? 'Archived chats' : 'Chats'">
+<nav class="room-list" [class.selecting]="selecting()" [attr.aria-label]="folder() === 'archived' ? 'Archived chats' : folder() === 'requests' ? 'Message requests' : 'Chats'">
   <!-- Loading -->
   @if (!loaded()) {
     <ul aria-busy="true" aria-label="Loading chats">
@@ -46,6 +51,22 @@
         </li>
       }
     </ul>
+  }
+  <!-- The Message requests folder row; its dot means something new since you last looked -->
+  @if (loaded() && folder() === 'main' && filter() === 'all' && requestCount() > 0) {
+    <button type="button" class="room folder-row" (click)="showRequests()"
+      [attr.aria-label]="'Message requests, ' + requestCount() + (hasNewRequests() ? ', new' : '')">
+      <span class="folder-icon"><app-icon name="inbox" /></span>
+      <span class="lines">
+        <span class="name-row"><span class="name">Message requests</span></span>
+        <span class="preview-row">
+          <span class="preview">{{ requestCount() }} waiting</span>
+          @if (hasNewRequests()) {
+            <span class="unread-dot"></span>
+          }
+        </span>
+      </span>
+    </button>
   }
   <!-- The Archived folder row, above the main list -->
   @if (loaded() && folder() === 'main' && filter() === 'all' && archivedFolder().count > 0) {
@@ -66,8 +87,26 @@
   @if (loaded() && folder() === 'archived') {
     <p class="folder-note">Archived chats stay here when new messages arrive.</p>
   }
+  @if (loaded() && folder() === 'requests') {
+    @if (listChats().length > 0) {
+      <app-request-list [requests]="listChats()" [me]="me()" [selectedChatId]="selectedChatId()"
+        (open)="open.emit($event)" (accepted)="onAccepted($event)" (removed)="focusBack()" />
+    } @else if (requestsFailed()) {
+      <div class="side-empty" role="status">
+        <p class="title">Couldn't load message requests</p>
+        <p>Check your connection, then open this again.</p>
+      </div>
+    } @else if (!requestsLoaded()) {
+      <p class="folder-note" role="status">Loading…</p>
+    } @else if (!hasMoreChats()) {
+      <div class="side-empty">
+        <p class="title">No message requests</p>
+        <p>A first message from someone you share no chat with waits here until you accept it.</p>
+      </div>
+    }
+  }
   <!-- Chats: pins first (drag to reorder them), then the rest -->
-  @if (loaded() && listChats().length > 0) {
+  @if (loaded() && folder() !== 'requests' && listChats().length > 0) {
     @if (pinnedRows().length > 0) {
       <ul class="pinned" cdkDropList cdkDropListLockAxis="y" [cdkDropListDisabled]="!canDrag()"
         (cdkDropListDropped)="dropPin($event)" aria-label="Pinned chats">
@@ -114,7 +153,7 @@
   @if (loaded() && folder() === 'main' && allChats().length === 0) {
     <div class="side-empty">
       <p class="title">No chats yet</p>
-      <p>Search for someone above and send them a message. Chats people start with you appear here too.</p>
+      <p>Search for someone above and send them a message. First messages from new people wait in Message requests.</p>
     </div>
   }
 </nav>
@@ -124,7 +163,11 @@
 }
 @if (menu(); as open) {
   <app-chat-menu [chat]="open.chat" [extrasOnly]="!!open.extrasOnly" [at]="open.at" [moves]="pinMoves(open.chat)"
+    [partner]="directPartner(open.chat)" (block)="onBlockChoice(open.chat, $event)"
     (choose)="onMenuChoice(open.chat, $event)" (move)="movePin(open.chat, $event)" (close)="closeMenu()" />
+}
+@if (blocking(); as pending) {
+  <app-block-dialog [person]="pending.person" (confirm)="endBlocking()" (cancel)="endBlocking()" />
 }
 @if (confirming(); as pending) {
   @let text = confirmText(pending.chat, pending.action);

@@ -9,6 +9,7 @@ import {
   effect,
   inject,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -135,6 +136,16 @@ export class DashboardComponent {
   private readonly createRoom = viewChild(CreateRoomComponent);
   private readonly chatList = viewChild(ChatListComponent);
   private readonly chatSearch = viewChild(ChatSearchComponent);
+  /** Nothing to list yet: a phone shows the start guide in the list's place. */
+  readonly emptyStart = computed(
+    () =>
+      this.loaded() &&
+      this.chats().length === 0 &&
+      this.store.requestCount() === 0 &&
+      !this.detailOpen() &&
+      this.tab() === 'chats' &&
+      !this.chatList()?.backLayers(),
+  );
   private readonly phone = matchMedia('(max-width: 767px)');
 
   /** How many screens the phone's back button has to close before it leaves the app. */
@@ -173,6 +184,20 @@ export class DashboardComponent {
       if (shown?.Id === updated.Id) {
         this.profileUser.set({ ...shown, ...updated });
       }
+    });
+
+    // A chat deleted while it was open (a request, or from another device) is closed for good, or
+    // the next message in it would open it again by itself.
+    let shown: number | undefined;
+    effect(() => {
+      const id = this.openChat()?.id;
+      const chat = shown !== undefined ? this.store.get(shown) : undefined;
+      const selection = untracked(this.selection);
+      if (id === undefined && chat && isHidden(chat) && selection && 'chatId' in selection && selection.chatId === shown) {
+        this.selection.set(null);
+        this.focusFirst('.folder-back, .room-list .room', true);
+      }
+      shown = id;
     });
 
     // Unread total in the tab title.
@@ -264,9 +289,10 @@ export class DashboardComponent {
   }
 
   /** Focus the first of these that is on screen, once the screen has changed. */
-  private focusFirst(selector: string) {
+  private focusFirst(selector: string, onlyIfLost = false) {
     afterNextRender(
       () =>
+        (!onlyIfLost || document.activeElement === document.body) &&
         [...this.host.nativeElement.querySelectorAll<HTMLElement>(selector)]
           .find((el) => el.getClientRects().length > 0)
           ?.focus(),
@@ -350,7 +376,8 @@ export class DashboardComponent {
     if (!found) {
       return;
     }
-    this.selection.set(found.chat ? { chatId: found.chat.id } : { draft: found.partner });
+    // A deleted chat (or request) stays out of sight until someone writes: start from a draft.
+    this.selection.set(found.chat && !isHidden(found.chat) ? { chatId: found.chat.id } : { draft: found.partner });
   }
 
   async logout() {

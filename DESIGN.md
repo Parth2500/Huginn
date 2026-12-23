@@ -523,13 +523,21 @@ Quiet, solid and compact.
 - **Direct rooms:** a two-person room shows the partner's display name and avatar (photo or initials) with presence instead of the room name and initials.
 - **Mobile:** the rail is the whole screen; opening a room replaces it and shows a back control.
 
+### Message Requests and Blocking
+- **Folder row:** like Archived, above it: the inbox icon, "Message requests", "n waiting", and the 10px indigo dot while something is new. It shows only when a request waits.
+- **Request card (rail):** Slate Rail Raised, 10px radius and padding: the 40px avatar with name, @handle and "Not in your contacts", then a hairline "Show message" button, then Accept (primary), Delete and Block (outlined on slate, Block in light rose #fca5a5), 36px tall and 44px on touch. The open request's card takes an indigo border.
+- **Request in the room:** a centred 360px surface card (lg avatar, 18px name, handle, one line on what the sender can't see) opens the stream, and Accept, Delete and Block replace the composer. Messages have no actions until it's accepted.
+- **Blocked chat:** the status line reads "Blocked", no presence shows, and the composer gives way to "You blocked Sam Rivera." with a secondary Unblock.
+- **Block @sam… / Unblock @sam** sits in the row menu after Clear chat and under the facts in the profile drawer, with the ban icon; Block is danger ink and asks first, Unblock is plain and doesn't.
+- **Blocked people:** the last part of Privacy in the profile editor: hairline rows with avatar, name, @handle and Unblock, or "You haven't blocked anyone."
+
 ### Phone Navigation (767px and below)
 - **Tab bar:** a floating 99px-radius surface pill inset 12px, with Chats (unread badge), People and You (your avatar): 18px-plus icon over an 11px 600 label, the current one on Accent Soft. It hides in a chat, on New message and on New group. The strip behind it takes the colour of the screen above.
 - **New message button:** a 56px Signal Indigo square with a large radius, bottom right of the chat list; hidden while searching or selecting.
 - **New message:** a full screen with New group, Notes to self, then People.
 - **People:** a New group row, the username search, then everyone you share a chat with, by name: "Online now" and "Everyone", or "Your contacts" when nobody is online.
 - **You:** the profile editor, ending in a Sign out button. Connection trouble shows in the rail head.
-- **System back:** closes one screen at a time (name step, New group, New message, You, a profile panel, the chat, search, the row menu, selection, the Archived folder, then People) before it leaves the app.
+- **System back:** closes one screen at a time (name step, New group, New message, You, a profile panel, the chat, search, the row menu, selection, the Message requests or Archived folder, then People) before it leaves the app.
 - **New group (all widths):** two steps, "Add people" (search, or tick contacts; the head counts them) then name the group. Backing out with people picked asks "Discard group?".
 
 ### Message Bubble (signature)
