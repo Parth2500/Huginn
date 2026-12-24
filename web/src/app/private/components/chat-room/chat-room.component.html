@@ -64,7 +64,7 @@
           </span>
         </div>
       }
-      @if (!isDraft()) {
+      @if (!isDraft() && !request()) {
         <button type="button" class="icon-btn select-messages" (click)="startSelecting()" aria-label="Select messages"
           title="Select messages">
           <app-icon name="list-checks"></app-icon>
@@ -86,8 +86,20 @@
         </div>
       }
 
+      <!-- A message request: who is asking, before what they say -->
+      @if (request() && partner(); as person) {
+        <div class="request-card">
+          <button type="button" class="empty-person" (click)="openProfile.emit(person)" [attr.aria-label]="'View profile of ' + title()">
+            <app-avatar [user]="person" size="lg"></app-avatar>
+          </button>
+          <p class="title">{{ title() }}</p>
+          <p>@{{ person.username }} · Not in your contacts</p>
+          <p>They can't see when you're online or whether you've read this. Accept to reply.</p>
+        </div>
+      }
+
       <!-- Empty -->
-      @if (loaded() && rows().length === 0) {
+      @if (loaded() && rows().length === 0 && !request()) {
         <div class="empty">
           @if (partner(); as person) {
             <button type="button" class="empty-person" (click)="openProfile.emit(person)" [attr.aria-label]="'View profile of ' + title()">
@@ -121,7 +133,7 @@
           </button>
         </div>
       }
-      @if (loaded() && !truncated() && rows().length > 0) {
+      @if (loaded() && !truncated() && rows().length > 0 && !request()) {
         <p class="history-note">
           {{ chat().kind === 'self' ? 'This is the start of your notes.' : partner() ? 'This is the start of your chat with ' + title() + '.' : 'This is the start of ' + title() + '.' }}
         </p>
@@ -144,7 +156,7 @@
             [picked]="row.message.id !== undefined && picked().has(row.message.id)"
             (toggle)="togglePick(row.message.id)" (press)="startSelecting(row.message.id)"
             (retry)="retrySend(row.message)" (discard)="discardSend(row.message)"
-            [actions]="!selecting() && row.message.id !== undefined && !row.message.deleted"
+            [canReply]="canWrite()" [actions]="!selecting() && !request() && row.message.id !== undefined && !row.message.deleted"
             [canEdit]="canEdit(row.message)" [quoteName]="quoteName(row.message.replyTo?.senderId)"
             [flash]="row.message.id !== undefined && flashId() === row.message.id"
             (reply)="replyTo(row.message)" (edit)="startEdit(row.message)" (copy)="copyText(row.message)"
@@ -169,9 +181,11 @@
   @if (selecting()) {
     <div class="select-bar" role="toolbar" aria-label="Actions for selected messages">
       @if (pickedMessages().length === 1) {
-        <button type="button" class="btn btn-secondary" (click)="replyTo(pickedMessages()[0])">
-          <app-icon name="reply"></app-icon>Reply
-        </button>
+        @if (canWrite()) {
+          <button type="button" class="btn btn-secondary" (click)="replyTo(pickedMessages()[0])">
+            <app-icon name="reply"></app-icon>Reply
+          </button>
+        }
         @if (pickedMessages()[0].sender?.Id === me().Id && chat().kind !== 'self') {
           <button type="button" class="btn btn-secondary" (click)="showInfo(pickedMessages()[0])">
             <app-icon name="info"></app-icon>Info
@@ -189,6 +203,13 @@
       <button type="button" class="btn btn-secondary danger" (click)="askDelete()" [disabled]="picked().size === 0">
         <app-icon name="trash"></app-icon>Delete
       </button>
+    </div>
+  } @else if (request(); as waiting) {
+    <app-request-actions class="composer request-bar" [chat]="waiting" [me]="me()" />
+  } @else if (blocked()) {
+    <div class="composer blocked-bar">
+      <p role="status">You blocked {{ title() }}.</p>
+      <button type="button" class="btn btn-secondary" (click)="unblock()" [disabled]="unblocking()">Unblock</button>
     </div>
   } @else if (notice(); as why) {
     <p class="composer composer-closed" role="status">{{ why }}</p>

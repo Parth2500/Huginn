@@ -33,6 +33,7 @@ function makeChat(overrides: Partial<Chat>): Chat {
       lastReadMessageId: 0,
       clearedBeforeMessageId: 0,
       hiddenAt: null,
+  blocked: false,
     },
     policies: { editInfo: 'admins', addMember: 'admins', send: 'all' },
     ...overrides,

@@ -83,6 +83,8 @@ export interface MyChatState {
   clearedBeforeMessageId: number;
   /** Deleted from your list at this time; a newer message brings the chat back. */
   hiddenAt: string | null;
+  /** Direct chats: you blocked the other person. */
+  blocked: boolean;
 }
 
 /**
@@ -114,7 +116,9 @@ export type ChatStateChange =
   | { mute: MuteFor }
   | { unread: boolean }
   | { clear: true }
-  | { delete: true };
+  | { delete: true }
+  /** Accepts a message request: the chat moves to your main list. */
+  | { accept: true };
 
 export interface ChatStateResult {
   chatId: number;

@@ -63,6 +63,15 @@ export class LocalDb {
     return this.put('kv', { key: 'seq', value: seq });
   }
 
+  /** The newest message request already seen on this device, by message id. */
+  async getRequestsSeen(): Promise<number> {
+    return (await this.get<{ value: number }>('kv', 'requestsSeen'))?.value ?? 0;
+  }
+
+  setRequestsSeen(messageId: number) {
+    return this.put('kv', { key: 'requestsSeen', value: messageId });
+  }
+
   async getDrafts(): Promise<Record<string, string>> {
     return (await this.get<{ value: Record<string, string> }>('kv', 'drafts'))?.value ?? {};
   }

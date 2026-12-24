@@ -10,7 +10,8 @@
     "start": "ng serve --host=0.0.0.0 --port 4200",
     "build": "ng build",
     "watch": "ng build --watch --configuration development",
-    "test": "ng test --watch=false && node --test sw.test.mjs"
+    "test": "ng test --watch=false && node --test sw.test.mjs",
+    "e2e": "playwright test"
   },
   "dependencies": {
     "@angular/cdk": "^22.2.3",
@@ -29,6 +30,7 @@
     "@angular/build": "^22.2.3",
     "@angular/cli": "^22.2.3",
     "@angular/compiler-cli": "^22.2.3",
+    "@playwright/test": "1.63.0",
     "jsdom": "^30.1.3",
     "typescript": "~6.0.3",
     "vitest": "^5.0.5"

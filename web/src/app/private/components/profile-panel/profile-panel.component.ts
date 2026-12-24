@@ -1,10 +1,14 @@
-import { AfterViewInit, Component, ElementRef, HostListener, OnChanges, inject, input, output, viewChild, ChangeDetectionStrategy, ChangeDetectorRef } from '@angular/core';
+import { AfterViewInit, Component, ElementRef, HostListener, Injector, OnChanges, afterNextRender, computed, inject, input, output, signal, viewChild, ChangeDetectionStrategy, ChangeDetectorRef } from '@angular/core';
 import { IUser } from 'src/app/models/user.interface';
+import { ToastService } from 'src/app/shared/toast/toast.service';
+import { isRequest } from '../../helpers/chat-display';
+import { ChatService } from '../../services/chat.service';
 import { ProfileService } from '../../services/profile.service';
 import { IconComponent } from '../../../shared/icon/icon.component';
 import { AvatarComponent } from '../../../shared/avatar/avatar.component';
 
-
+import { BlockDialogComponent } from '../block-dialog/block-dialog.component';
+import { ChatsStore } from '../../state/chats.store';
 import { DisplayNamePipe } from '../../../shared/pipes/display-name.pipe';
 
 /** Another person's profile: photo, names, bio, presence and when they joined. */
@@ -16,7 +20,8 @@ import { DisplayNamePipe } from '../../../shared/pipes/display-name.pipe';
     imports: [
     IconComponent,
     AvatarComponent,
-    DisplayNamePipe
+    DisplayNamePipe,
+    BlockDialogComponent
 ],
 })
 export class ProfilePanelComponent implements OnChanges, AfterViewInit {
@@ -33,6 +38,22 @@ export class ProfilePanelComponent implements OnChanges, AfterViewInit {
   readonly close = output<void>();
   readonly message = output<IUser>();
   private readonly closeButton = viewChild<ElementRef<HTMLButtonElement>>('closeButton');
+
+  private readonly blockButton = viewChild<ElementRef<HTMLButtonElement>>('blockButton');
+  private readonly chatService = inject(ChatService);
+  private readonly chats = inject(ChatsStore);
+  private readonly toast = inject(ToastService);
+  private readonly injector = inject(Injector);
+
+  readonly blocked = computed(() => this.chatService.blockedIds().has(this.person().Id));
+  /** They're in your message requests, which blocking deletes. */
+  readonly request = computed(() => {
+    const chat = this.chats.directWith(this.person().Id!);
+    return !!chat && isRequest(chat);
+  });
+  /** The block dialog is open. */
+  readonly asking = signal(false);
+  readonly busy = signal(false);
 
   profile: IUser | null = null;
   failed = false;
@@ -73,7 +94,31 @@ export class ProfilePanelComponent implements OnChanges, AfterViewInit {
 
   @HostListener('document:keydown.escape')
   onEscape() {
-    this.close.emit();
+    // Esc in the block dialog cancels only the dialog.
+    if (!this.asking()) {
+      this.close.emit();
+    }
+  }
+
+  async toggleBlock() {
+    if (!this.blocked()) {
+      this.asking.set(true);
+      return;
+    }
+    const { Id, username } = this.person();
+    this.busy.set(true);
+    const error = await this.chatService.setBlocked(Id!, false);
+    this.busy.set(false);
+    if (error) {
+      this.toast.error(error);
+    } else {
+      this.toast.show(`You unblocked @${username}.`);
+    }
+  }
+
+  endAsking() {
+    this.asking.set(false);
+    afterNextRender(() => this.blockButton()?.nativeElement.focus(), { injector: this.injector });
   }
 
   joined(): string | null {

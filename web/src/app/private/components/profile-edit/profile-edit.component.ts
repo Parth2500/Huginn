@@ -15,6 +15,7 @@ import { IconComponent } from '../../../shared/icon/icon.component';
 import { AvatarComponent } from '../../../shared/avatar/avatar.component';
 import { NgClass } from '@angular/common';
 import { DisplayNamePipe } from '../../../shared/pipes/display-name.pipe';
+import { BlockedPeopleComponent } from '../blocked-people/blocked-people.component';
 import { ChatService } from '../../services/chat.service';
 import { NotificationsService } from '../../services/notifications.service';
 import { dndEnd, DndChoice } from '../../helpers/notify-rules';
@@ -52,7 +53,8 @@ const LINK_OUTCOMES: Record<string, { ok: boolean; text: string }> = {
     ReactiveFormsModule,
     NgClass,
     DisplayNamePipe,
-    DatePipe
+    DatePipe,
+    BlockedPeopleComponent
 ],
 })
 export class ProfileEditComponent implements OnInit {

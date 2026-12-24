@@ -1,11 +1,12 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { Chat, ChatCursor, ChatMessage, MyChatState } from 'src/app/models/chat.interface';
 import { IUser } from 'src/app/models/user.interface';
-import { byActivity, byListOrder, isHidden, isMuted, withUpdatedUser } from '../helpers/chat-display';
+import { byActivity, byListOrder, isHidden, isMuted, isRequest, withUpdatedUser } from '../helpers/chat-display';
 import { LocalDb } from './local-db';
 
 /** How long a chat that arrived live keeps its highlight. */
 const FRESH_MS = 2400;
+const NO_FOLDERS = { archived: { count: 0, unread: 0 }, requests: { count: 0 } };
 
 /** The signed-in person's chats, kept current by the sync engine. */
 @Injectable({ providedIn: 'root' })
@@ -19,18 +20,34 @@ export class ChatsStore {
   readonly next = signal<ChatCursor | null>(null);
   /** The same for the Archived folder; `undefined` until it's first opened. */
   readonly nextArchived = signal<ChatCursor | null | undefined>(undefined);
-  /** What the folder rows above the list show. */
-  readonly folders = signal({ archived: { count: 0, unread: 0 } });
+  /** The same for Message requests. */
+  readonly nextRequests = signal<ChatCursor | null | undefined>(undefined);
+  /** The server's numbers for the folder rows above the list. */
+  readonly folders = signal(NO_FOLDERS);
   /** Chats that arrived live this session, highlighted briefly. */
   readonly fresh = signal(new Set<number>());
 
-  /**
-   * Every chat in your lists, archived included (search uses these). Deleted chats stay on the
-   * device, out of sight, so a new message can bring them back.
-   */
-  readonly chats = computed(() =>
+  /** Deleted chats stay on the device, out of sight, so a new message can bring them back. */
+  private readonly visible = computed(() =>
     [...this.byId().values()].filter((chat) => !isHidden(chat)).sort(byActivity),
   );
+  /**
+   * Every chat in your lists, archived included (search and contacts use these). Message requests
+   * aren't yours until you accept them.
+   */
+  readonly chats = computed(() => this.visible().filter((chat) => !isRequest(chat)));
+  readonly requestChats = computed(() =>
+    this.visible().filter((chat) => isRequest(chat) && !chat.me.blocked),
+  );
+  /** Exact once every request is on the device; until then, at least what the server counted. */
+  readonly requestCount = computed(() =>
+    this.nextRequests() === null
+      ? this.requestChats().length
+      : Math.max(this.folders().requests.count, this.requestChats().length),
+  );
+  private readonly requestsSeen = signal(0);
+  /** A request, or another message in one, arrived since you last opened the folder here. */
+  readonly hasNewRequests = computed(() => newestMessage(this.requestChats()) > this.requestsSeen());
   /** The main list: not archived; pinned first. */
   readonly mainChats = computed(() =>
     this.chats()
@@ -54,13 +71,14 @@ export class ChatsStore {
   readonly selfChat = computed(() => this.chats().find((chat) => chat.kind === 'self'));
 
   directWith(userId: number): Chat | undefined {
-    return this.chats().find(
+    return this.visible().find(
       (chat) => chat.kind === 'direct' && chat.members.some((m) => m.Id === userId),
     );
   }
 
   /** Cached chats, shown before the server answers. */
-  restore(chats: Chat[]) {
+  restore(chats: Chat[], requestsSeen = 0) {
+    this.requestsSeen.set(requestsSeen);
     this.byId.set(new Map(chats.map((chat) => [chat.id, chat])));
     this.loaded.set(chats.length > 0);
   }
@@ -69,6 +87,7 @@ export class ChatsStore {
   replace(chats: Chat[], next: ChatCursor | null) {
     this.byId.set(new Map(chats.map((chat) => [chat.id, chat])));
     this.next.set(next);
+    this.nextRequests.set(undefined);
     this.loaded.set(true);
     void this.db.replaceChats(chats);
   }
@@ -106,6 +125,20 @@ export class ChatsStore {
   appendArchived(chats: Chat[], next: ChatCursor | null) {
     this.upsert(chats);
     this.nextArchived.set(next);
+  }
+
+  appendRequests(chats: Chat[], next: ChatCursor | null) {
+    this.upsert(chats);
+    this.nextRequests.set(next);
+  }
+
+  /** The Message requests folder is on screen: nothing in it is new any more. */
+  markRequestsSeen() {
+    const newest = newestMessage(this.requestChats());
+    if (newest > this.requestsSeen()) {
+      this.requestsSeen.set(newest);
+      void this.db.setRequestsSeen(newest);
+    }
   }
 
   /**
@@ -188,7 +221,7 @@ export class ChatsStore {
 
   /** A name, photo or bio changed: update every copy we hold. */
   applyUser(user: IUser) {
-    const affected = this.chats().filter(
+    const affected = [...this.byId().values()].filter(
       (chat) =>
         chat.members.some((m) => m.Id === user.Id) || chat.lastMessage?.sender?.Id === user.Id,
     );
@@ -199,7 +232,9 @@ export class ChatsStore {
     this.byId.set(new Map());
     this.next.set(null);
     this.nextArchived.set(undefined);
-    this.folders.set({ archived: { count: 0, unread: 0 } });
+    this.nextRequests.set(undefined);
+    this.requestsSeen.set(0);
+    this.folders.set(NO_FOLDERS);
     this.loaded.set(false);
     this.fresh.set(new Set());
   }
@@ -216,4 +251,8 @@ export class ChatsStore {
       FRESH_MS,
     );
   }
+}
+
+function newestMessage(chats: Chat[]): number {
+  return Math.max(0, ...chats.map((chat) => chat.lastMessage?.id ?? 0));
 }

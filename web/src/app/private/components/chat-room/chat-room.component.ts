@@ -28,7 +28,8 @@ import { AvatarComponent } from '../../../shared/avatar/avatar.component';
 import { IconComponent } from '../../../shared/icon/icon.component';
 import { InitialsPipe, TonePipe } from '../../../shared/pipes/avatar.pipes';
 import { DisplayNamePipe } from '../../../shared/pipes/display-name.pipe';
-import { chatPartner, chatTitle, composerNotice, draftTarget, personName, systemText } from '../../helpers/chat-display';
+import { chatPartner, chatTitle, composerNotice, draftTarget, isRequest, personName, systemText } from '../../helpers/chat-display';
+import { RequestActionsComponent } from '../request-actions/request-actions.component';
 import { GroupInfoComponent } from '../group-info/group-info.component';
 import { ChatService, ConnectionState } from '../../services/chat.service';
 import { MessagesStore } from '../../state/messages.store';
@@ -76,6 +77,7 @@ export type StreamRow =
   host: { '(keydown.escape)': 'onEscape($event)' },
   imports: [
     GroupInfoComponent,
+    RequestActionsComponent,
     ConfirmDialogComponent,
     MessageInfoComponent,
     IconComponent,
@@ -126,6 +128,22 @@ export class ChatRoomComponent implements AfterViewInit {
   readonly showingGroup = signal(false);
   /** Set when you can't write here; it replaces the composer. */
   readonly notice = computed(() => composerNotice(this.chat()));
+
+  /** This chat, while it's a message request you haven't accepted. */
+  readonly request = computed(() => {
+    const chat = this.chat();
+    return chat.id !== undefined && isRequest(chat) ? chat : null;
+  });
+  /** You blocked the other person: Unblock takes the composer's place. */
+  readonly blocked = computed(() => {
+    const chat = this.chat();
+    return chat.id !== undefined
+      ? !!chat.me.blocked
+      : this.chatService.blockedIds().has(this.partner()?.Id);
+  });
+  readonly unblocking = signal(false);
+  /** There's a composer to reply or edit in. */
+  readonly canWrite = computed(() => !this.request() && !this.blocked() && !this.notice());
 
   readonly otherMembers = computed(() => this.chat().members.filter((u) => u.Id !== this.me().Id));
   readonly onlineOthers = computed(() =>
@@ -233,6 +251,12 @@ export class ChatRoomComponent implements AfterViewInit {
     }
     const partner = this.partner();
     if (partner) {
+      if (this.blocked()) {
+        return 'Blocked';
+      }
+      if (this.request()) {
+        return `@${partner.username} · Not in your contacts`;
+      }
       const online = this.onlineIds().has(partner.Id!) || partner.online;
       return `@${partner.username} · ${online ? 'online' : 'offline'}`;
     }
@@ -286,6 +310,16 @@ export class ChatRoomComponent implements AfterViewInit {
       onCleanup(() => this.chatService.closeChat(id));
     });
 
+    // Accepted while it's open: Accept has gone and the composer is in its place.
+    let waiting: number | undefined;
+    effect(() => {
+      const requestId = this.request()?.id;
+      if (waiting !== undefined && requestId === undefined && this.chatId() === waiting) {
+        this.focusComposer();
+      }
+      waiting = requestId;
+    });
+
     // New messages: follow them when at the bottom, otherwise count them; mark them read.
     effect(() => {
       const messages = this.history()?.messages ?? [];
@@ -294,7 +328,7 @@ export class ChatRoomComponent implements AfterViewInit {
     });
 
     this.chatService.typing.pipe(takeUntilDestroyed()).subscribe(({ chatId, user }) => {
-      if (chatId !== this.chatId() || user.Id === this.me().Id) {
+      if (chatId !== this.chatId() || user.Id === this.me().Id || this.blocked()) {
         return;
       }
       clearTimeout(this.typingTimers.get(user.Id));
@@ -345,6 +379,7 @@ export class ChatRoomComponent implements AfterViewInit {
   /** Your own text message, stored, and under 15 minutes old. */
   canEdit(message: ShownMessage): boolean {
     return (
+      this.canWrite() &&
       message.id !== undefined &&
       message.kind !== 'system' &&
       !message.deleted &&
@@ -451,6 +486,22 @@ export class ChatRoomComponent implements AfterViewInit {
       this.resizeComposer();
       this.composer()?.nativeElement.focus();
     });
+  }
+
+  async unblock() {
+    const person = this.partner();
+    if (person?.Id === undefined) {
+      return;
+    }
+    this.unblocking.set(true);
+    const error = await this.chatService.setBlocked(person.Id, false);
+    this.unblocking.set(false);
+    if (error) {
+      this.toast.error(error);
+    } else {
+      this.toast.show(`You unblocked @${person.username}.`);
+      this.focusComposer();
+    }
   }
 
   get canSend(): boolean {
@@ -588,6 +639,9 @@ export class ChatRoomComponent implements AfterViewInit {
   // ---- Selecting messages ---------------------------------------------------------------------
 
   startSelecting(messageId?: number) {
+    if (this.request()) {
+      return;
+    }
     this.selecting.set(true);
     if (messageId !== undefined) {
       this.picked.set(new Set([messageId]));
