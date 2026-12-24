@@ -28,8 +28,8 @@
         </section>
       }
       <app-notify-banner [hasChats]="chats().length > 0" />
-      <app-chat-search [chats]="chats()" [me]="user()" [onlineIds]="onlineIds()" (activeChange)="searching.set($event)"
-      (openChat)="selectChat($event)" (openPerson)="openPerson($event)" (openNotes)="openPerson(user())" />
+      <app-chat-search [chats]="chats()" [me]="user()" [onlineIds]="onlineIds()" [connected]="connection() === 'online'"
+      (activeChange)="searching.set($event)" (openGroup)="openGroup($event)" (openPerson)="openPerson($event)" (openNotes)="openPerson(user())" />
       <app-chat-list [hidden]="searching()" [me]="user()" [selectedChatId]="selectedChatId()" [onlineIds]="onlineIds()"
         (open)="selectChat($event)" (closeSelected)="closeChat()" />
       <button type="button" class="fab" (click)="openCompose()" aria-label="New message">

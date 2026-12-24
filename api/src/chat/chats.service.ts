@@ -1044,8 +1044,10 @@ export class ChatsService {
       };
     }
     const like = needle.replace(/[\\%_]/g, (c) => `\\${c}`);
-    // Short searches match the start of a username only; longer ones match anywhere.
-    const wide = needle.length >= 3;
+    // Among everyone, short searches match the start of a username only; longer ones match
+    // anywhere. Your contacts are few enough to match anywhere from the first letter.
+    const sharing = `SELECT y."userId" FROM chat_member x JOIN chat_member y ON y."chatId" = x."chatId"
+                      WHERE x."userId" = $1 AND x.status = 'active' AND y.status = 'active'`;
     const people = (contact: boolean) =>
       this.dataSource.query(
         `SELECT u."Id", u.username, u."displayName", u."avatarUrl",
@@ -1054,14 +1056,12 @@ export class ChatsService {
           WHERE u."Id" <> $1
             AND NOT EXISTS (SELECT 1 FROM block b WHERE (b."blockerId" = $1 AND b."blockedId" = u."Id")
                                                       OR (b."blockerId" = u."Id" AND b."blockedId" = $1))
-            AND EXISTS (SELECT 1 FROM chat_member x JOIN chat_member y ON y."chatId" = x."chatId"
-                         WHERE x."userId" = $1 AND y."userId" = u."Id"
-                           AND x.status = 'active' AND y.status = 'active') = $4
+            AND ${contact ? `u."Id" IN (${sharing})` : `NOT EXISTS (${sharing} AND y."userId" = u."Id")`}
             AND (u."usernameKey" LIKE $2 || '%'
                  OR ($3 AND (u."usernameKey" LIKE '%' || $2 || '%' OR lower(u."displayName") LIKE '%' || $2 || '%')))
           ORDER BY (u."usernameKey" LIKE $2 || '%') DESC, u."usernameKey"
           LIMIT ${limit + 1}`,
-        [userId, like, wide, contact],
+        [userId, like, contact || needle.length >= 3],
       );
     const [contacts, strangers, groups]: Record<string, unknown>[][] =
       await Promise.all([
