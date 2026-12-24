@@ -47,6 +47,7 @@ import {
   sessionCookieOptions,
 } from './session-cookie';
 import { SessionsService } from './sessions.service';
+import { SignInLimiter, TooManySignInsError } from './sign-in-limiter';
 
 /** Long enough to type a password at Heimdall, short enough that a stale one is useless. */
 const OIDC_TRANSACTION_MS = 10 * 60 * 1000;
@@ -69,6 +70,7 @@ export class AuthController {
     private readonly heimdall: HeimdallOidcProvider,
     private readonly identities: IdentitiesService,
     private readonly sessions: SessionsService,
+    private readonly limiter: SignInLimiter,
     @Inject(UserToken) private readonly userService: IUserService,
   ) {}
 
@@ -92,7 +94,17 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
+    const address = req.ip ?? '';
+    try {
+      this.limiter.attempt(credentials.email, address);
+    } catch (error) {
+      if (error instanceof TooManySignInsError) {
+        res.setHeader('Retry-After', error.retryAfter);
+      }
+      throw error;
+    }
     const user = await this.signInOrRefuse(this.local, credentials);
+    this.limiter.succeeded(credentials.email, address);
     await this.startSession(user.Id, this.local.name, req, res);
     return this.userService.getOwnProfile(user.Id);
   }
