@@ -439,6 +439,12 @@ Quiet, solid and compact.
 - Delete opens the confirmation dialog with a radio choice, Delete for me / Delete for everyone, when everyone is allowed (all yours and under 15 minutes, or you run the group; everyone is preselected). Otherwise it deletes for you and says so.
 - Tombstones read "You deleted this message", "Deleted by an admin" or "This message was deleted", in italics without a tick; the list preview uses the same words.
 
+### Search in Chat
+- **Bar:** replaces the room header: a 44px input shape with an 18px search icon and a tabular "3 of 17", then 40px icon buttons for older, newer, the results list and close. At either end the arrow dims to 40% but keeps focus. A 13px muted line below says what was searched, with "Search older messages" as a 600 link. On phones the count moves to that line.
+- **Highlights:** matched words take an 18% indigo wash on incoming bubbles and a 28% black one on your own. The current match is solid: indigo with white text on incoming bubbles, white with indigo text on your own.
+- **Results:** a 320px column beside the messages from 1200px, over them below that. Rows are 8px padded at 10px radius: an sm avatar, the 600 name, a 12px date and a two-line 13px snippet with the match in bold. The current row fills Indigo Wash.
+- Esc closes the list where it covers the messages, then the search, and focus returns to the header's Search button.
+
 ### Message Info
 - A right drawer like the profile drawer (360px, Float shadow over the Scrim): your message as an own bubble with its full date, then "Read by N of M" (avatar, name, time), "Delivered to" and "Waiting". Readers who don't share receipts are counted in a muted line, never named. A direct chat shows just Delivered and Read with their times. Esc or the scrim closes it and focus returns.
 
