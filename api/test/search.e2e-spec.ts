@@ -93,6 +93,21 @@ describe('grouped search', () => {
     expect(all.hasMore.people).toBe(false);
   });
 
+  it('finds contacts by any part of their name from the first letters, but not strangers', async () => {
+    for (const account of [ally, await register(t.base, 'sea.zed')]) {
+      const changed = await api(t.base, account.cookie, '/users/me', {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ displayName: 'Quill Xu' }),
+      });
+      expect(changed.ok).toBe(true);
+    }
+    const found = await search('xu');
+    expect(names(found.contacts)).toEqual(['sea.ally']);
+    expect(found.people).toEqual([]);
+    expect(names((await search('quill')).people)).toEqual(['sea.zed']);
+  });
+
   it('hides people you blocked, and anyone who blocked you', async () => {
     const pest = await register(t.base, 'blk.pest');
     const shy = await register(t.base, 'blk.shy');

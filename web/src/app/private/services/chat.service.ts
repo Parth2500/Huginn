@@ -419,6 +419,18 @@ export class ChatService {
     return { partner: result.partner, chat: result.chat };
   }
 
+  /** Makes sure a chat is on this device, such as a group found by search but not loaded yet. */
+  async ensureChat(chatId: number): Promise<boolean> {
+    if (this.chats.get(chatId)) {
+      return true;
+    }
+    const error = await this.fetchChat(chatId, false);
+    if (error) {
+      this.reportFailure(error, "Couldn't open that chat.");
+    }
+    return !error;
+  }
+
   async createGroup(input: { title: string; description?: string; memberIds: number[] }) {
     const result = await this.socket.request<{ chat: Chat }>('group.create', input);
     if (!result.ok) {
@@ -770,12 +782,13 @@ export class ChatService {
   }
 
   /** A chat this device didn't know about (for example, missed while offline). */
-  private async fetchChat(chatId: number, fresh = true) {
+  private async fetchChat(chatId: number, fresh = true): Promise<string | null> {
     const result = await this.socket.request<{ chat: Chat }>('chat.get', { chatId });
     if (result.ok) {
       this.chats.upsert([result.chat], { fresh });
       this.outboxFollows(result.chat);
     }
+    return result.ok ? null : result.error;
   }
 
   /** Re-requests the open chat's newest page (and rejoins its channel after a reconnect). */
