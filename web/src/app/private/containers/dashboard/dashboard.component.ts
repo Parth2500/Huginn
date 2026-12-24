@@ -253,6 +253,13 @@ export class DashboardComponent {
     this.selection.set({ chatId: chat.id });
   }
 
+  /** A group from search, which may be further down the list than this device has loaded. */
+  async openGroup(chatId: number) {
+    if (await this.chatService.ensureChat(chatId)) {
+      this.showChat(chatId);
+    }
+  }
+
   private showChat(chatId: number) {
     if (chatId) {
       this.closePanels();
@@ -268,7 +275,7 @@ export class DashboardComponent {
     this.closePanels();
     // The tab bar only shows over a list or your profile, so nothing should stay open behind it.
     this.selection.set(null);
-    this.searching.set(false);
+    this.chatSearch()?.clear();
     this.tab.set(tab);
     if (this.router.url.includes('profile')) {
       void this.router.navigate(['/private/dashboard']);

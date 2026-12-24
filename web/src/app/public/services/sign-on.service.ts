@@ -1,6 +1,7 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { catchError, map, Observable, of, throwError } from 'rxjs';
+import { SearchAnswer } from 'src/app/models/search.interface';
 import { IUser } from 'src/app/models/user.interface';
 import { ISignOnService } from './iservices/sign-on.service.interface';
 
@@ -54,5 +55,10 @@ export class SignOnService implements ISignOnService {
     return this.httpService
       .get<IUser[]>('api/users/search', { params: { q: query } })
       .pipe(map((users) => (Array.isArray(users) ? users : [])));
+  }
+
+  /** Your contacts, your groups and new people, up to `limit` of each (architecture.md §6.2). */
+  search(query: string, limit: number): Observable<SearchAnswer> {
+    return this.httpService.get<SearchAnswer>('api/search', { params: { q: query, limit } });
   }
 }

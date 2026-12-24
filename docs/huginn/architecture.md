@@ -370,7 +370,10 @@ to everyone.
 - **people:** everyone else, excluding blocked users in both directions
 
 It's the same index-only search as today: a prefix step, then trigram, joined to `chat_member`
-for the contact and group checks.
+for the contact and group checks. New people match anywhere in a name from three characters, and
+only the start of a username before that; contacts are few enough to match anywhere from the first
+character. "Show all" repeats the request with `limit=50`, the most it returns. While it waits, or
+when the server can't be reached, the web app answers contacts and groups from its own chats.
 
 ## 7. End-to-end encryption (Phase 2)
 
