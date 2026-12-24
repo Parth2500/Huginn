@@ -1,5 +1,5 @@
 import { Page, expect, test } from '@playwright/test';
-import { DESKTOP, bubble, composer, connect, join, longPress, reload, say } from './helpers';
+import { DESKTOP, bubble, composer, connect, join, longPress, reload, say, sent } from './helpers';
 
 /** What you can do to a message (product-spec.md §3.2–3.6), between real browsers. */
 
@@ -30,6 +30,7 @@ test('a reply quotes the message, and the quote leads back to it', async ({ brow
   await expect(composer(me.page, friend)).toBeFocused();
   await me.page.keyboard.type('at the bridge');
   await me.page.keyboard.press('Enter');
+  await sent(me.page, 'at the bridge');
   await expect(me.page.getByText(`Replying to ${friend.username} ·`)).toHaveCount(0);
 
   const quote = bubble(friend.page, 'at the bridge').getByRole('button', {
@@ -44,6 +45,7 @@ test('a reply quotes the message, and the quote leads back to it', async ({ brow
   await expect(composer(me.page, friend)).toBeFocused();
   await me.page.keyboard.type('the end');
   await me.page.keyboard.press('Enter');
+  await sent(me.page, 'the end');
   const back = bubble(me.page, 'the end').getByRole('button', { name: /^Replying to You: a long story/ });
   await expect(back).toBeInViewport();
   await expect(original).not.toBeInViewport();

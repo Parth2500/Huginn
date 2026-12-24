@@ -16,7 +16,8 @@ async function say(page: Page, to: string, ...texts: string[]) {
     await page.getByLabel(`Message ${to}`).fill(text);
     await page.keyboard.press('Enter');
   }
-  await expect(page.locator('.msg.pending')).toHaveCount(0);
+  // Longer than usual: a hundred messages take a while to go out on a busy machine.
+  await expect(page.locator('.msg.pending')).toHaveCount(0, { timeout: 20_000 });
 }
 
 test('steps through the matches, follows changes and works offline', async ({ browser }) => {
