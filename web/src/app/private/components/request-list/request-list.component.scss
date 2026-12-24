@@ -1,0 +1,56 @@
+:host { display: block; }
+
+.note { margin: 0 8px 12px; font-size: 13px; color: var(--side-text-2); }
+
+ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+
+.card {
+  display: grid;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-m);
+  background: var(--side-bg-2);
+  &.active { border-color: var(--accent); }
+}
+
+.who {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  &:hover .name { text-decoration: underline; text-underline-offset: 3px; }
+}
+
+.lines { display: grid; min-width: 0; }
+.name, .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.name { font-weight: 600; }
+.sub { font-size: 13px; color: var(--side-text-2); }
+
+.message {
+  max-height: 160px;
+  overflow-y: auto;
+  font-size: 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.show {
+  min-height: 32px;
+  border: 1px solid var(--side-line);
+  border-radius: var(--radius-m);
+  background: transparent;
+  color: var(--side-text);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  &:hover { background: var(--side-line); }
+}
+@media (hover: none) { .show { min-height: 44px; } }

@@ -147,8 +147,12 @@ divider.
 ### 2.5 Message requests view
 
 - Each request shows the sender's profile card (photo, names, "Not in your contacts") and a
-  preview of their first message, behind a "Show message" tap.
-- Actions: **Accept**, **Delete**, **Block**. Accepting moves the chat to the main list.
+  preview of their latest message, behind a "Show message" tap.
+- Actions: **Accept**, **Delete**, **Block**. Accepting moves the chat to the main list. Delete and
+  Block ask first.
+- Built on the web 2026-12-23: the card's name opens the request in the conversation pane, where the
+  sender's card opens the stream and the three actions replace the composer. The folder row's dot
+  means a message arrived since the folder was last opened on this device.
 
 ### 2.6 Search results
 

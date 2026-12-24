@@ -118,6 +118,17 @@ cd api && pnpm run test:e2e  # API end-to-end tests against Postgres (see api/te
 cd web && pnpm test          # component tests (Vitest)
 ```
 
+Browser tests (Playwright) run the built API and the web app on ports 3000 and 4200, against a
+`huginn_e2e` database they recreate every time (set `E2E_DATABASE_URL` to use another server). Stop
+the development servers first:
+
+```
+docker compose up -d postgres
+cd api && pnpm run build
+cd web && pnpm exec playwright install chromium-headless-shell   # once
+cd web && pnpm run e2e
+```
+
 ## Hosting it
 
 `docker-compose.prod.yml` runs the built app, the API and Postgres, listening on

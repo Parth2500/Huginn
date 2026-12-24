@@ -15,6 +15,7 @@ const me: MyChatState = {
   lastReadMessageId: 0,
   clearedBeforeMessageId: 0,
   hiddenAt: null,
+  blocked: false,
 };
 
 const message = (id: number, createdAt: string): ChatMessage => ({
@@ -48,7 +49,7 @@ const chat: Chat = {
   policies: { editInfo: 'admins', addMember: 'admins', send: 'all' },
 };
 
-describe('ChatsStore: clear and delete', () => {
+describe('ChatsStore', () => {
   let store: ChatsStore;
 
   beforeEach(() => {
@@ -56,7 +57,11 @@ describe('ChatsStore: clear and delete', () => {
       providers: [
         {
           provide: LocalDb,
-          useValue: { putChats: async () => undefined, replaceChats: async () => undefined },
+          useValue: {
+            putChats: async () => undefined,
+            replaceChats: async () => undefined,
+            setRequestsSeen: async () => undefined,
+          },
         },
       ],
     });
@@ -78,5 +83,33 @@ describe('ChatsStore: clear and delete', () => {
     store.applyMessage(message(6, '2026-10-21T09:00:00Z'), true);
     expect(store.mainChats().map((c) => c.id)).toEqual([9]);
     expect(store.get(9)?.unreadCount).toBe(1);
+  });
+
+  it('keeps a request out of your chats, contacts and unread count until you accept it', () => {
+    store.upsert([{ ...chat, id: 10, me: { ...me, status: 'request' } }]);
+    expect(store.chats().map((c) => c.id)).toEqual([9]);
+    expect(store.mainChats().map((c) => c.id)).toEqual([9]);
+    expect(store.requestChats().map((c) => c.id)).toEqual([10]);
+    expect(store.totalUnread()).toBe(2);
+
+    store.applyState(10, me, 0);
+    expect(store.mainChats().map((c) => c.id)).toEqual([10, 9]);
+    expect(store.requestChats()).toEqual([]);
+  });
+
+  it('counts requests from the server until they are all on the device', () => {
+    store.folders.set({ archived: { count: 0, unread: 0 }, requests: { count: 3 } });
+    expect(store.requestCount()).toBe(3);
+    store.appendRequests([{ ...chat, id: 10, me: { ...me, status: 'request' } }], null);
+    expect(store.requestCount()).toBe(1);
+  });
+
+  it('marks requests as new until the folder is opened, and again for a newer message', () => {
+    store.upsert([{ ...chat, me: { ...me, status: 'request' } }]);
+    expect(store.hasNewRequests()).toBe(true);
+    store.markRequestsSeen();
+    expect(store.hasNewRequests()).toBe(false);
+    store.applyMessage(message(6, '2026-10-21T09:00:00Z'), false);
+    expect(store.hasNewRequests()).toBe(true);
   });
 });

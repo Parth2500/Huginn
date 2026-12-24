@@ -1,0 +1,21 @@
+:host { display: block; }
+
+.buttons { display: flex; gap: 8px; width: min(420px, 100%); }
+.btn { flex: 1 1 0; min-width: 0; padding: 0 8px; }
+.danger { color: var(--danger); }
+
+/* On the slate rail, in both themes. */
+:host(.on-rail) {
+  .btn { height: 36px; font-size: 14px; }
+  .btn-secondary {
+    border-color: var(--side-line);
+    background: transparent;
+    color: var(--side-text);
+    &:hover:not(:disabled) { background: var(--side-line); }
+  }
+  .danger { color: #fca5a5; }
+}
+
+@media (hover: none) {
+  :host(.on-rail) .btn { height: 44px; }
+}
