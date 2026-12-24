@@ -107,6 +107,16 @@
   .msg.own & { color: var(--on-accent); }
 }
 
+/* Search matches: a wash on the words, and a stronger one on the match being looked at. */
+mark {
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: inherit;
+  .msg.own & { background: rgba(0, 0, 0, 0.28); }
+  .msg.found & { background: var(--accent); color: var(--on-accent); }
+  .msg.own.found & { background: #fff; color: #3730a3; }
+}
+
 .state {
   display: inline-flex;
   app-icon { width: 14px; height: 14px; }

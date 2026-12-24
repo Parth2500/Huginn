@@ -1,0 +1,49 @@
+/* Beside the messages where there's room; over them otherwise. */
+:host {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--surface);
+}
+
+ol { margin: 0; padding: 8px; list-style: none; }
+
+button {
+  display: flex;
+  gap: 12px;
+  width: 100%;
+  padding: 8px;
+  border: 0;
+  border-radius: var(--radius-m);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  app-avatar { --ring: var(--surface); }
+  &:hover { background: var(--surface-2); }
+  &[aria-current] { background: var(--accent-soft); }
+}
+
+.words { flex: 1; min-width: 0; }
+.top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.name { min-width: 0; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+time { flex: none; color: var(--text-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+.snippet {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  b { color: var(--text); font-weight: 700; }
+}
+p { padding: 16px 20px; color: var(--text-2); font-size: 14px; }
+
+@media (min-width: 1200px) {
+  :host { position: static; flex: none; width: 320px; border-left: 1px solid var(--line); }
+}

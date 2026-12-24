@@ -1,0 +1,72 @@
+:host { display: block; flex: none; border-bottom: 1px solid var(--line); background: var(--surface); }
+
+.bar { display: flex; align-items: center; gap: 4px; height: 64px; padding: 0 12px 0 20px; }
+
+.field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  margin-right: 8px;
+  padding: 0 14px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-m);
+  background: var(--surface);
+  > app-icon { width: 18px; height: 18px; flex: none; color: var(--text-2); }
+  input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    outline: none;
+    &::placeholder { color: var(--text-2); opacity: 1; }
+    &::-webkit-search-cancel-button { display: none; }
+  }
+  &:focus-within { border-color: var(--accent); outline: 3px solid var(--accent-soft); outline-offset: 0; }
+}
+
+.count { flex: none; color: var(--text-2); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.count.phone { display: none; margin-right: 4px; color: var(--text); font-weight: 600; }
+
+.icon-btn { color: var(--text-2); }
+.icon-btn[aria-disabled='true'] { opacity: 0.4; cursor: default; }
+.icon-btn[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent-ink); }
+
+.scope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+  min-height: 32px;
+  padding: 0 20px 8px;
+  color: var(--text-2);
+  font-size: 13px;
+  p { min-width: 0; overflow-wrap: anywhere; }
+  .spinner { display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: -1px; }
+}
+
+.link {
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--link);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  &:hover { text-decoration: underline; text-underline-offset: 2px; }
+  &:disabled { color: var(--text-2); cursor: progress; }
+}
+
+@media (max-width: 767px) {
+  .bar { gap: 0; padding: 0 4px 0 12px; }
+  .field { margin-right: 4px; .count { display: none; } }
+  .count.phone { display: inline; }
+  .scope { padding: 0 12px 8px; }
+}

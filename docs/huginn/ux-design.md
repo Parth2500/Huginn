@@ -304,6 +304,10 @@ Delete message?
   - "No messages match 'deploy'"
   - "Showing results from messages on this device · Search older messages", which loads more
     history
+- Built on the web 2026-12-24: a line under the field says how far back the search went and offers
+  "Search older messages". The results list sits beside the messages from 1200px wide; below that
+  the list button opens it over them. Enter and ↑ go to the older match, Shift+Enter and ↓ to the
+  newer one. "Search older messages" reads up to 10 pages, stopping at the first new match.
 
 ---
 

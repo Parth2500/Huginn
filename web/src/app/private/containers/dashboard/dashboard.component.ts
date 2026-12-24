@@ -138,6 +138,7 @@ export class DashboardComponent {
 
   private readonly createRoom = viewChild(CreateRoomComponent);
   private readonly chatList = viewChild(ChatListComponent);
+  private readonly chatRoom = viewChild(ChatRoomComponent);
   private readonly chatSearch = viewChild(ChatSearchComponent);
   /** Nothing to list yet: a phone shows the start guide in the list's place. */
   readonly emptyStart = computed(
@@ -158,7 +159,7 @@ export class DashboardComponent {
     const group = this.creating() ? this.createRoom() : undefined;
     // The name step, and a spare for a group with picks, which asks before it closes.
     const extra = (group?.step() === 'name' ? 1 : 0) + (group?.hasPicks() ? 1 : 0);
-    const panel = this.profileUser() ? 1 : 0;
+    const panel = (this.profileUser() ? 1 : 0) + (this.chatRoom()?.backLayers() ?? 0);
     const list = people ? 0 : (this.chatList()?.backLayers() ?? 0) + (this.searching() ? 1 : 0);
     return this.phone.matches ? people + screen + extra + panel + list : 0;
   });
@@ -245,7 +246,9 @@ export class DashboardComponent {
         this.closeSettings();
       }
     } else if (this.openChat()) {
-      this.closeChat();
+      if (!this.chatRoom()?.closeSearchLayer()) {
+        this.closeChat();
+      }
     } else if (this.searching()) {
       this.chatSearch()?.clear();
     } else if (this.chatList()?.backLayers()) {
