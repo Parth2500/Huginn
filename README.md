@@ -118,7 +118,8 @@ cd api && pnpm run test:e2e  # API end-to-end tests against Postgres (see api/te
 cd web && pnpm test          # component tests (Vitest)
 ```
 
-Browser tests (Playwright) run the built API and the web app on ports 3000 and 4200, against a
+Browser tests (Playwright) run the built API and the web app on ports 3000 and 4200 (3001 lets a test
+restart the API), against a
 `huginn_e2e` database they recreate every time (set `E2E_DATABASE_URL` to use another server). Stop
 the development servers first:
 

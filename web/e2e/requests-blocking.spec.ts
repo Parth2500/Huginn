@@ -1,9 +1,8 @@
 import { Page, expect, test } from '@playwright/test';
-import { bubble, chatRow, join, openApp, openChatWith, requestsRow, sendTo } from './helpers';
+import { DESKTOP, bubble, chatRow, join, openApp, openChatWith, requestsRow, sendTo } from './helpers';
 
 /** Message requests and blocking (product-spec.md §2.3 and §5.2), between real browsers. */
 
-const DESKTOP = { viewport: { width: 1440, height: 900 }, hasTouch: false };
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: true });
 const dialog = (page: Page) => page.getByRole('dialog', { name: /\?$/ });
 
