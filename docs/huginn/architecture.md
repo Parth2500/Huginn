@@ -130,6 +130,9 @@ sessions nor the rest of the app depend on which one signed someone in.
   provider and `providerData`. Sessions end after 30 days unused or 90 days in all. HTTP requests
   and the Socket.IO handshake both read the cookie, so the app, API and socket share one origin.
   Sign-out deletes the session and disconnects its sockets.
+- **Password guessing:** `POST /api/auth/login` answers 429 with `Retry-After` after 10 wrong
+  passwords for one email or 50 from one address, within 15 minutes (`sign-in-limiter.ts`). The
+  counts live in the API process, so they move to Redis when there is a second API server.
 - **Cross-site requests:** non-GET requests and socket handshakes whose `Origin` isn't in
   `APP_ORIGINS`, or that say `Sec-Fetch-Site: cross-site`, are refused.
 - **Heimdall-only later:** once Heimdall has registration and verified emails, local sign-up can
@@ -367,7 +370,10 @@ to everyone.
 - **people:** everyone else, excluding blocked users in both directions
 
 It's the same index-only search as today: a prefix step, then trigram, joined to `chat_member`
-for the contact and group checks.
+for the contact and group checks. New people match anywhere in a name from three characters, and
+only the start of a username before that; contacts are few enough to match anywhere from the first
+character. "Show all" repeats the request with `limit=50`, the most it returns. While it waits, or
+when the server can't be reached, the web app answers contacts and groups from its own chats.
 
 ## 7. End-to-end encryption (Phase 2)
 

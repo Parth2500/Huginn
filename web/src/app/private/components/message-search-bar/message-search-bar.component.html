@@ -1,0 +1,54 @@
+<div class="bar" role="search" aria-label="This chat">
+  <div class="field">
+    <app-icon name="search" />
+    <input #field type="search" [value]="search.term()" (input)="search.find(field.value)" (keydown)="onKeydown($event)"
+      aria-label="Search in this chat" placeholder="Search in this chat" maxlength="100" autocomplete="off"
+      autocapitalize="off" spellcheck="false" enterkeyhint="search" />
+    @if (search.matches().length) {
+      <span class="count" aria-hidden="true">{{ search.index() + 1 }} of {{ search.matches().length }}</span>
+    }
+  </div>
+  <!-- At either end the buttons stay focusable, so stepping with the keyboard never loses its place. -->
+  <button type="button" class="icon-btn" (click)="search.step(1)" [attr.aria-disabled]="atOldest()" aria-label="Older match"
+    title="Older match (Enter)">
+    <app-icon name="arrow-up" />
+  </button>
+  <button type="button" class="icon-btn" (click)="search.step(-1)" [attr.aria-disabled]="atNewest()" aria-label="Newer match"
+    title="Newer match (Shift+Enter)">
+    <app-icon name="arrow-down" />
+  </button>
+  <button #listButton type="button" class="icon-btn" (click)="toggleList.emit()" [attr.aria-pressed]="listing()"
+    aria-label="Results list" title="Results list">
+    <app-icon name="list" />
+  </button>
+  <button type="button" class="icon-btn" (click)="close.emit()" aria-label="Close search" title="Close search (Esc)">
+    <app-icon name="x" />
+  </button>
+</div>
+
+<div class="scope">
+  <p role="status">
+    @if (search.matches().length) {
+      <span class="count phone" aria-hidden="true">{{ search.index() + 1 }} of {{ search.matches().length }}</span>
+    }
+    @if (search.searchingOlder()) {
+      <span class="spinner" aria-hidden="true"></span>Searching older messages…
+    } @else if (search.olderFailed()) {
+      Couldn't load older messages. Try again when you're online.
+    } @else if (!search.query()) {
+      Searches the messages on this device.
+    } @else if (!search.ready()) {
+      Searching…
+    } @else if (!search.matches().length) {
+      No messages match “{{ search.term().trim() }}”{{ search.hasOlder() ? ' on this device' : '' }}@if (search.hasOlder() && search.since(); as since) {, back to {{ since | date: 'd MMM y' }}}.
+    } @else if (search.hasOlder()) {
+      On this device, back to {{ search.since() | date: 'd MMM y' }}.
+    } @else {
+      The whole chat was searched.
+    }
+    <span class="visually-hidden">{{ spoken() }}</span>
+  </p>
+  @if (search.query() && search.ready() && search.hasOlder() && !search.searchingOlder()) {
+    <button type="button" class="link" (click)="older.emit()" [disabled]="busy()">Search older messages</button>
+  }
+</div>

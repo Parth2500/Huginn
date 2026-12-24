@@ -1,8 +1,8 @@
 <div class="field" role="search">
   <app-icon name="search"></app-icon>
   <input #input type="search" [formControl]="query" placeholder="Search people and chats" aria-label="Search people and chats"
-    role="combobox" aria-autocomplete="list" aria-controls="chat-search-results" [attr.aria-expanded]="!!term()"
-    [attr.aria-activedescendant]="term() && results().length ? 'chat-search-' + active() : null"
+    role="combobox" aria-autocomplete="list" aria-controls="chat-search-results" [attr.aria-expanded]="rows().length > 0"
+    [attr.aria-activedescendant]="active() ? 'chat-search-' + active()!.key : null" maxlength="50"
     autocomplete="off" autocapitalize="off" spellcheck="false" (keydown)="onKeydown($event)" />
   @if (searching()) {
     <span class="spinner" aria-hidden="true"></span>
@@ -13,69 +13,67 @@
     </button>
   }
 </div>
+<p class="visually-hidden" role="status">{{ summary() }}</p>
 
 @if (term()) {
-  <div class="results" id="chat-search-results" role="listbox" aria-label="Search results">
-    @if (matchingChats().length) {
-      <p class="group-label" role="presentation">Chats</p>
-      @for (chat of matchingChats(); track chat.id; let i = $index) {
-        <div class="result" role="option" [id]="'chat-search-' + i"
-          [class.active]="active() === i" [attr.aria-selected]="active() === i" (mouseenter)="active.set(i)"
-          (mousedown)="$event.preventDefault()" (click)="pickChat(chat)">
-          @if (partner(chat); as person) {
-            <app-avatar [user]="person"
-            [online]="!!onlineIds()?.has(person.Id!)"></app-avatar>
-          } @else if (chat.kind === 'self') {
-            <span class="avatar notes"><app-icon name="bookmark"></app-icon></span>
-          } @else {
-            <img class="avatar" [src]="chat.avatarUrl || '/api/avatars/group/' + chat.id + '.svg'" alt="" />
-          }
-          <span class="lines">
-            <span class="name">{{ title(chat) }}</span>
-            <span class="sub">{{ chat.kind === 'self' ? 'Only you' : partner(chat) ? '@' + partner(chat)!.username : chat.members.length + ' members' }}</span>
-          </span>
-        </div>
-      }
-    }
-    @if (notesDraft()) {
-      @if (!matchingChats().length) {
-        <p class="group-label" role="presentation">Chats</p>
-      }
-      <div class="result" role="option" [id]="'chat-search-' + matchingChats().length"
-        [class.active]="active() === matchingChats().length" [attr.aria-selected]="active() === matchingChats().length"
-        (mouseenter)="active.set(matchingChats().length)" (mousedown)="$event.preventDefault()" (click)="pickNotes()">
-        <span class="avatar notes"><app-icon name="bookmark"></app-icon></span>
-        <span class="lines">
-          <span class="name">Notes to self</span>
-          <span class="sub">Only you</span>
-        </span>
+  <div class="results">
+    @if (failed()) {
+      <div class="none">
+        <p>{{ problem() }}</p>
+        <button type="button" class="retry" (click)="retry(); focus()">Try again</button>
       </div>
     }
-    @if (newPeople().length) {
-      <p class="group-label" role="presentation">People</p>
-      @for (user of newPeople(); track user.Id; let j = $index) {
-        <div class="result" role="option" [id]="'chat-search-' + (notesOffset() + j)"
-          [class.active]="active() === notesOffset() + j" [attr.aria-selected]="active() === notesOffset() + j"
-          (mouseenter)="active.set(notesOffset() + j)" (mousedown)="$event.preventDefault()" (click)="pickPerson(user)">
-          <app-avatar [user]="user" [online]="!!onlineIds()?.has(user.Id!)"></app-avatar>
-          <span class="lines">
-            <span class="name">{{ user | displayName }}</span>
-            <span class="sub">@{{ user.username }}{{ onlineIds()?.has(user.Id!) ? ' · online' : '' }}</span>
-          </span>
-          <app-icon class="go" name="message"></app-icon>
-        </div>
-      }
-    }
-    @if (!searching() && !failed() && results().length === 0) {
-      <p class="none" role="status">
-        No chats or people match “{{ term() }}”.
-      </p>
-    }
-    @if (failed()) {
-      <p class="none" role="status">Couldn't search people right now. Check your connection.</p>
-    }
-    @if (searching() && results().length === 0) {
-      <p class="none" role="status">Searching…</p>
+    @if (rows().length) {
+      <div id="chat-search-results" role="listbox" aria-label="Search results">
+        @for (section of sections(); track section.name) {
+          <div role="group" [attr.aria-labelledby]="'chat-search-label-' + section.name">
+            <p class="group-label" role="presentation" [id]="'chat-search-label-' + section.name">{{ section.label }}</p>
+            @for (row of section.rows; track row.key) {
+              <div class="result" role="option" [id]="'chat-search-' + row.key" [class.more]="row.kind === 'more'"
+                [class.active]="active() === row" [attr.aria-selected]="active() === row" (mousemove)="highlight(row)"
+                (mousedown)="$event.preventDefault()" (click)="choose(row)">
+                @switch (row.kind) {
+                  @case ('person') {
+                    <app-avatar [user]="row.user" [online]="!!onlineIds()?.has(row.user.Id!)"></app-avatar>
+                    <span class="lines">
+                      <span class="name">{{ row.user | displayName }}</span>
+                      <span class="sub">&#64;{{ row.user.username }}{{ onlineIds()?.has(row.user.Id!) ? ' · online' : '' }}</span>
+                    </span>
+                    @if (section.name === 'people') {
+                      <app-icon class="go" name="message"></app-icon>
+                    }
+                  }
+                  @case ('group') {
+                    <img class="avatar" [src]="row.group.avatarUrl || '/api/avatars/group/' + row.group.id + '.svg'" alt="" />
+                    <span class="lines">
+                      <span class="name">{{ row.group.title }}</span>
+                      <span class="sub">{{ groupLine(row.group) }}</span>
+                    </span>
+                  }
+                  @case ('notes') {
+                    <span class="avatar notes"><app-icon name="bookmark"></app-icon></span>
+                    <span class="lines">
+                      <span class="name">Notes to self</span>
+                      <span class="sub">Only you</span>
+                    </span>
+                  }
+                  @case ('more') {
+                    <span>Show all<span class="visually-hidden"> {{ section.label.toLowerCase() }}</span></span>
+                    <app-icon name="chevron-right"></app-icon>
+                  }
+                }
+              </div>
+            }
+          </div>
+          @if (section.more && section.rows[section.rows.length - 1].kind !== 'more') {
+            <p class="none" role="presentation">Showing the first {{ most }}. Type more to narrow it down.</p>
+          }
+        }
+      </div>
+    } @else if (searching()) {
+      <p class="none">Searching…</p>
+    } @else if (!failed()) {
+      <p class="none">{{ nothing() }}</p>
     }
   </div>
 }

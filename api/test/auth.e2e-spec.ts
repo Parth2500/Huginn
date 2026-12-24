@@ -58,6 +58,64 @@ describe('sessions', () => {
     expect((wrong.me as any).message).toBe((unknown.me as any).message);
   });
 
+  it('stops password guessing, even with guesses sent at once', async () => {
+    await register(t.base, 'gia.auth');
+    const attempt = (email: string, password: string, from: string) =>
+      fetch(`${t.base}/api/auth/login`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-forwarded-for': from,
+        },
+        body: JSON.stringify({ email, password }),
+      });
+    const guesses = await Promise.all(
+      Array.from({ length: 15 }, (_, i) =>
+        attempt('giaauth@e2e.test', `Wrong#${i}`, '203.0.113.1'),
+      ),
+    );
+    const statuses = guesses.map((g) => g.status);
+    expect(statuses.filter((s) => s === 401)).toHaveLength(10);
+    expect(statuses.filter((s) => s === 429)).toHaveLength(5);
+
+    // The right password from another address has to wait too.
+    const right = await attempt(
+      'giaauth@e2e.test',
+      'Secret#123',
+      '203.0.113.2',
+    );
+    expect(right.status).toBe(429);
+    expect(Number(right.headers.get('retry-after'))).toBeGreaterThan(0);
+    expect((await right.json()).message).toMatch(/^Too many sign-in attempts/);
+    // Everyone else can still sign in.
+    const other = await attempt(
+      'coraauth@e2e.test',
+      'Secret#123',
+      '203.0.113.1',
+    );
+    expect(other.status).toBe(200);
+  });
+
+  it('counts guesses over many emails against the address nginx reports', async () => {
+    const guess = (i: number, from: string) =>
+      fetch(`${t.base}/api/auth/login`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-forwarded-for': from,
+        },
+        body: JSON.stringify({ email: `spray${i}@e2e.test`, password: 'x' }),
+      });
+    // The left entry is what a client made up; the proxy adds the real one on the right.
+    const guesses = await Promise.all(
+      Array.from({ length: 51 }, (_, i) =>
+        guess(i, `192.0.2.${i}, 203.0.113.9, 10.89.0.1`),
+      ),
+    );
+    expect(guesses.filter((g) => g.status === 429)).toHaveLength(1);
+    expect((await guess(99, '203.0.113.10')).status).toBe(401);
+  });
+
   it('refuses requests without a valid session', async () => {
     expect((await fetch(`${t.base}/api/auth/session`)).status).toBe(401);
     expect(

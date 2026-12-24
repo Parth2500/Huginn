@@ -1,4 +1,6 @@
 :host { display: block; }
+/* The results take the chat list's place and scroll, so the field stays put. */
+:host(.open) { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 
 .field {
   position: relative;
@@ -6,6 +8,7 @@
   align-items: center;
   gap: 8px;
   height: 40px;
+  flex: none;
   margin: 12px 12px 4px;
   padding: 0 8px 0 12px;
   border: 1px solid var(--side-line);
@@ -48,7 +51,7 @@
   &:hover { background: var(--side-line); color: var(--side-text); }
 }
 
-.results { padding: 4px 8px 8px; }
+.results { flex: 1; min-height: 0; padding: 4px 8px 8px; overflow-y: auto; }
 
 .group-label {
   padding: 12px 8px 6px;
@@ -72,9 +75,31 @@
 
 .lines { display: grid; min-width: 0; flex: 1; line-height: 1.35; }
 .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sub { font-size: 13px; color: var(--side-text-2); }
+.sub { font-size: 13px; color: var(--side-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .go { width: 18px; height: 18px; color: var(--side-text-2); visibility: hidden; }
 .result.active .go { visibility: visible; }
+
+.more {
+  gap: 4px;
+  min-height: 40px;
+  font-size: 14px;
+  font-weight: 600;
+  app-icon { width: 16px; height: 16px; color: var(--side-text-2); }
+}
+
+.retry {
+  margin-top: 8px;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--side-line);
+  border-radius: var(--radius-m);
+  background: var(--side-bg-2);
+  color: var(--side-text);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  &:hover { border-color: var(--side-text-2); }
+}
 
 .none { padding: 16px 8px; font-size: 14px; color: var(--side-text-2); }
 
