@@ -1,240 +1,86 @@
-<section class="edit" aria-labelledby="edit-title">
-  <header class="edit-head">
-    <button type="button" class="icon-btn" (click)="close.emit()" aria-label="Close, back to chats">
-      <app-icon name="arrow-left" />
-    </button>
-    <h1 id="edit-title">Your profile</h1>
-  </header>
-
-  <div class="edit-body">
-    <div class="photo">
-      <div class="photo-preview">
-        <app-avatar [user]="profile ?? me()" size="xl" />
-        @if (uploading) {
-          <span class="photo-busy" aria-hidden="true"><span class="spinner"></span></span>
-        }
-      </div>
-      <div class="photo-text">
-        <p class="preview-name">{{ preview | displayName }}</p>
-        <p class="preview-handle">@{{ preview.username }}</p>
-        <div class="photo-actions">
-          <label class="btn btn-secondary" [class.disabled]="uploading">
-            <app-icon name="plus" />{{ profile?.avatarUrl ? 'Change photo' : 'Add photo' }}
-            <input type="file" accept="image/jpeg,image/png,image/webp" class="visually-hidden"
-              (change)="onPhotoChosen(fileInput)" #fileInput [disabled]="uploading" />
-          </label>
-          @if (profile?.avatarUrl) {
-            <button type="button" class="btn btn-quiet" (click)="removePhoto()" [disabled]="uploading">
-              Remove
-            </button>
-          }
-        </div>
-        <p class="field-hint">Cropped to a square. JPEG, PNG or WebP.</p>
-      </div>
-    </div>
-
-    <form class="edit-form" [formGroup]="form" (ngSubmit)="save()" novalidate>
-      @if (serverError) {
-        <div class="form-alert" role="alert">
-          <app-icon name="alert-circle" /><span>{{ serverError }}</span>
-        </div>
-      }
-
-      <div class="field">
-        <label for="profile-display">Display name <span class="optional">optional</span></label>
-        <input id="profile-display" class="input" formControlName="displayName" maxlength="40"
-          placeholder="How your name appears in chats" autocomplete="name" aria-describedby="profile-display-help" />
-        <p class="field-hint" id="profile-display-help">Shown instead of your username. Up to 40 characters.</p>
-      </div>
-
-      <div class="field">
-        <label for="profile-username">Username</label>
-        <div class="handle-input" [class.invalid]="usernameMessage.kind === 'error'">
-          <span aria-hidden="true">@</span>
-          <input id="profile-username" formControlName="username" maxlength="24" autocomplete="username"
-            autocapitalize="off" spellcheck="false" [attr.aria-invalid]="usernameMessage.kind === 'error'"
-            aria-describedby="profile-username-help" />
-        </div>
-        <p id="profile-username-help" role="status"
-          [ngClass]="usernameMessage.kind === 'error' ? 'field-error' : usernameMessage.kind === 'ok' ? 'field-ok' : 'field-hint'">
-          @if (usernameMessage.kind === 'error') {
-            <app-icon name="alert-circle" />
-          }
-          @if (usernameMessage.kind === 'ok') {
-            <app-icon name="check" />
-          }
-          @if (usernameMessage.kind === 'checking') {
-            <span class="spinner small" aria-hidden="true"></span>
-          }
-          {{ usernameMessage.text }}
-        </p>
-      </div>
-
-      <div class="field">
-        <label for="profile-bio">Bio <span class="optional">optional</span></label>
-        <textarea id="profile-bio" class="input textarea" formControlName="bio" rows="3" maxlength="160"
-        placeholder="A line about you" aria-describedby="profile-bio-help"></textarea>
-        <p class="field-hint counter" id="profile-bio-help"><span>Anyone you chat with can see this.</span><span class="tabular">{{ bio.value.length }} / 160</span></p>
-      </div>
-
-      <div class="field">
-        <span class="label">Email</span>
-        <p class="readonly">{{ profile ? (profile.email ?? 'None: you sign in with Heimdall.') : '…' }}</p>
-        <p class="field-hint">Only you can see this.</p>
-      </div>
-
-      <div class="actions">
-        <button type="submit" class="btn btn-primary" [disabled]="saving || !form.dirty || form.pending">
-          @if (saving) {
-            <span class="spinner" aria-hidden="true"></span>
-          }
-          {{ saving ? 'Saving…' : 'Save changes' }}
-        </button>
-        <button type="button" class="btn btn-secondary" (click)="close.emit()">Cancel</button>
-      </div>
-    </form>
-
-    @if (methods(); as m) {
-      <section class="methods" aria-labelledby="methods-title">
-        <h2 id="methods-title" class="label">How you sign in</h2>
-        <ul>
-          <li>
-            <app-icon name="key" />
-            <div class="method-text">
-              <span class="method-name">Password</span>
-              <span class="method-detail">{{ m.password ? 'Email and password' : 'Not set' }}</span>
-            </div>
-          </li>
-          @if (m.heimdall.available || m.heimdall.linked) {
-            <li>
-              <app-icon name="shield" />
-              <div class="method-text">
-                <span class="method-name">Heimdall</span>
-                <span class="method-detail">
-                  @if (m.heimdall.linked) {
-                    Linked{{ m.heimdall.email ? ': ' + m.heimdall.email : '' }}
-                  } @else {
-                    Not linked. Link it to sign in with Heimdall too.
-                  }
-                </span>
-              </div>
-              @if (!m.heimdall.linked) {
-                <a class="btn btn-secondary" href="/api/auth/heimdall/start?intent=link">Link</a>
-              } @else if (m.password) {
-                <button type="button" class="btn btn-quiet" (click)="unlinkHeimdall()" [disabled]="unlinking()">
-                  {{ unlinking() ? 'Unlinking…' : 'Unlink' }}
-                </button>
-              }
-            </li>
-          }
-        </ul>
-        @if (m.heimdall.linked && !m.password) {
-          <p class="field-hint">Heimdall is your only way to sign in, so it stays linked.</p>
-        }
-      </section>
+<div class="photo">
+  <div class="photo-preview">
+    <app-avatar [user]="profile ?? me()" size="xl" />
+    @if (uploading) {
+      <span class="photo-busy" aria-hidden="true"><span class="spinner"></span></span>
     }
-
-    <section class="methods privacy" aria-labelledby="notify-title">
-      <h2 id="notify-title" class="label">Notifications</h2>
-      <ul>
-        <li>
-          <app-icon name="bell" />
-          <div class="method-text">
-            <span class="method-name" id="notify-device">On this device</span>
-            <span class="method-detail" id="notify-device-help">
-              @switch (notifications.permission()) {
-                @case ('denied') { Blocked in your browser. Allow them in its site settings for Huginn. }
-                @case ('unsupported') { This browser can't show notifications. }
-                @default { System notifications when Huginn is in the background or closed. }
-              }
-            </span>
-          </div>
-          <button type="button" class="switch" role="switch" (click)="toggleDevice()"
-            [attr.aria-checked]="notifications.enabled() && notifications.permission() === 'granted'"
-            [disabled]="notifications.permission() === 'denied' || notifications.permission() === 'unsupported'"
-            aria-labelledby="notify-device" aria-describedby="notify-device-help"></button>
-        </li>
-        <li>
-          <app-icon name="bell" />
-          <div class="method-text">
-            <span class="method-name" id="previews-label">Show previews</span>
-            <span class="method-detail">Sender and text. Off shows “New message”.</span>
-          </div>
-          <button type="button" class="switch" role="switch" aria-labelledby="previews-label"
-            [attr.aria-checked]="settings().notifyPreviews"
-            (click)="saveNotifications({ notifyPreviews: !settings().notifyPreviews })"></button>
-        </li>
-        <li>
-          <app-icon name="bell" />
-          <div class="method-text">
-            <span class="method-name" id="sounds-label">Sounds</span>
-          </div>
-          <button type="button" class="switch" role="switch" aria-labelledby="sounds-label"
-            [attr.aria-checked]="settings().notifySounds"
-            (click)="saveNotifications({ notifySounds: !settings().notifySounds })"></button>
-        </li>
-        <li>
-          <app-icon name="users" />
-          <div class="method-text">
-            <label class="method-name" for="group-mode">Group notifications</label>
-          </div>
-          <select id="group-mode" class="input choice" #mode
-            (change)="saveNotifications({ groupNotifyMode: mode.value === 'mentions' ? 'mentions' : 'all' })">
-            <option value="all" [selected]="settings().groupNotifyMode === 'all'">All messages</option>
-            <option value="mentions" [selected]="settings().groupNotifyMode === 'mentions'">Only replies to you</option>
-          </select>
-        </li>
-        <li>
-          <app-icon name="bell-off" />
-          <div class="method-text">
-            <span class="method-name" id="breaks-label">Replies break through mute</span>
-          </div>
-          <button type="button" class="switch" role="switch" aria-labelledby="breaks-label"
-            [attr.aria-checked]="settings().mentionsBreakMute"
-            (click)="saveNotifications({ mentionsBreakMute: !settings().mentionsBreakMute })"></button>
-        </li>
-        <li>
-          <app-icon name="bell-off" />
-          <div class="method-text">
-            <label class="method-name" for="dnd">Do not disturb</label>
-            @if (dndActive()) {
-              <span class="method-detail">Until {{ settings().dndUntil | date: 'EEE h:mm a' }}</span>
-            }
-          </div>
-          <select id="dnd" class="input choice" #dnd (change)="setDnd(dnd)">
-            <option value="" selected disabled>{{ dndActive() ? 'On' : 'Off' }}</option>
-            @if (dndActive()) {
-              <option value="off">Turn off</option>
-            }
-            <option value="1h">For 1 hour</option>
-            <option value="8h">For 8 hours</option>
-            <option value="tomorrow">Until tomorrow</option>
-          </select>
-        </li>
-      </ul>
-    </section>
-
-    <section class="methods privacy" aria-labelledby="privacy-title">
-      <h2 id="privacy-title" class="label">Privacy</h2>
-      <ul>
-        <li>
-          <app-icon name="check-check" />
-          <div class="method-text">
-            <span class="method-name" id="receipts-label">Read receipts</span>
-            <span class="method-detail" id="receipts-help">
-              Turn off to stop sharing when you've read direct messages. You won't see other people's either. Groups always show reads.
-            </span>
-          </div>
-          <button type="button" class="switch" role="switch" [attr.aria-checked]="readReceipts()"
-            aria-labelledby="receipts-label" aria-describedby="receipts-help" (click)="toggleReceipts()"
-            [disabled]="savingReceipts()"></button>
-        </li>
-      </ul>
-      <app-blocked-people />
-    </section>
-
-    <button type="button" class="btn btn-secondary log-out" (click)="logout.emit()">
-      <app-icon name="log-out" />Sign out
-    </button>
   </div>
-</section>
+  <div class="photo-text">
+    <p class="preview-name">{{ preview | displayName }}</p>
+    <p class="preview-handle">@{{ preview.username }}</p>
+    <div class="photo-actions">
+      <label class="btn btn-secondary" [class.disabled]="uploading">
+        <app-icon name="plus" />{{ profile?.avatarUrl ? 'Change photo' : 'Add photo' }}
+        <input type="file" accept="image/jpeg,image/png,image/webp" class="visually-hidden"
+          (change)="onPhotoChosen(fileInput)" #fileInput [disabled]="uploading" />
+      </label>
+      @if (profile?.avatarUrl) {
+        <button type="button" class="btn btn-quiet" (click)="removePhoto()" [disabled]="uploading">
+          Remove
+        </button>
+      }
+    </div>
+    <p class="field-hint">Cropped to a square. JPEG, PNG or WebP.</p>
+  </div>
+</div>
+
+<form class="edit-form" [formGroup]="form" (ngSubmit)="save()" novalidate>
+  @if (serverError) {
+    <div class="form-alert" role="alert">
+      <app-icon name="alert-circle" /><span>{{ serverError }}</span>
+    </div>
+  }
+
+  <div class="field">
+    <label for="profile-display">Display name <span class="optional">optional</span></label>
+    <input id="profile-display" class="input" formControlName="displayName" maxlength="40"
+      placeholder="How your name appears in chats" autocomplete="name" aria-describedby="profile-display-help" />
+    <p class="field-hint" id="profile-display-help">Shown instead of your username. Up to 40 characters.</p>
+  </div>
+
+  <div class="field">
+    <label for="profile-username">Username</label>
+    <div class="handle-input" [class.invalid]="usernameMessage.kind === 'error'">
+      <span aria-hidden="true">@</span>
+      <input id="profile-username" formControlName="username" maxlength="24" autocomplete="username"
+        autocapitalize="off" spellcheck="false" [attr.aria-invalid]="usernameMessage.kind === 'error'"
+        aria-describedby="profile-username-help" />
+    </div>
+    <p id="profile-username-help" role="status"
+      [ngClass]="usernameMessage.kind === 'error' ? 'field-error' : usernameMessage.kind === 'ok' ? 'field-ok' : 'field-hint'">
+      @if (usernameMessage.kind === 'error') {
+        <app-icon name="alert-circle" />
+      }
+      @if (usernameMessage.kind === 'ok') {
+        <app-icon name="check" />
+      }
+      @if (usernameMessage.kind === 'checking') {
+        <span class="spinner small" aria-hidden="true"></span>
+      }
+      {{ usernameMessage.text }}
+    </p>
+  </div>
+
+  <div class="field">
+    <label for="profile-bio">Bio <span class="optional">optional</span></label>
+    <textarea id="profile-bio" class="input textarea" formControlName="bio" rows="3" maxlength="160"
+    placeholder="A line about you" aria-describedby="profile-bio-help"></textarea>
+    <p class="field-hint counter" id="profile-bio-help"><span>Anyone you chat with can see this.</span><span class="tabular">{{ bio.value.length }} / 160</span></p>
+  </div>
+
+  <div class="field">
+    <span class="label">Email</span>
+    <p class="readonly">{{ profile ? (profile.email ?? 'None: you sign in with Heimdall.') : '…' }}</p>
+    <p class="field-hint">Only you can see this.</p>
+  </div>
+
+  <div class="actions">
+    <button type="submit" class="btn btn-primary" [disabled]="saving || !form.dirty || form.pending">
+      @if (saving) {
+        <span class="spinner" aria-hidden="true"></span>
+      }
+      {{ saving ? 'Saving…' : 'Save changes' }}
+    </button>
+    <button type="button" class="btn btn-secondary" (click)="close.emit()">Cancel</button>
+  </div>
+</form>

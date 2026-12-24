@@ -1,0 +1,60 @@
+<section class="settings" aria-labelledby="settings-title">
+  <header class="head">
+    <button type="button" class="icon-btn" (click)="back()"
+      [attr.aria-label]="wide() || !current() ? 'Close, back to chats' : 'Back to settings'">
+      <app-icon name="arrow-left" />
+    </button>
+    <h1 #title id="settings-title" tabindex="-1">{{ wide() || !current() ? 'Settings' : current()!.title }}</h1>
+  </header>
+
+  <div class="columns">
+    @if (wide() || !current()) {
+      <nav aria-label="Settings sections">
+        @for (item of sections; track item.id) {
+          <button type="button" [attr.data-section]="item.id" (click)="sectionChange.emit(item.id)"
+            [attr.aria-current]="current()?.id === item.id ? 'page' : null">
+            <app-icon [name]="item.icon" />
+            <span>{{ item.title }}</span>
+            <app-icon class="more" name="chevron-right" />
+          </button>
+        }
+      </nav>
+    }
+    @if (current(); as open) {
+      <div class="body">
+        <div class="measure">
+          @if (wide()) {
+            <h2>{{ open.title }}</h2>
+          }
+          @if (waiting()) {
+            @if (chatService.connection() === 'offline') {
+              <p class="state" role="status">You're offline. Your settings show when the connection is back.</p>
+            } @else if (chatService.settingsFailed()) {
+              <p class="state" role="status">Couldn't load your settings.</p>
+              <button type="button" class="btn btn-secondary" (click)="chatService.loadSettings()">Try again</button>
+            } @else {
+              <p class="state" role="status">Loading your settings…</p>
+            }
+          } @else {
+            @if (chatService.connection() === 'offline') {
+              <p class="state offline" role="status">
+                <app-icon name="wifi-off" />You're offline. You can change settings when the connection is back.
+              </p>
+            }
+            @switch (open.id) {
+              @case ('profile') {
+                <app-profile-edit [me]="me()" (saved)="saved.emit($event)" (close)="back()" />
+              }
+              @case ('privacy') { <app-privacy-settings /> }
+              @case ('notifications') { <app-notification-settings /> }
+              @case ('chats') { <app-chat-settings /> }
+              @case ('appearance') { <app-appearance-settings /> }
+              @case ('devices') { <app-device-settings /> }
+              @case ('account') { <app-account-settings (logout)="logout.emit()" /> }
+            }
+          }
+        </div>
+      </div>
+    }
+  </div>
+</section>

@@ -28,6 +28,9 @@ import { AvatarComponent } from '../../../shared/avatar/avatar.component';
 import { IconComponent } from '../../../shared/icon/icon.component';
 import { InitialsPipe, TonePipe } from '../../../shared/pipes/avatar.pipes';
 import { DisplayNamePipe } from '../../../shared/pipes/display-name.pipe';
+import { DevicePrefs } from 'src/app/core/device-prefs.service';
+import { keepPresence } from '../../helpers/presence';
+import { IS_MAC } from '../../helpers/shortcuts';
 import { chatPartner, chatTitle, composerNotice, draftTarget, isRequest, personName, systemText } from '../../helpers/chat-display';
 import { RequestActionsComponent } from '../request-actions/request-actions.component';
 import { GroupInfoComponent } from '../group-info/group-info.component';
@@ -262,6 +265,15 @@ export class ChatRoomComponent implements AfterViewInit {
     return `${names.length} people are typing…`;
   });
 
+  /** The other person's status or last seen, unless a request or a block hides it anyway. */
+  private readonly presence = keepPresence(
+    computed(() => (this.request() || this.blocked() ? undefined : this.partner()?.Id)),
+  );
+
+  /** What sends a message: Enter, or Ctrl/⌘ Enter when Enter starts a new line. */
+  readonly enterToSend = inject(DevicePrefs).enterToSend;
+  readonly modKey = IS_MAC ? '⌘' : 'Ctrl';
+
   readonly statusLine = computed(() => {
     if (this.chat().kind === 'self') {
       return 'Only you can see this';
@@ -274,8 +286,8 @@ export class ChatRoomComponent implements AfterViewInit {
       if (this.request()) {
         return `@${partner.username} · Not in your contacts`;
       }
-      const online = this.onlineIds().has(partner.Id!) || partner.online;
-      return `@${partner.username} · ${online ? 'online' : 'offline'}`;
+      const presence = this.presence();
+      return presence ? `@${partner.username} · ${presence}` : `@${partner.username}`;
     }
     const others = this.otherMembers().length;
     const online = this.onlineOthers().length;
@@ -689,7 +701,7 @@ export class ChatRoomComponent implements AfterViewInit {
       return;
     }
     // ↑ in an empty composer edits your last message (ux-design.md §1.3).
-    if (event.key === 'ArrowUp' && !this.chatMessage.value && !this.editing()) {
+    if (event.key === 'ArrowUp' && !event.altKey && !this.chatMessage.value && !this.editing()) {
       const last = [...(this.history()?.messages ?? [])].reverse().find((m) => m.sender?.Id === this.me().Id);
       if (last && this.canEdit(last)) {
         event.preventDefault();
@@ -697,7 +709,8 @@ export class ChatRoomComponent implements AfterViewInit {
       }
       return;
     }
-    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+    const sends = this.enterToSend() ? !event.shiftKey : event.ctrlKey || event.metaKey;
+    if (event.key === 'Enter' && sends && !event.isComposing) {
       event.preventDefault();
       this.sendMessage();
     }

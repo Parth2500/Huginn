@@ -1,0 +1,31 @@
+/* Shared by every settings section: a heading, then hairline rows with a control at the end. */
+:host { display: block; }
+
+section { display: grid; gap: 10px; + section { margin-top: 32px; padding-top: 24px; border-top: 1px solid var(--line); } }
+h3 { margin: 0; font-size: 14px; font-weight: 600; outline: none; }
+.note { font-size: 13px; color: var(--text-2); }
+
+.rows { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--surface);
+  > app-icon { flex: none; color: var(--text-2); }
+}
+.text { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.name { font-weight: 600; }
+.detail { color: var(--text-2); font-size: 14px; overflow-wrap: anywhere; }
+.choice { width: auto; flex: none; max-width: 50%; }
+
+.quiet-danger { color: var(--danger); &:hover:not(:disabled) { background: var(--danger-soft); } }
+.start { justify-self: start; }
+
+@media (max-width: 767px) {
+  .btn { min-height: 44px; }
+}

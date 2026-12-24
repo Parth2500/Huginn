@@ -257,13 +257,17 @@
         <label class="visually-hidden" for="composer-input">Message {{ title() }}</label>
         <textarea id="composer-input" #composer rows="1" [formControl]="chatMessage"
           [placeholder]="'Message ' + title()" (keydown)="onComposerKeydown($event)"
-        (input)="onComposerInput()" enterkeyhint="send" aria-describedby="composer-hint" maxlength="2000"></textarea>
+        (input)="onComposerInput()" [attr.enterkeyhint]="enterToSend() ? 'send' : 'enter'" aria-describedby="composer-hint" maxlength="2000"></textarea>
         <button type="submit" class="send" [disabled]="!canSend" [attr.aria-label]="editing() ? 'Save edit' : 'Send message'">
           <app-icon [name]="editing() ? 'check' : 'send'"></app-icon>
         </button>
       </div>
       <p class="hint" id="composer-hint">
-        <span><kbd>Enter</kbd> to send · <kbd>Shift</kbd>+<kbd>Enter</kbd> for a new line</span>
+        @if (enterToSend()) {
+          <span><kbd>Enter</kbd> to send · <kbd>Shift</kbd>+<kbd>Enter</kbd> for a new line</span>
+        } @else {
+          <span><kbd>{{ modKey }}</kbd>+<kbd>Enter</kbd> to send · <kbd>Enter</kbd> for a new line</span>
+        }
         @if ((chatMessage.value?.length ?? 0) > 1800) {
           <span class="count tabular" [class.at-limit]="(chatMessage.value?.length ?? 0) >= 2000">
             {{ chatMessage.value?.length }} / 2000

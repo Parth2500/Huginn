@@ -11,7 +11,9 @@
     <app-avatar [user]="shown" size="xl" [online]="online()"></app-avatar>
     <h3 id="profile-name">{{ shown | displayName }}</h3>
     <p class="handle">@{{ shown.username }}</p>
-    <p class="presence" [class.on]="online()">{{ blocked() ? 'Blocked' : online() ? 'Online' : 'Offline' }}</p>
+    @if (presence(); as text) {
+      <p class="presence">{{ text }}</p>
+    }
 
     @if (!isMe && !inChatWith()) {
       <div class="actions">

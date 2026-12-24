@@ -3,6 +3,7 @@ import { IUser } from 'src/app/models/user.interface';
 import { ToastService } from 'src/app/shared/toast/toast.service';
 import { isRequest } from '../../helpers/chat-display';
 import { ChatService } from '../../services/chat.service';
+import { keepPresence } from '../../helpers/presence';
 import { ProfileService } from '../../services/profile.service';
 import { IconComponent } from '../../../shared/icon/icon.component';
 import { AvatarComponent } from '../../../shared/avatar/avatar.component';
@@ -46,6 +47,12 @@ export class ProfilePanelComponent implements OnChanges, AfterViewInit {
   private readonly injector = inject(Injector);
 
   readonly blocked = computed(() => this.chatService.blockedIds().has(this.person().Id));
+  /** "Online", "Last seen today at 14:02", or nothing when it isn't shared. */
+  private readonly status = keepPresence(computed(() => (this.blocked() || this.isMe ? undefined : this.person().Id)));
+  readonly presence = computed(() => {
+    const text = this.blocked() ? 'blocked' : this.status();
+    return text && text[0].toUpperCase() + text.slice(1);
+  });
   /** They're in your message requests, which blocking deletes. */
   readonly request = computed(() => {
     const chat = this.chats.directWith(this.person().Id!);
