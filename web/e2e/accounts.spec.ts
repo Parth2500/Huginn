@@ -13,7 +13,7 @@ async function signIn(page: Page, username: string, password: string) {
 
 async function signOut(page: Page) {
   if (!(await button(page, 'Sign out').isVisible())) {
-    await openSettings(page); // a phone keeps it at the end of your profile
+    await openSettings(page, 'Account'); // where a phone keeps it
   }
   await button(page, 'Sign out').filter({ visible: true }).first().click();
   await expect(page).toHaveURL(/\/public\/login/);

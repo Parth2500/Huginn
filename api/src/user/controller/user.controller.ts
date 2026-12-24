@@ -119,8 +119,8 @@ export class UserController {
 
   /** What anyone may see about a person: never their email. */
   @Get(':id/profile')
-  async profile(@Param('id') id: string) {
-    const user = await this.userService.findPublicById(+id);
+  async profile(@Param('id') id: string, @Req() req: RequestModel) {
+    const user = await this.userService.findPublicById(+id, req.user.Id);
     if (!user) {
       throw new NotFoundException('That person could not be found.');
     }

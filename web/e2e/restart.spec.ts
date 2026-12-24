@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { DESKTOP, bubble, composer, connect, join } from './helpers';
+import { DESKTOP, bubble, composer, befriend, join } from './helpers';
 
 /**
  * Killing the API mid-conversation loses nothing, and pending sends complete (roadmap.md, 0.4).
@@ -15,7 +15,7 @@ test.afterEach(async () => {
 test('messages written while the server is down are sent once, in order, when it returns', async ({ browser }) => {
   const me = await join(browser, 'uma');
   const friend = await join(browser, 'vic', DESKTOP);
-  await connect(me, friend);
+  await befriend(me, friend);
 
   await api('stop');
   await expect(me.page.getByText("You're offline.")).toBeVisible();

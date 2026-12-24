@@ -16,7 +16,7 @@ async function say(page: Page, to: string, ...texts: string[]) {
     await page.getByLabel(`Message ${to}`).fill(text);
     await page.keyboard.press('Enter');
   }
-  // Longer than usual: a hundred messages take a while to go out on a busy machine.
+  // They go out one at a time, and one test sends 120.
   await expect(page.locator('.msg.pending')).toHaveCount(0, { timeout: 20_000 });
 }
 

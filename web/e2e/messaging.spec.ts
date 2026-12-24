@@ -5,7 +5,7 @@ import {
   bubble,
   chatRow,
   composer,
-  connect,
+  befriend,
   join,
   openApp,
   openChatWith,
@@ -24,7 +24,7 @@ const tick = (page: Page, text: string) => page.locator('.msg', { hasText: text 
 test('messages go both ways, and ticks follow them from sent to read', async ({ browser }) => {
   const me = await join(browser, 'ada');
   const friend = await join(browser, 'ben', DESKTOP);
-  await connect(me, friend);
+  await befriend(me, friend);
   await say(friend.page, me.username, 'good to see you');
   await expect(bubble(me.page, 'good to see you')).toBeVisible();
   await expect(tick(friend.page, 'good to see you')).toHaveAttribute('title', 'Read');
@@ -43,13 +43,13 @@ test('messages go both ways, and ticks follow them from sent to read', async ({ 
 test('read receipts turned off hide reads in both directions', async ({ browser }) => {
   const me = await join(browser, 'cal');
   const friend = await join(browser, 'dot', DESKTOP);
-  await connect(me, friend);
-  await openSettings(me.page);
+  await befriend(me, friend);
+  await openSettings(me.page, 'Privacy');
   const receipts = me.page.getByRole('switch', { name: 'Read receipts' });
   await expect(receipts).toBeChecked();
   await receipts.click();
   await expect(receipts).not.toBeChecked();
-  await me.page.getByRole('button', { name: 'Close, back to chats' }).click();
+  await me.page.goto('/private/dashboard');
   await openChatWith(me.page, friend);
 
   await say(friend.page, me.username, 'did you read this?');
@@ -64,7 +64,7 @@ test('read receipts turned off hide reads in both directions', async ({ browser 
 test('unread messages are counted, and the chat opens at the divider above them', async ({ browser }) => {
   const me = await join(browser, 'eli');
   const friend = await join(browser, 'flo', DESKTOP);
-  await connect(friend, me);
+  await befriend(friend, me);
   await reload(me.page);
   for (const text of ['first news', 'second news', 'third news']) {
     await say(friend.page, me.username, text);
@@ -91,8 +91,8 @@ test('a draft waits in its chat, through a reload, until it is sent', async ({ b
   const me = await join(browser, 'gil');
   const friend = await join(browser, 'hal', DESKTOP);
   const other = await join(browser, 'ira', DESKTOP);
-  await connect(me, other);
-  await connect(me, friend);
+  await befriend(me, other);
+  await befriend(me, friend);
   await composer(me.page, friend).pressSequentially('half a thought');
   await backToList(me.page);
   await chatRow(me.page, other).click();
@@ -116,7 +116,7 @@ test('a draft waits in its chat, through a reload, until it is sent', async ({ b
 test('formatting and links show as such, and markup stays text', async ({ browser }) => {
   const me = await join(browser, 'jan');
   const friend = await join(browser, 'kay', DESKTOP);
-  await connect(me, friend);
+  await befriend(me, friend);
   const input = composer(me.page, friend);
   await input.fill('*loud* _soft_ ~gone~ `x = 1` snake_case_name');
   await input.press('Shift+Enter');

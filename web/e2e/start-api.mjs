@@ -35,7 +35,8 @@ function start() {
   stopping = false;
   child = spawn(process.execPath, ['dist/main.js'], {
     cwd: api,
-    env: { ...process.env, DATABASE_URL: url.toString() },
+    // People go offline a minute after they leave; the last seen test can't wait that long.
+    env: { PRESENCE_GRACE_MS: '2000', ...process.env, DATABASE_URL: url.toString() },
     stdio: 'inherit',
   });
   // Nobody asked it to stop: fail the run instead of leaving every test to time out.

@@ -75,6 +75,8 @@
   &:hover, &.active { background: var(--side-bg-2); app-avatar { --ring: var(--side-bg-2); } }
 }
 
+.gear { flex: none; width: 18px; height: 18px; color: var(--side-text-2); }
+
 .who { display: grid; min-width: 0; flex: 1; line-height: 1.3; }
 .username { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 

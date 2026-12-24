@@ -1,5 +1,5 @@
 import { Page, expect, test } from '@playwright/test';
-import { DESKTOP, Person, chatRow, connect, join, openApp, openSettings, register, reload, say, sendTo } from './helpers';
+import { DESKTOP, Person, chatRow, befriend, join, openApp, openSettings, register, reload, say, sendTo } from './helpers';
 
 /**
  * Notifications (product-spec.md §6). Headless browsers can't show them or hide a tab, so these
@@ -57,8 +57,8 @@ test('the banner offers notifications once there is a chat, and Not now puts it 
   await expect(banner(me.page)).toHaveCount(0);
 
   // Settings still offers them.
-  await openSettings(me.page);
-  const device = me.page.getByRole('switch', { name: 'On this device' });
+  await openSettings(me.page, 'Notifications');
+  const device = me.page.getByRole('switch', { name: 'System notifications' });
   await expect(device).not.toBeChecked();
   await device.click();
   await expect(device).toBeChecked();
@@ -71,16 +71,16 @@ test('saying no to the browser explains how to change that', async ({ browser })
   await button(me.page, 'Turn on').click();
   await expect(me.page.getByText('Notifications are blocked.', { exact: false })).toBeVisible();
   await button(me.page, 'Close').click();
-  await openSettings(me.page);
-  await expect(me.page.getByRole('switch', { name: 'On this device' })).toBeDisabled();
+  await openSettings(me.page, 'Notifications');
+  await expect(me.page.getByRole('switch', { name: 'System notifications' })).toBeDisabled();
 });
 
 test('a hidden tab notifies, with or without a preview, but not for a muted chat', async ({ browser }) => {
   const me = await join(browser, 'yul');
   const friend = await join(browser, 'zoe', DESKTOP);
   const muted = await join(browser, 'abby', DESKTOP);
-  await connect(friend, me);
-  await connect(muted, me);
+  await befriend(friend, me);
+  await befriend(muted, me);
   await openWithPermission(me, 'granted');
   await button(me.page, 'Select chats').click();
   await chatRow(me.page, muted).click();
@@ -95,7 +95,7 @@ test('a hidden tab notifies, with or without a preview, but not for a muted chat
 
   // Another device turns previews off, for this one too.
   const other = await openApp(browser, me.username, DESKTOP);
-  await openSettings(other);
+  await openSettings(other, 'Notifications');
   const previews = other.getByRole('switch', { name: 'Show previews' });
   await previews.click();
   await expect(previews).not.toBeChecked();
@@ -108,18 +108,18 @@ test('a hidden tab notifies, with or without a preview, but not for a muted chat
 test('do not disturb silences everything until it is turned off', async ({ browser }) => {
   const me = await join(browser, 'bram');
   const friend = await join(browser, 'cleo', DESKTOP);
-  await connect(friend, me);
+  await befriend(friend, me);
   await openWithPermission(me, 'granted');
-  await openSettings(me.page);
+  await openSettings(me.page, 'Notifications');
   const dnd = me.page.getByLabel('Do not disturb');
   await dnd.selectOption('For 1 hour');
-  await expect(me.page.locator('.method-detail', { hasText: /^Until / })).toBeVisible();
+  await expect(me.page.locator('.detail', { hasText: /^Until / })).toBeVisible();
   await hide(me.page);
   await say(friend.page, me.username, 'quiet one');
   await expect(me.page).toHaveTitle('(1) Huginn');
 
   await dnd.selectOption('Turn off');
-  await expect(me.page.locator('.method-detail', { hasText: /^Until / })).toHaveCount(0);
+  await expect(me.page.locator('.detail', { hasText: /^Until / })).toHaveCount(0);
   await say(friend.page, me.username, 'loud one');
   await expect.poll(() => handed(me.page)).toEqual([expect.objectContaining({ body: 'loud one' })]);
 });

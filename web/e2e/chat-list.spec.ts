@@ -7,7 +7,7 @@ import {
   bubble,
   chatRow,
   composer,
-  connect,
+  befriend,
   join,
   longPress,
   openChatWith,
@@ -67,7 +67,7 @@ test.describe('the row menu', () => {
   test('an archived chat can be undone, and stays archived when a message arrives', async ({ browser }) => {
     const me = await join(browser, 'ray');
     const friend = await join(browser, 'sue', DESKTOP);
-    await connect(me, friend);
+    await befriend(me, friend);
     await reload(me.page); // nothing open
     await choose(me.page, friend, 'Archive chat');
     await expect(chatRow(me.page, friend)).toHaveCount(0);
@@ -111,7 +111,7 @@ test.describe('the row menu', () => {
   test('clearing empties a chat and deleting removes it, only for me, after asking', async ({ browser }) => {
     const me = await join(browser, 'uri');
     const friend = await join(browser, 'val', DESKTOP);
-    await connect(me, friend);
+    await befriend(me, friend);
     const dialog = me.page.getByRole('dialog', { name: /\?$/ });
 
     await choose(me.page, friend, 'Clear chat…');

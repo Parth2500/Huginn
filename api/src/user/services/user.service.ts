@@ -4,6 +4,7 @@ import { catchError, from, map, Observable, of, switchMap } from 'rxjs';
 import { Repository } from 'typeorm';
 import { User } from '../entities/user.entity';
 import { IPublicUser, IUser, toPublicUser } from '../entities/user.interface';
+import { withPhotoPrivacy } from '../photo-privacy';
 import { UpdateProfileDto } from '../dto/update-profile.dto';
 import {
   normalizeUsername,
@@ -143,7 +144,11 @@ export class UserService implements IUserService {
    *     via the trigram indexes on the username key and the display name.
    */
   searchByUsername(query: string, excludeId?: number): Observable<IUser[]> {
-    return from(this.search(query, excludeId));
+    return from(
+      this.search(query, excludeId).then((found) =>
+        withPhotoPrivacy(this.userRepository, found, excludeId),
+      ),
+    );
   }
 
   private async search(query: string, excludeId?: number): Promise<IUser[]> {
@@ -194,9 +199,21 @@ export class UserService implements IUserService {
     return [...prefix, ...(await contains.getMany())];
   }
 
-  async findPublicById(id: number): Promise<IPublicUser | null> {
+  /** A person's profile, with their photo only if `viewerId` may see it. */
+  async findPublicById(
+    id: number,
+    viewerId: number,
+  ): Promise<IPublicUser | null> {
     const user = await this.userRepository.findOne({ where: { Id: id } });
-    return user ? toPublicUser(user, true) : null;
+    if (!user) {
+      return null;
+    }
+    const [shown] = await withPhotoPrivacy(
+      this.userRepository,
+      [toPublicUser(user, true)],
+      viewerId,
+    );
+    return shown;
   }
 
   /** The signed-in user's own profile, the only place their email is returned. */

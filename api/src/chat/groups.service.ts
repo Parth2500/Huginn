@@ -7,7 +7,7 @@ import { ChatMember, MemberRole } from './entities/chat-member.entity';
 import { Chat } from './entities/chat.entity';
 import { Message } from './entities/message.entity';
 import { ChatRuleError, ChatsService } from './chats.service';
-import { toMessageDto } from './chat.mappers';
+import { toMessageDtos } from './chat.mappers';
 import { SystemEvent, UpdatePayload } from './chat.types';
 import { can, GroupAction } from './group-policy';
 import { Addressed, UpdatesService } from './updates.service';
@@ -326,8 +326,7 @@ export class GroupsService {
         );
       }
       const entries: { userId: number; payload: UpdatePayload }[] = [];
-      for (const line of lines) {
-        const message = toMessageDto(line);
+      for (const message of await toMessageDtos(manager, lines)) {
         for (const id of audience) {
           entries.push({
             userId: id,

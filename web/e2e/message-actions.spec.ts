@@ -1,5 +1,5 @@
 import { Page, expect, test } from '@playwright/test';
-import { DESKTOP, bubble, composer, connect, join, longPress, reload, say, sent } from './helpers';
+import { DESKTOP, bubble, composer, befriend, join, longPress, reload, say, sent } from './helpers';
 
 /** What you can do to a message (product-spec.md §3.2–3.6), between real browsers. */
 
@@ -23,7 +23,7 @@ async function act(page: Page, text: string, action: 'Reply' | 'Edit' | 'Info' |
 test('a reply quotes the message, and the quote leads back to it', async ({ browser }) => {
   const me = await join(browser, 'abe');
   const friend = await join(browser, 'bix', DESKTOP);
-  await connect(me, friend);
+  await befriend(me, friend);
   await say(friend.page, me.username, 'where shall we meet?');
   await act(me.page, 'where shall we meet?', 'Reply');
   await expect(me.page.getByText(`Replying to ${friend.username}`)).toBeVisible();
@@ -57,7 +57,7 @@ test('a reply quotes the message, and the quote leads back to it', async ({ brow
 test('an edit replaces the text for both people and says so', async ({ browser }) => {
   const me = await join(browser, 'cam');
   const friend = await join(browser, 'dee', DESKTOP);
-  await connect(me, friend);
+  await befriend(me, friend);
   await say(me.page, friend.username, 'see you at tne');
   await act(me.page, 'see you at tne', 'Edit');
   await expect(composer(me.page, friend)).toHaveValue('see you at tne');
@@ -80,7 +80,7 @@ test('an edit replaces the text for both people and says so', async ({ browser }
 test('deleting for everyone leaves a tombstone; deleting for me only touches my copy', async ({ browser }) => {
   const me = await join(browser, 'edd');
   const friend = await join(browser, 'fia', DESKTOP);
-  await connect(me, friend);
+  await befriend(me, friend);
   await say(me.page, friend.username, 'sent by mistake');
   await say(me.page, friend.username, 'not needed here');
 
@@ -105,7 +105,7 @@ test('deleting for everyone leaves a tombstone; deleting for me only touches my 
 test('someone else’s message can only be deleted for me', async ({ browser }) => {
   const me = await join(browser, 'gwen');
   const friend = await join(browser, 'hugo', DESKTOP);
-  await connect(me, friend);
+  await befriend(me, friend);
   await say(friend.page, me.username, 'mine to keep');
   await act(me.page, 'mine to keep', 'Delete');
   await expect(deleteDialog(me.page)).toBeVisible();
@@ -118,7 +118,7 @@ test('someone else’s message can only be deleted for me', async ({ browser }) 
 test('copying takes one message as its text and several with their senders', async ({ browser }) => {
   const me = await join(browser, 'ian', { permissions: ['clipboard-read', 'clipboard-write'] });
   const friend = await join(browser, 'jo', DESKTOP);
-  await connect(me, friend);
+  await befriend(me, friend);
   await say(me.page, friend.username, 'my line');
   await say(friend.page, me.username, 'their line');
   const clipboard = () => me.page.evaluate(() => navigator.clipboard.readText());
@@ -142,7 +142,7 @@ test('copying takes one message as its text and several with their senders', asy
 test('message info says when a message was delivered and read', async ({ browser }) => {
   const me = await join(browser, 'kim');
   const friend = await join(browser, 'len', DESKTOP);
-  await connect(me, friend);
+  await befriend(me, friend);
   await friend.page.context().close();
   await say(me.page, friend.username, 'any news?');
   await act(me.page, 'any news?', 'Info');

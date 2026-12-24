@@ -1,5 +1,5 @@
 import { Browser, Page, expect, test } from '@playwright/test';
-import { DESKTOP, Person, backToList, bubble, connect, join, reload, say } from './helpers';
+import { DESKTOP, Person, backToList, bubble, befriend, join, reload, say } from './helpers';
 
 /** Groups (product-spec.md §4): creating one, running it, and leaving, between real browsers. */
 
@@ -27,8 +27,8 @@ async function withGroup(browser: Browser, name: string, title: string) {
   const ann = await join(browser, 'ann', DESKTOP);
   const bob = await join(browser, 'bob', DESKTOP);
   // Only people you know can be added to a group.
-  await connect(me, ann);
-  await connect(me, bob);
+  await befriend(me, ann);
+  await befriend(me, bob);
   await backToList(me.page);
   if (test.info().project.name === 'phone') {
     await button(me.page, 'New message').click();

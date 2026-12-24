@@ -59,14 +59,15 @@ export async function join(browser: Browser, name: string, options: BrowserConte
   return { username, page: await openApp(browser, username, options) };
 }
 
-/** Two people with a chat both have accepted, open in both browsers. */
-export async function connect(a: Person, b: Person) {
+/** Two people who share a chat: a message, accepted and read. Both end up with the chat open. */
+export async function befriend(a: Person, b: Person) {
   await backToList(a.page);
-  await sendTo(a, b, 'hello');
+  await sendTo(a, b, `hello ${b.username}`);
   await backToList(b.page);
   await requestsRow(b.page).click();
   await b.page.getByRole('button', { name: 'Accept', exact: true }).click();
   await expect(composer(b.page, a)).toBeVisible();
+  await expect(a.page.locator('.msg.own .state').last()).toHaveAttribute('title', 'Read');
 }
 
 /** Finds someone in the rail's search, opens the chat with them and sends a message. */
@@ -153,8 +154,9 @@ export async function longPress(target: Locator, shown: Locator) {
   await swallow(false);
 }
 
-/** Opens your profile and settings, from the rail or the phone's tab bar. */
-export async function openSettings(page: Page) {
+/** Settings, from the account bar or the phone's You tab, at one of its sections. */
+export async function openSettings(page: Page, section: string) {
   await backToList(page);
-  await page.getByRole('button', { name: /^(Edit your profile|You)$/ }).filter({ visible: true }).click();
+  await page.getByRole('button', { name: /^(Settings|You)$/ }).filter({ visible: true }).click();
+  await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: section }).click();
 }

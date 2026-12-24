@@ -1,5 +1,5 @@
 import { Page, expect, test } from '@playwright/test';
-import { DESKTOP, bubble, chatRow, join, openApp, openChatWith, requestsRow, sendTo } from './helpers';
+import { DESKTOP, bubble, chatRow, join, openApp, openChatWith, openSettings, requestsRow, sendTo } from './helpers';
 
 /** Message requests and blocking (product-spec.md §2.3 and §5.2), between real browsers. */
 
@@ -124,7 +124,7 @@ test('blocking a request removes it, and Blocked people can undo the block', asy
   await expect(me.page.getByRole('heading', { name: 'Start your first chat' })).toBeVisible();
   await expect(requestsRow(me.page)).toHaveCount(0);
 
-  await me.page.getByRole('button', { name: /^(Edit your profile|You)$/ }).filter({ visible: true }).click();
+  await openSettings(me.page, 'Privacy');
   await button(me.page, `Unblock @${troll.username}`).click();
   await expect(me.page.getByText("You haven't blocked anyone.")).toBeVisible();
 });

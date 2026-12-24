@@ -32,7 +32,7 @@ import {
   MuteFor,
   PROTOCOL_VERSION,
 } from './chat.types';
-import { ChatRuleError, ChatsService } from './chats.service';
+import { ChatPreferences, ChatRuleError, ChatsService } from './chats.service';
 import { GroupChange, GroupsService } from './groups.service';
 import { MessagesService } from './messages.service';
 import {
@@ -385,14 +385,13 @@ export class ChatGateway
         throw new ChatRuleError("That person couldn't be found.");
       }
       const direct = await this.chats.findDirect(user.Id, other.Id);
+      const [partner] = await this.chats.withPhotoPrivacy(
+        [toPublicUser(other)],
+        user.Id,
+      );
       return {
         partner: {
-          ...toPublicUser(other),
-          avatarUrl:
-            (await this.chats.privacyOf([other.Id])).get(other.Id)
-              ?.photoVisibility === 'nobody'
-              ? null
-              : (other.avatarUrl ?? null),
+          ...partner,
           ...(await this.presenceOf(user.Id, other.Id)),
         },
         chat: direct ? await this.chats.summary(user.Id, direct.id) : null,
@@ -480,7 +479,7 @@ export class ChatGateway
     );
   }
 
-  /** Your settings: read receipts and notifications. The rest arrive with Settings (1.11). */
+  /** Your settings (product-spec.md §5.4, §6.2 and §7), the same on every device. */
   @SubscribeMessage('settings.get')
   onSettingsGet(socket: Socket) {
     return this.handle(socket, async (user) => ({
@@ -496,6 +495,7 @@ export class ChatGateway
         readReceipts,
         keepArchived,
         enterToSend,
+        theme,
         lastSeenVisibility,
         photoVisibility,
         groupAddPolicy,
@@ -517,7 +517,29 @@ export class ChatGateway
       if (flags.some(([, v]) => typeof v !== 'boolean')) {
         throw new ChatRuleError('Say whether that setting is on or off.');
       }
+      if (
+        theme !== undefined &&
+        !['system', 'light', 'dark'].includes(theme as string)
+      ) {
+        throw new ChatRuleError('Choose the system, light or dark theme.');
+      }
+      const before = await this.chats.presenceAudience(user.Id);
       await this.chats.setPrivacy(user.Id, privacy);
+      if (lastSeenVisibility !== undefined) {
+        await this.refreshPresence(user.Id, before);
+      }
+      if (photoVisibility !== undefined) {
+        await this.onProfileUpdated(
+          toPublicUser(await this.userService.findByIdPromise(user.Id)),
+        );
+      }
+      if (theme !== undefined) {
+        await this.chats.setChatFlag(
+          user.Id,
+          'theme',
+          theme as ChatPreferences['theme'],
+        );
+      }
       for (const [key, on] of flags) {
         await this.chats.setChatFlag(user.Id, key, on as boolean);
       }
@@ -767,6 +789,23 @@ export class ChatGateway
     }
   }
 
+  /**
+   * Last seen was hidden or shown again: open apps on both sides follow at once. Hiding it says
+   * only "not online", never when; it works both ways, so the person's own list changes too.
+   */
+  private async refreshPresence(userId: number, before: number[]) {
+    const after = await this.chats.presenceAudience(userId);
+    this.toUsers(before.filter((id) => !after.includes(id))).emit('presence', {
+      userId,
+      online: false,
+    });
+    this.toUsers(after.filter((id) => !before.includes(id))).emit('presence', {
+      userId,
+      online: true,
+    });
+    this.toUsers([userId]).emit('onlineUsers', await this.onlineAmong(after));
+  }
+
   /** Runs a request handler and turns its result into an acknowledgement. */
   private async handle<T extends object>(
     socket: Socket,
@@ -918,7 +957,9 @@ export class ChatGateway
       socket.data.user = { ...socket.data.user, ...user };
     }
     const contacts = await this.chats.contactIds(user.Id);
-    this.toUsers([...contacts, user.Id]).emit('userUpdated', user);
+    const [shown] = await this.chats.withPhotoPrivacy([user]);
+    this.toUsers(contacts).emit('userUpdated', shown);
+    this.toUsers([user.Id]).emit('userUpdated', user);
   }
 
   private async openChannel(socket: Socket, chatId: number) {
