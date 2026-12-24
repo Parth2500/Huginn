@@ -23,5 +23,7 @@ await admin.query(`CREATE DATABASE "${name}"`);
 await admin.end();
 
 process.env.DATABASE_URL = url.toString();
+// People go offline a minute after they leave; the last seen test can't wait that long.
+process.env.PRESENCE_GRACE_MS ??= '2000';
 process.chdir(api);
 require('./dist/main.js');

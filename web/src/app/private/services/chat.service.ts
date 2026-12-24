@@ -16,6 +16,7 @@ import {
   Update,
 } from 'src/app/models/chat.interface';
 import { IUser } from 'src/app/models/user.interface';
+import { DevicePrefs } from 'src/app/core/device-prefs.service';
 import { isRequest } from '../helpers/chat-display';
 import { ChatsStore } from '../state/chats.store';
 import { LocalDb } from '../state/local-db';
@@ -49,9 +50,15 @@ export class ChatService {
   private readonly messages = inject(MessagesStore);
   private readonly outbox = inject(OutboxStore);
   private readonly drafts = inject(DraftsStore);
+  private readonly prefs = inject(DevicePrefs);
 
   readonly connection = signal<ConnectionState>('connecting');
   readonly onlineIds = signal(new Set<number>());
+  /**
+   * When people who aren't online were last here; null when they (or you) don't share it. Only
+   * for people you looked at: missing means not asked yet, see `keepPresence`.
+   */
+  readonly lastSeen = signal(new Map<number, string | null>());
   /** Everyone you blocked, newest first; null until the server has answered. */
   readonly blocked = signal<IUser[] | null>(null);
   readonly blockedIds = computed(() => new Set((this.blocked() ?? []).map((user) => user.Id)));
@@ -60,8 +67,10 @@ export class ChatService {
   readonly unauthorized = new Subject<string>();
   readonly typing = new Subject<TypingEvent>();
   readonly userUpdated = new Subject<IUser>();
-  /** Read receipts on (product-spec.md §5.4): sharing yours, and seeing other people's. */
-  readonly readReceipts = signal(true);
+  /** All your settings; null until the server has answered. */
+  readonly settings = signal<Settings | null>(null);
+  /** The server couldn't say what your settings are. */
+  readonly settingsFailed = signal(false);
   /** Notification settings (product-spec.md §6.2), the same on every device. */
   readonly notificationSettings = signal<NotificationSettings>({
     notifyPreviews: true,
@@ -101,21 +110,20 @@ export class ChatService {
     socket.on('userUpdated', (user: IUser) => this.onUserUpdated(user));
     socket.on('settings', (settings: Settings) => this.applySettings(settings));
     socket.on('notify', (notice: Notice) => this.notify.next(notice));
-    socket.on('onlineUsers', (ids: number[]) => this.onlineIds.set(new Set(ids)));
+    // On connecting, and when you hide or show your own last seen: what you may see starts over.
+    socket.on('onlineUsers', (ids: number[]) => {
+      this.onlineIds.set(new Set(ids));
+      this.lastSeen.set(new Map());
+    });
     // New contacts (a new chat or group): who of them is online right now.
-    socket.on('presenceBatch', (ids: number[]) =>
-      this.onlineIds.update((set) => new Set([...set, ...ids])),
-    );
-    socket.on('presence', ({ userId, online }: { userId: number; online: boolean }) =>
-      this.onlineIds.update((set) => {
-        const copy = new Set(set);
-        if (online) {
-          copy.add(userId);
-        } else {
-          copy.delete(userId);
-        }
-        return copy;
-      }),
+    socket.on('presenceBatch', (ids: number[]) => {
+      this.onlineIds.update((set) => new Set([...set, ...ids]));
+      this.lastSeen.set(new Map());
+    });
+    socket.on(
+      'presence',
+      ({ userId, online, lastSeenAt }: { userId: number; online: boolean; lastSeenAt?: string }) =>
+        this.setPresence(userId, online, lastSeenAt),
     );
   }
 
@@ -160,7 +168,10 @@ export class ChatService {
     this.outbox.reset();
     this.drafts.reset();
     this.onlineIds.set(new Set());
+    this.lastSeen.set(new Map());
     this.blocked.set(null);
+    this.settings.set(null);
+    this.settingsFailed.set(false);
     this.db.close();
   }
 
@@ -168,6 +179,7 @@ export class ChatService {
   async signOut() {
     const id = this.me?.Id;
     this.stop();
+    this.prefs.clear();
     if (id !== undefined) {
       await this.db.destroy(id);
     }
@@ -241,22 +253,13 @@ export class ChatService {
     return null;
   }
 
-  /** Turns read receipts on or off, for every device. Returns the reason it failed, or null. */
-  async setReadReceipts(on: boolean): Promise<string | null> {
-    return this.updateSettings({ readReceipts: on });
-  }
-
-  /** Changes notification settings, for every device. Returns the reason it failed, or null. */
-  updateNotificationSettings(change: Partial<NotificationSettings>): Promise<string | null> {
-    return this.updateSettings(change);
-  }
-
   /** True when this chat is on screen in a visible tab: nothing to notify about. */
   isLookingAt(chatId: number): boolean {
     return this.viewingChatId === chatId && document.visibilityState === 'visible';
   }
 
-  private async updateSettings(change: Partial<Settings>): Promise<string | null> {
+  /** Changes settings, for every device. Returns the reason it failed, or null. */
+  async updateSettings(change: Partial<Settings>): Promise<string | null> {
     const result = await this.socket.request<{ settings: Settings }>('settings.update', change);
     if (!result.ok) {
       return result.error === 'offline'
@@ -362,12 +365,44 @@ export class ChatService {
     }
     await this.loadBlocked();
     if (!on) {
-      const presence = await this.socket.request<{ online?: boolean }>('presence.get', { userId });
-      if (presence.ok && presence.online) {
-        this.onlineIds.update((set) => new Set(set).add(userId));
-      }
+      await this.loadPresence(userId);
     }
     return null;
+  }
+
+  // ---- Presence ------------------------------------------------------------------------------
+
+  /** Asks for someone's online status or last seen (`presence.get`), as far as you may see it. */
+  async loadPresence(userId: number) {
+    const result = await this.socket.request<{ online?: boolean; lastSeenAt?: string | null }>(
+      'presence.get',
+      { userId },
+    );
+    if (result.ok) {
+      this.setPresence(userId, !!result.online, result.lastSeenAt ?? null);
+    }
+  }
+
+  /** Without a `lastSeenAt`, someone who isn't online is asked about again if you look at them. */
+  private setPresence(userId: number, online: boolean, lastSeenAt?: string | null) {
+    this.onlineIds.update((set) => {
+      const copy = new Set(set);
+      if (online) {
+        copy.add(userId);
+      } else {
+        copy.delete(userId);
+      }
+      return copy;
+    });
+    this.lastSeen.update((map) => {
+      const copy = new Map(map);
+      if (online || lastSeenAt === undefined) {
+        copy.delete(userId);
+      } else {
+        copy.set(userId, lastSeenAt);
+      }
+      return copy;
+    });
   }
 
   /** The Archived folder: its first page when opened, then older pages on request. */
@@ -729,16 +764,20 @@ export class ChatService {
     }
   }
 
-  private async loadSettings() {
+  async loadSettings() {
+    this.settingsFailed.set(false);
     const result = await this.socket.request<{ settings: Settings }>('settings.get');
     if (result.ok) {
       this.applySettings(result.settings);
+    } else {
+      this.settingsFailed.set(true);
     }
   }
 
-  private applySettings({ readReceipts, ...notifications }: Settings) {
-    this.readReceipts.set(readReceipts);
-    this.notificationSettings.set(notifications);
+  private applySettings(settings: Settings) {
+    this.settings.set(settings);
+    this.notificationSettings.set(settings);
+    this.prefs.apply(settings);
   }
 
   /** Messages from others reached this device: say so, one request per chat per batch. */

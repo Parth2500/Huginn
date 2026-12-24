@@ -9,7 +9,8 @@ import {
   Repository,
 } from 'typeorm';
 import { User } from 'src/user/entities/user.entity';
-import { toPublicUser } from 'src/user/entities/user.interface';
+import { IUser, toPublicUser } from 'src/user/entities/user.interface';
+import { withPhotoPrivacy } from 'src/user/photo-privacy';
 import { Block } from './entities/block.entity';
 import { ChatMember } from './entities/chat-member.entity';
 import { Chat } from './entities/chat.entity';
@@ -28,7 +29,7 @@ import {
   DEFAULT_PRIVACY,
   Privacy,
 } from './chat.types';
-import { toMessageDto } from './chat.mappers';
+import { toMessageDtos } from './chat.mappers';
 import { Addressed, UpdatesService } from './updates.service';
 
 const LIST_PAGE = 30;
@@ -79,6 +80,13 @@ function receiptsOf(rows: WatermarkRow[], viewerId: number): Receipts {
 }
 
 const directKey = (a: number, b: number) => (a < b ? `${a}:${b}` : `${b}:${a}`);
+
+/** Settings about chats and appearance (product-spec.md §7). */
+export interface ChatPreferences {
+  keepArchived: boolean;
+  enterToSend: boolean;
+  theme: 'system' | 'light' | 'dark';
+}
 
 @Injectable()
 export class ChatsService {
@@ -566,9 +574,13 @@ export class ChatsService {
           GROUP BY "userId", kind`,
         [message.chatId, messageId, others.map((o) => o.userId)],
       );
-    const users = await this.dataSource.manager.find(User, {
-      where: { Id: In(others.map((o) => o.userId)) },
-    });
+    const users = await withPhotoPrivacy(
+      this.dataSource,
+      await this.dataSource.manager.find(User, {
+        where: { Id: In(others.map((o) => o.userId)) },
+      }),
+      userId,
+    );
     let readCount = 0;
     const entries = others.map((o): MessageInfoEntry => {
       const at = (kind: 'd' | 'r') =>
@@ -723,6 +735,9 @@ export class ChatsService {
         })
       ).map((b) => b.blockedId),
     );
+    const lastDtos = new Map(
+      (await toMessageDtos(manager, [...byId.values()])).map((m) => [m.id, m]),
+    );
     const summaries: ChatSummary[] = [];
     for (const chat of chats) {
       const me = mine.get(chat.id);
@@ -736,7 +751,7 @@ export class ChatsService {
         last &&
         last.id > me.clearedBeforeMessageId &&
         last.id > me.joinedAfterMessageId
-          ? toMessageDto(last)
+          ? lastDtos.get(last.id)
           : null;
       summaries.push({
         id: chat.id,
@@ -1093,6 +1108,11 @@ export class ChatsService {
     };
   }
 
+  /** These people without the photos `viewerId` (or, without one, a shared chat) may not see. */
+  withPhotoPrivacy<T extends IUser>(users: T[], viewerId?: number) {
+    return withPhotoPrivacy(this.dataSource, users, viewerId);
+  }
+
   /** Privacy choices of these people; anyone who never changed them has the defaults. */
   async privacyOf(ids: number[]): Promise<Map<number, Privacy>> {
     const rows: (Privacy & { userId: number })[] = ids.length
@@ -1157,25 +1177,25 @@ export class ChatsService {
     return true;
   }
 
-  /** On/off choices about chats (both default to on): the keys are the only columns ever written. */
-  async chatFlags(userId: number) {
-    const [row]: { keepArchived: boolean; enterToSend: boolean }[] =
-      await this.dataSource.query(
-        `SELECT "keepArchived", "enterToSend" FROM user_settings WHERE "userId" = $1`,
-        [userId],
-      );
-    return row ?? { keepArchived: true, enterToSend: true };
+  /** How chats behave and look (the switches default to on, the theme to the system's). */
+  async chatFlags(userId: number): Promise<ChatPreferences> {
+    const [row]: ChatPreferences[] = await this.dataSource.query(
+      `SELECT "keepArchived", "enterToSend", theme FROM user_settings WHERE "userId" = $1`,
+      [userId],
+    );
+    return row ?? { keepArchived: true, enterToSend: true, theme: 'system' };
   }
 
-  async setChatFlag(
+  /** The key is one of the fixed names below, never text from the request. */
+  async setChatFlag<K extends keyof ChatPreferences>(
     userId: number,
-    key: 'keepArchived' | 'enterToSend',
-    on: boolean,
+    key: K,
+    value: ChatPreferences[K],
   ) {
     await this.dataSource.query(
       `INSERT INTO user_settings ("userId", "${key}") VALUES ($1, $2)
        ON CONFLICT ("userId") DO UPDATE SET "${key}" = EXCLUDED."${key}"`,
-      [userId, on],
+      [userId, value],
     );
   }
 
@@ -1346,12 +1366,16 @@ export class ChatsService {
     if (rows.length === 0) {
       return [];
     }
-    const users = await this.dataSource.manager.find(User, {
-      where: { Id: In(rows.map((r) => r.blockedId)) },
-    });
+    const users = await withPhotoPrivacy(
+      this.dataSource,
+      await this.dataSource.manager.find(User, {
+        where: { Id: In(rows.map((r) => r.blockedId)) },
+      }),
+      userId,
+    );
     return rows
       .map((r) => users.find((u) => u.Id === r.blockedId))
-      .filter((u): u is User => !!u)
+      .filter((u) => !!u)
       .map((u) => toPublicUser(u));
   }
 

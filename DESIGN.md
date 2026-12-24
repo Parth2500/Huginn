@@ -465,7 +465,7 @@ Quiet, solid and compact.
 - The list shows the same tick before "You: …" on your own last message (sky when read).
 
 ### Switch
-- `button.switch[role=switch]`: a 36×20 pill, Line Strong off and indigo on, with a 16px white knob that slides 160ms on the ease-out curve. First used for Read receipts under the profile editor's Privacy section.
+- `button.switch[role=switch]`: a 36×20 pill, Line Strong off and indigo on, with a 16px white knob that slides 160ms on the ease-out curve. Used across Settings.
 
 ### Notification Banner
 - At the top of the rail, on the raised rail fill: one line with a bell, then "Turn on" (indigo) and "Not now" (outlined). After a refusal it becomes a short how-to-allow note with "Close".
@@ -529,14 +529,14 @@ Quiet, solid and compact.
 - **Request in the room:** a centred 360px surface card (lg avatar, 18px name, handle, one line on what the sender can't see) opens the stream, and Accept, Delete and Block replace the composer. Messages have no actions until it's accepted.
 - **Blocked chat:** the status line reads "Blocked", no presence shows, and the composer gives way to "You blocked Sam Rivera." with a secondary Unblock.
 - **Block @sam… / Unblock @sam** sits in the row menu after Clear chat and under the facts in the profile drawer, with the ban icon; Block is danger ink and asks first, Unblock is plain and doesn't.
-- **Blocked people:** the last part of Privacy in the profile editor: hairline rows with avatar, name, @handle and Unblock, or "You haven't blocked anyone."
+- **Blocked people:** the last part of Settings, Privacy: hairline rows with avatar, name, @handle and Unblock, or "You haven't blocked anyone."
 
 ### Phone Navigation (767px and below)
 - **Tab bar:** a floating 99px-radius surface pill inset 12px, with Chats (unread badge), People and You (your avatar): 18px-plus icon over an 11px 600 label, the current one on Accent Soft. It hides in a chat, on New message and on New group. The strip behind it takes the colour of the screen above.
 - **New message button:** a 56px Signal Indigo square with a large radius, bottom right of the chat list; hidden while searching or selecting.
 - **New message:** a full screen with New group, Notes to self, then People.
 - **People:** a New group row, the username search, then everyone you share a chat with, by name: "Online now" and "Everyone", or "Your contacts" when nobody is online.
-- **You:** the profile editor, ending in a Sign out button. Connection trouble shows in the rail head.
+- **You:** Settings, as a list of sections; Sign out is under Account. Connection trouble shows in the rail head.
 - **System back:** closes one screen at a time (name step, New group, New message, You, a profile panel, the chat, search, the row menu, selection, the Message requests or Archived folder, then People) before it leaves the app.
 - **New group (all widths):** two steps, "Add people" (search, or tick contacts; the head counts them) then name the group. Backing out with people picked asks "Discard group?".
 
@@ -551,7 +551,7 @@ Quiet, solid and compact.
 - At the top of a truncated history sits a 32px pill button, "Load earlier messages" (surface, strong hairline, 13px 600, raised on hover, spinner while loading), beside a 12px muted "n of m shown". Once the full history is loaded the edge is a 12px muted note: "This is the start of [room]."
 
 ### Room Header
-- 64px surface bar: avatar (the partner's, with presence, in a direct chat, where avatar, name and status form one identity button), a 16px 700 title, and one 13px muted status line that joins the description with presence ("maya is online", "2 of 4 others online", "5 members").
+- 64px surface bar: avatar (the partner's, with presence, in a direct chat, where avatar, name and status form one identity button), a 16px 700 title, and one 13px muted status line that joins the description with presence ("@maya · online", "@maya · last seen today at 14:02", "2 of 4 others online", "5 members"). When someone's presence isn't shared, only the @username shows, never "offline".
 - **Typing:** while someone types, the status line is replaced by three 5px dots bobbing 2px in a 1.2s stagger and "maya is typing…" (or "a and b are typing…", "3 people are typing…"), 500 weight in Indigo Ink.
 - **Members:** up to three sm avatars with presence, 6px apart, each a button to that member's profile, then a raised "+n".
 
@@ -572,8 +572,16 @@ Quiet, solid and compact.
 - A 360px Surface panel from the right of the detail pane with a 1px hairline left edge, the Float shadow and the scrim, sliding 24px in over 280ms on the ease-out curve. A 64px header with the 16px 700 "Profile" title and a close icon button.
 - The body centres an xl avatar with presence, the 22px name, the muted @handle and a 13px presence line, then a primary "Message" button (160px minimum) when you are not already in a chat with them. Below a hairline, a stacked facts list: 12px 600 muted labels over values, each fact divided by a hairline, 14px vertical padding. A 13px muted note closes it ("Emails are never shown to other people."), with a spinner line while the full profile loads.
 
+### Settings
+- Replaces the detail pane, opened from the account bar (the whole button, with a sliders icon) or the phone's You tab. A 64px header with a back button, then a 208px list of sections (40px rows, 18px icon, 600 label; the open one on Accent Soft in Indigo Ink) behind a hairline, and the section at a 560px measure under a 20px 700 title: Profile, Privacy, Notifications, Chats, Appearance, Devices, Account.
+- On a phone the list is the first screen (52px rows with a chevron) and each section is its own, titled in the header. The tab bar stays; You returns to the list. Focus follows the screen.
+- **Rows:** hairline, 10px radius, 12px 14px padding: an 18-20px muted icon, a 600 name over a 14px muted explanation, and the control at the end (switch, select or button).
+- **Choice:** the same row with the name and explanation above native radio buttons (18px, indigo) in a line that wraps; 44px targets on a phone.
+- **Saved:** changes save at once. A 13px success "Saved" with a check shows beside the control for 2 seconds. A refused change puts the control back and a toast says why. Offline, a raised strip says settings can be changed when the connection is back; before the settings have loaded, the section says so instead of showing defaults.
+- **Keyboard shortcuts:** a hairline list with 13px 600 keys in Surface Raised boxes at 6px radius, hidden on phones.
+
 ### Profile Editor
-- "Your profile" pane: 64px header with a back icon button. A photo block (xl avatar, 24px gap, hairline below) holds the 20px preview name, @handle, a secondary "Add photo" / "Change photo" button with a plus icon, and a quiet danger "Remove" button; while uploading, a slate overlay with a white 24px spinner covers the avatar and the buttons drop to 50% opacity.
+- The Profile section of Settings. A photo block (xl avatar, 24px gap, hairline below) holds the 20px preview name, @handle, a secondary "Add photo" / "Change photo" button with a plus icon, and a quiet danger "Remove" button; while uploading, a slate overlay with a white 24px spinner covers the avatar and the buttons drop to 50% opacity.
 - The form stacks display name (marked "optional" in muted 400), the handle input with its live check, bio with counter, and read-only email, 22px apart, then primary "Save changes" (spinner and "Saving…" while busy, disabled until dirty) and secondary "Cancel".
 
 ### Toasts

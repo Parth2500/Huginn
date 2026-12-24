@@ -56,3 +56,17 @@ export const requestsRow = (page: Page) => page.getByRole('button', { name: /^Me
 /** A chat in the main list. */
 export const chatRow = (page: Page, person: Person) =>
   page.locator('.room-list .row .room', { hasText: person.username });
+
+/** Settings, from the account bar or the phone's You tab, at one of its sections. */
+export async function openSettings(page: Page, section: string) {
+  await page.getByRole('button', { name: /^(Settings|You)$/ }).filter({ visible: true }).click();
+  await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: section }).click();
+}
+
+/** Two people who share a chat: a message, accepted. Both end up with the chat open. */
+export async function befriend(a: Person, b: Person) {
+  await sendTo(a, b, `hello ${b.username}`);
+  await requestsRow(b.page).click();
+  await b.page.getByRole('button', { name: 'Accept', exact: true }).click();
+  await expect(b.page.getByLabel(`Message ${a.username}`)).toBeVisible();
+}

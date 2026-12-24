@@ -10,7 +10,7 @@ export interface IUserService {
   findByEmailForLogin(email: string): Observable<IUser>;
   findByUserName(username: string): Observable<IUser>;
   searchByUsername(query: string, excludeId?: number): Observable<IUser[]>;
-  findPublicById(id: number): Promise<IPublicUser | null>;
+  findPublicById(id: number, viewerId: number): Promise<IPublicUser | null>;
   getOwnProfile(id: number): Promise<IUser>;
   updateProfile(id: number, changes: UpdateProfileDto): Promise<IUser>;
   setAvatar(id: number, avatarUrl: string | null): Promise<string | null>;

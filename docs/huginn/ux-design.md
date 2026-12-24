@@ -59,7 +59,7 @@ arrival motion, presence, and the calm slate-and-indigo palette.
 | Keys | Action |
 |---|---|
 | Ctrl/⌘ K | Focus search |
-| Ctrl/⌘ N | New message |
+| Ctrl/⌘ N | New message (only in the installed app: browsers keep this for a new window) |
 | Alt ↑ / Alt ↓ | Previous / next chat |
 | Ctrl/⌘ F | Search in this chat |
 | ↑ in an empty composer | Edit your last message |
@@ -414,8 +414,8 @@ Delete message?
 ## 6. Settings
 
 - A full pane, like the profile editor. On the left, a section list (Profile, Privacy,
-  Notifications, Chats, Appearance, Devices and security, Account), and the section on the
-  right. On a phone the sections stack.
+  Notifications, Chats, Appearance, Devices, Account), and the section on the right. On a phone
+  the list comes first and each section is a screen of its own.
 - **Controls:**
   - switches for on/off settings
   - radio groups for Everyone / Contacts / Nobody

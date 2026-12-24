@@ -2,8 +2,10 @@ import { randomUUID } from 'crypto';
 import {
   Account,
   accept,
+  api,
   ask,
   connect,
+  once,
   pause,
   register,
   startApp,
@@ -55,12 +57,15 @@ describe('privacy and last seen', () => {
       lastSeenVisibility: 'contacts',
       photoVisibility: 'everyone',
       groupAddPolicy: 'contacts',
+      theme: 'system',
     });
     const changed = await ask(me.socket, 'settings.update', {
       lastSeenVisibility: 'nobody',
       groupAddPolicy: 'everyone',
+      theme: 'dark',
     });
     expect(changed.settings).toMatchObject({
+      theme: 'dark',
       lastSeenVisibility: 'nobody',
       photoVisibility: 'everyone',
       groupAddPolicy: 'everyone',
@@ -68,6 +73,7 @@ describe('privacy and last seen', () => {
     for (const bad of [
       { lastSeenVisibility: 'friends' },
       { groupAddPolicy: 'nobody' },
+      { theme: 'sepia' },
     ]) {
       expect((await ask(me.socket, 'settings.update', bad)).ok).toBe(false);
     }
@@ -167,5 +173,54 @@ describe('privacy and last seen', () => {
     expect(await photoOf()).toContain('/api/uploads/avatars/');
     await ask(ca.socket, 'settings.update', { photoVisibility: 'nobody' });
     expect(await photoOf()).toBeNull();
+
+    // Nor anywhere else it travels: messages, the profile, search, and later changes.
+    const chatId = (await ask(cb.socket, 'chats.list', { folder: 'main' }))
+      .chats[0].id;
+    const page = await ask(cb.socket, 'messages.page', { chatId });
+    const profile = async (cookie: string) =>
+      (await api(t.base, cookie, `/users/${ann.id}/profile`)).json();
+    expect(page.messages.length).toBeGreaterThan(0);
+    for (const message of page.messages) {
+      expect(message.sender.avatarUrl).toBeNull();
+    }
+    expect((await profile(bo.cookie)).avatarUrl).toBeNull();
+    expect((await profile(ann.cookie)).avatarUrl).toContain('/avatars/');
+    const updated = once(cb.socket, 'userUpdated');
+    await api(t.base, ann.cookie, '/users/me', {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ displayName: 'Pia' }),
+    });
+    expect(await updated).toMatchObject({
+      displayName: 'Pia',
+      avatarUrl: null,
+    });
+
+    // Contacts: someone you share a chat with sees it again, at once; a stranger doesn't.
+    const shown = once(cb.socket, 'userUpdated');
+    await ask(ca.socket, 'settings.update', { photoVisibility: 'contacts' });
+    expect((await shown).avatarUrl).toContain('/avatars/');
+    const stranger = await register(t.base, 'sid.photo');
+    expect((await profile(bo.cookie)).avatarUrl).toContain('/avatars/');
+    expect((await profile(stranger.cookie)).avatarUrl).toBeNull();
+  });
+
+  it('hides and shows your online status at once, both ways', async () => {
+    const hal = await register(t.base, 'hal.hide');
+    const ivo = await register(t.base, 'ivo.hide');
+    const { ca, cb } = await befriend(hal, ivo);
+    const gone = once(cb.socket, 'presence');
+    const mine = once(ca.socket, 'onlineUsers');
+    await ask(ca.socket, 'settings.update', { lastSeenVisibility: 'nobody' });
+    // Not online, and nothing about when.
+    expect(await gone).toEqual({ userId: hal.id, online: false });
+    expect(await mine).toEqual([]);
+
+    const back = once(cb.socket, 'presence');
+    const again = once(ca.socket, 'onlineUsers');
+    await ask(ca.socket, 'settings.update', { lastSeenVisibility: 'contacts' });
+    expect(await back).toEqual({ userId: hal.id, online: true });
+    expect(await again).toEqual([ivo.id]);
   });
 });

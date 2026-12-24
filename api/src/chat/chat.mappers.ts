@@ -1,11 +1,13 @@
+import { EntityManager } from 'typeorm';
 import { toPublicUser } from 'src/user/entities/user.interface';
+import { withPhotoPrivacy } from 'src/user/photo-privacy';
 import { Message } from './entities/message.entity';
 import { MessageDto, SystemEvent } from './chat.types';
 
 /** How much of a quoted message travels with each reply. */
 const EXCERPT_LENGTH = 140;
 
-export function toMessageDto(message: Message): MessageDto {
+function toMessageDto(message: Message): MessageDto {
   const deleted = !!message.deletedForAllAt;
   return {
     id: message.id,
@@ -30,6 +32,22 @@ export function toMessageDto(message: Message): MessageDto {
     deleted,
     deletedById: deleted ? message.deletedById : null,
   };
+}
+
+/** Messages as every member of their chat may see them: without photos that are set to Nobody. */
+export async function toMessageDtos(
+  manager: EntityManager,
+  messages: Message[],
+): Promise<MessageDto[]> {
+  const dtos = messages.map(toMessageDto);
+  const senders = await withPhotoPrivacy(
+    manager,
+    dtos.flatMap((m) => (m.sender ? [m.sender] : [])),
+  );
+  const byId = new Map(senders.map((s) => [s.Id, s]));
+  return dtos.map((m) =>
+    m.sender ? { ...m, sender: byId.get(m.sender.Id) } : m,
+  );
 }
 
 function parseSystem(body: string): SystemEvent | null {

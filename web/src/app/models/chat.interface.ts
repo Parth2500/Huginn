@@ -177,9 +177,23 @@ export interface ChatCursor {
   id: number;
 }
 
-/** Your settings (settings.get / settings.update / settings). */
-export interface Settings {
+export type Visibility = 'everyone' | 'contacts' | 'nobody';
+export type Theme = 'system' | 'light' | 'dark';
+
+/** Your settings (settings.get / settings.update / settings), the same on every device. */
+export interface Settings extends NotificationSettings {
   readReceipts: boolean;
+  /** Who sees when you're online and were last. Works both ways: hidden, you don't see theirs. */
+  lastSeenVisibility: Visibility;
+  photoVisibility: Visibility;
+  groupAddPolicy: 'everyone' | 'contacts';
+  /** Archived chats stay archived when a new message arrives. */
+  keepArchived: boolean;
+  enterToSend: boolean;
+  theme: Theme;
+}
+
+export interface NotificationSettings {
   notifyPreviews: boolean;
   notifySounds: boolean;
   /** In groups: every message, or only replies to you (and @mentions, once they exist). */
@@ -188,8 +202,6 @@ export interface Settings {
   /** Do not disturb until this time; null when off. */
   dndUntil: string | null;
 }
-
-export type NotificationSettings = Omit<Settings, 'readReceipts'>;
 
 /**
  * The server's word that a new message is worth telling you about (architecture.md §8). Null
