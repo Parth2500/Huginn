@@ -37,6 +37,9 @@ import { DraftsStore } from '../../state/drafts.store';
 import { OutboxStore } from '../../state/outbox.store';
 import { ConfirmDialogComponent } from 'src/app/shared/confirm-dialog/confirm-dialog.component';
 import { MessageInfoComponent } from '../message-info/message-info.component';
+import { MessageSearchBarComponent } from '../message-search-bar/message-search-bar.component';
+import { MessageSearchResultsComponent } from '../message-search-results/message-search-results.component';
+import { MessageSearch } from '../../state/message-search';
 import { ToastService } from 'src/app/shared/toast/toast.service';
 import { ChatMessageComponent } from '../chat-message/chat-message.component';
 
@@ -74,12 +77,15 @@ export type StreamRow =
   templateUrl: './chat-room.component.html',
   styleUrls: ['./chat-room.component.scss', './chat-room-parts.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { '(keydown.escape)': 'onEscape($event)' },
+  host: { '(keydown.escape)': 'onEscape($event)', '(document:keydown)': 'onShortcut($event)' },
+  providers: [MessageSearch],
   imports: [
     GroupInfoComponent,
     RequestActionsComponent,
     ConfirmDialogComponent,
     MessageInfoComponent,
+    MessageSearchBarComponent,
+    MessageSearchResultsComponent,
     IconComponent,
     AvatarComponent,
     NgClass,
@@ -209,6 +215,17 @@ export class ChatRoomComponent implements AfterViewInit {
   readonly infoFor = signal<ChatMessage | null>(null);
   private infoReturn: HTMLElement | null = null;
 
+  /** Search in this chat (ux-design.md §3.8): the bar replaces the header. */
+  readonly search = inject(MessageSearch);
+  readonly canSearch = computed(() => !this.isDraft() && !this.request());
+  /** The results list: beside the messages on a wide screen, over them on a narrow one. */
+  readonly listing = signal(false);
+  private readonly wide = matchMedia('(min-width: 1200px)');
+  private readonly searchBar = viewChild(MessageSearchBarComponent);
+  private readonly searchButton = viewChild<ElementRef<HTMLButtonElement>>('searchButton');
+  /** What the phone's back button closes before the chat itself. */
+  readonly backLayers = computed(() => (this.search.active() ? 1 : 0) + (this.listing() ? 1 : 0));
+
   /** A quoted message that was jumped to, flashing once. */
   readonly flashId = signal<number | undefined>(undefined);
   readonly deleteFor = signal<'me' | 'all'>('me');
@@ -325,6 +342,20 @@ export class ChatRoomComponent implements AfterViewInit {
       const messages = this.history()?.messages ?? [];
       const pendingCount = this.pending().length;
       untracked(() => this.onStreamChanged(messages, pendingCount));
+    });
+
+    // Show the match being looked at, once older pages have settled above it.
+    let shown: number | undefined;
+    effect(() => {
+      const match = this.search.current()?.id;
+      if (this.search.searchingOlder() || match === shown) {
+        return;
+      }
+      shown = match;
+      if (match !== undefined) {
+        this.pinned = false;
+        setTimeout(() => this.messageElement(match)?.scrollIntoView({ block: 'center' }));
+      }
     });
 
     this.chatService.typing.pipe(takeUntilDestroyed()).subscribe(({ chatId, user }) => {
@@ -464,8 +495,7 @@ export class ChatRoomComponent implements AfterViewInit {
 
   /** Shows a quoted message: scrolls to it (loading older pages if needed) and flashes it. */
   async jumpTo(messageId: number) {
-    const scroller = this.messagesScroller()?.nativeElement;
-    const find = () => scroller?.querySelector<HTMLElement>(`[data-message-id="${messageId}"]`);
+    const find = () => this.messageElement(messageId);
     for (let page = 0; !find() && page < 5 && this.truncated(); page++) {
       await this.loadOlder();
       await new Promise((resolve) => setTimeout(resolve));
@@ -479,6 +509,76 @@ export class ChatRoomComponent implements AfterViewInit {
     target.scrollIntoView({ block: 'center', behavior: 'smooth' });
     this.flashId.set(messageId);
     setTimeout(() => this.flashId.set(undefined), 700);
+  }
+
+  private messageElement(messageId: number) {
+    return this.messagesScroller()?.nativeElement.querySelector<HTMLElement>(`[data-message-id="${messageId}"]`);
+  }
+
+  // ---- Search in this chat --------------------------------------------------------------------
+
+  openSearch() {
+    const id = this.chatId();
+    if (id === undefined || !this.canSearch()) {
+      return;
+    }
+    this.endSelecting();
+    if (!this.search.active()) {
+      this.search.open(id);
+      this.listing.set(this.wide.matches);
+    }
+    setTimeout(() => this.searchBar()?.focus());
+  }
+
+  closeSearch() {
+    this.search.close();
+    this.listing.set(false);
+    this.onStreamScroll();
+    setTimeout(() => this.searchButton()?.nativeElement.focus());
+  }
+
+  /** Closes the results list where it covers the messages, then the search. False when neither is open. */
+  closeSearchLayer(): boolean {
+    if (!this.search.active()) {
+      return false;
+    }
+    if (this.listing() && !this.wide.matches) {
+      this.hideList();
+    } else {
+      this.closeSearch();
+    }
+    return true;
+  }
+
+  pickResult(messageId: number) {
+    this.search.pick(messageId);
+    this.messageElement(messageId)?.scrollIntoView({ block: 'center' });
+    if (!this.wide.matches) {
+      this.hideList();
+    }
+  }
+
+  private hideList() {
+    this.listing.set(false);
+    this.searchBar()?.focusListButton();
+  }
+
+  searchOlder() {
+    void this.search.searchOlder(() => this.loadOlder());
+  }
+
+  /** Ctrl/⌘ F searches this chat; pressed again in the field, it's the browser's own search. */
+  onShortcut(event: KeyboardEvent) {
+    const modifier = /Mac/.test(navigator.platform) ? event.metaKey : event.ctrlKey;
+    if (!modifier || event.shiftKey || event.altKey || event.key.toLowerCase() !== 'f') {
+      return;
+    }
+    const inField = !!(event.target as Element).closest?.('app-message-search-bar input');
+    if (inField || !this.canSearch() || document.querySelector('dialog[open], [role=dialog]')) {
+      return;
+    }
+    event.preventDefault();
+    this.openSearch();
   }
 
   private focusComposer() {
@@ -558,15 +658,19 @@ export class ChatRoomComponent implements AfterViewInit {
     }
   }
 
-  async loadOlder() {
+  /** False when they couldn't be loaded. */
+  async loadOlder(): Promise<boolean> {
     const id = this.chatId();
     if (this.loadingOlder() || id === undefined) {
-      return;
+      return false;
     }
     this.loadingOlder.set(true);
     const el = this.messagesScroller()?.nativeElement;
     const fromBottom = el ? el.scrollHeight - el.scrollTop : 0;
-    await this.chatService.loadOlder(id);
+    const loaded = await this.chatService.loadOlder(id);
+    if (this.chatId() !== id) {
+      return loaded; // another chat is open now: its place on screen isn't ours to move
+    }
     this.loadingOlder.set(false);
     // Keep the reader's place on screen as older messages appear above.
     setTimeout(() => {
@@ -574,6 +678,7 @@ export class ChatRoomComponent implements AfterViewInit {
         el.scrollTop = el.scrollHeight - fromBottom;
       }
     });
+    return loaded;
   }
 
   onComposerKeydown(event: KeyboardEvent) {
@@ -613,7 +718,8 @@ export class ChatRoomComponent implements AfterViewInit {
     if (!el) {
       return;
     }
-    this.pinned = el.scrollHeight - el.scrollTop - el.clientHeight < PIN_THRESHOLD_PX;
+    // Looking at a search match: a new message mustn't scroll it away.
+    this.pinned = !this.search.current() && el.scrollHeight - el.scrollTop - el.clientHeight < PIN_THRESHOLD_PX;
     if (this.pinned) {
       this.unseen.set(0);
     }
@@ -665,10 +771,15 @@ export class ChatRoomComponent implements AfterViewInit {
     }
   }
 
-  /** Esc leaves selection mode, unless it's closing a dialog or menu inside it. */
+  /** Esc leaves selection mode, then search, unless it's closing a dialog or menu inside them. */
   onEscape(event: Event) {
-    if (!(event.target as Element).closest('dialog, [role=menu]')) {
+    if ((event.target as Element).closest('dialog, [role=dialog], [role=menu]')) {
+      return;
+    }
+    if (this.selecting()) {
       this.endSelecting();
+    } else {
+      this.closeSearchLayer();
     }
   }
 
@@ -727,6 +838,8 @@ export class ChatRoomComponent implements AfterViewInit {
 
   private resetView() {
     this.endSelecting();
+    this.search.close();
+    this.listing.set(false);
     this.replying.set(null);
     this.editing.set(null);
     this.infoFor.set(null);
