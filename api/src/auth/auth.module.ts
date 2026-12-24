@@ -10,6 +10,7 @@ import { PasswordService } from './password.service';
 import { PendingSignup } from './pending-signup.entity';
 import { Session } from './session.entity';
 import { SessionsService } from './sessions.service';
+import { SignInLimiter } from './sign-in-limiter';
 import { UserIdentity } from './user-identity.entity';
 
 @Module({
@@ -24,6 +25,7 @@ import { UserIdentity } from './user-identity.entity';
     HeimdallOidcProvider,
     IdentitiesService,
     SessionsService,
+    SignInLimiter,
   ],
   exports: [SessionsService],
 })

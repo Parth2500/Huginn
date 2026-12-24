@@ -130,6 +130,9 @@ sessions nor the rest of the app depend on which one signed someone in.
   provider and `providerData`. Sessions end after 30 days unused or 90 days in all. HTTP requests
   and the Socket.IO handshake both read the cookie, so the app, API and socket share one origin.
   Sign-out deletes the session and disconnects its sockets.
+- **Password guessing:** `POST /api/auth/login` answers 429 with `Retry-After` after 10 wrong
+  passwords for one email or 50 from one address, within 15 minutes (`sign-in-limiter.ts`). The
+  counts live in the API process, so they move to Redis when there is a second API server.
 - **Cross-site requests:** non-GET requests and socket handshakes whose `Origin` isn't in
   `APP_ORIGINS`, or that say `Sec-Fetch-Site: cross-site`, are refused.
 - **Heimdall-only later:** once Heimdall has registration and verified emails, local sign-up can

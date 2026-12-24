@@ -3,6 +3,7 @@ import { NestExpressApplication } from '@nestjs/platform-express';
 import { Test, TestingModuleBuilder } from '@nestjs/testing';
 import { AddressInfo } from 'net';
 import { io, Socket } from 'socket.io-client';
+import { TRUSTED_PROXIES } from '../src/auth/sign-in-limiter';
 import { TEST_DATABASE_URL } from './global-setup';
 
 export interface TestApp {
@@ -21,6 +22,7 @@ export async function startApp(
     Test.createTestingModule({ imports: [AppModule] }),
   ).compile();
   const app = moduleRef.createNestApplication<NestExpressApplication>();
+  app.set('trust proxy', TRUSTED_PROXIES);
   app.setGlobalPrefix('api');
   app.useGlobalPipes(new ValidationPipe());
   await app.listen(0);

@@ -1,4 +1,8 @@
-<section class="room" [attr.aria-label]="title()">
+<section class="room" [class.listing]="listing()" [attr.aria-label]="title()">
+  @if (search.active() && !selecting()) {
+    <app-message-search-bar [me]="me()" [listing]="listing()" [busy]="loadingOlder()" (toggleList)="listing.set(!listing())"
+      (older)="searchOlder()" (close)="closeSearch()" />
+  } @else {
   <header class="room-head">
     <button type="button" class="icon-btn back" (click)="back.emit()" aria-label="Back to chats">
       <app-icon name="arrow-left"></app-icon>
@@ -64,6 +68,12 @@
           </span>
         </div>
       }
+      @if (canSearch()) {
+        <button #searchButton type="button" class="icon-btn search-messages" (click)="openSearch()" aria-label="Search in this chat"
+          title="Search in this chat">
+          <app-icon name="search"></app-icon>
+        </button>
+      }
       @if (!isDraft() && !request()) {
         <button type="button" class="icon-btn select-messages" (click)="startSelecting()" aria-label="Select messages"
           title="Select messages">
@@ -72,8 +82,11 @@
       }
     }
   </header>
+  }
 
-  <div class="stream" #messages role="log" aria-live="polite" [attr.aria-busy]="!loaded()"
+  <div class="stage">
+  <!-- Quiet while searching, or every highlight would be read out; the search bar speaks instead. -->
+  <div class="stream" #messages role="log" [attr.aria-live]="search.active() ? 'off' : 'polite'" [attr.aria-busy]="!loaded()"
     [attr.aria-label]="'Messages with ' + title()" (scroll)="onStreamScroll()">
     <div class="stream-inner">
       <!-- Loading -->
@@ -159,6 +172,8 @@
             [canReply]="canWrite()" [actions]="!selecting() && !request() && row.message.id !== undefined && !row.message.deleted"
             [canEdit]="canEdit(row.message)" [quoteName]="quoteName(row.message.replyTo?.senderId)"
             [flash]="row.message.id !== undefined && flashId() === row.message.id"
+            [find]="row.message.id !== undefined && search.matchIds().has(row.message.id) ? search.query() : null"
+            [found]="row.message.id !== undefined && search.current()?.id === row.message.id"
             (reply)="replyTo(row.message)" (edit)="startEdit(row.message)" (copy)="copyText(row.message)"
             (select)="startSelecting(row.message.id)" (remove)="removeOne(row.message)" (jump)="jumpTo($event)"
             [canInfo]="row.own && row.message.id !== undefined && chat().kind !== 'self'" (info)="showInfo(row.message)"
@@ -167,6 +182,10 @@
         }
       }
     </div>
+  </div>
+  @if (listing()) {
+    <app-message-search-results [me]="me()" (pick)="pickResult($event)" />
+  }
   </div>
 
   <div class="jump-wrap">
