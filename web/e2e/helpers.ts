@@ -78,6 +78,9 @@ export async function sendTo({ page }: Person, to: Account, text: string) {
 
 /** Sends a message in the open chat, titled `title`. */
 export async function say(page: Page, title: string, text: string) {
+  // Clicked first, as a person would: right after a dialog closes, the composer can't take focus
+  // for a moment, and `fill` alone would lose the text.
+  await page.getByLabel(`Message ${title}`).click();
   await page.getByLabel(`Message ${title}`).fill(text);
   await page.keyboard.press('Enter');
   await sent(page, text);
