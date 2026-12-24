@@ -54,7 +54,7 @@ export class SettingSwitchComponent {
   styleUrls: ['./settings-rows.scss'],
   styles: `
     fieldset.row { display: block; }
-    legend { float: left; font-weight: 600; }
+    legend { float: left; padding: 0; font-weight: 600; }
     app-saved-tick { float: right; }
     .detail { clear: both; padding-top: 2px; }
     .options { display: flex; flex-wrap: wrap; gap: 4px 20px; clear: both; padding-top: 6px; }
