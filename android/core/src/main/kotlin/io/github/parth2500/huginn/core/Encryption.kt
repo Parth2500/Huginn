@@ -1,6 +1,5 @@
 package io.github.parth2500.huginn.core
 
-import com.wire.crypto.CoreCryptoException
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.Base64
@@ -38,6 +37,9 @@ interface KeyServer {
     suspend fun upload(packages: List<ByteArray>)
     suspend fun claim(userId: Long): List<ClaimedDevice>
 }
+
+/** They have a device, but its key packages are used up until it's online again. */
+class NoKeysLeft : Exception("Can't start an encrypted chat with them right now. Try again later.")
 
 /** What is inside an encrypted message. */
 @Serializable
@@ -175,7 +177,11 @@ class Encryption(
                 content.editOf == if (edit) message.id else null
             if (content != null && right) {
                 val excerpt = content.replyTo?.takeIf { it.id == message.replyTo?.id }?.excerpt?.take(EXCERPT_LENGTH)
-                store.transaction { store.putPlain(Plain(hash, message.chatId, message.id, message.clientMessageId, content.text, excerpt)) }
+                store.transaction {
+                    // What it said before must not come back.
+                    if (edit) store.removePlain(listOf(message.id))
+                    store.putPlain(Plain(hash, message.chatId, from.userId, message.id, message.clientMessageId, content.text, excerpt))
+                }
             }
         }
     }
@@ -200,7 +206,7 @@ class Encryption(
         val sent = client.encrypt(group, HuginnJson.encodeToString(Content.serializer(), content).encodeToByteArray())
         val ciphertext = base64(sent.ciphertext)
         store.transaction {
-            store.putPlain(Plain(hashOf(ciphertext), chat.id, messageId, clientMessageId, content.text, content.replyTo?.excerpt))
+            store.putPlain(Plain(hashOf(ciphertext), chat.id, meId, messageId, clientMessageId, content.text, content.replyTo?.excerpt))
         }
         return Sealed(ciphertext, sent.epoch)
     }
@@ -215,7 +221,7 @@ class Encryption(
         if (userId != meId && devices.isEmpty()) return null
         val packages = devices.mapNotNull { d -> d.keyPackage?.let { DeviceRef(d.userId, d.deviceId) to bytes(it) } }.toMap()
         // Never a reason for a plain chat: anyone could use up someone's packages.
-        if (userId != meId && packages.isEmpty()) throw IOException("Can't start an encrypted chat with them right now. Try again later.")
+        if (userId != meId && packages.isEmpty()) throw NoKeysLeft()
         val group = UUID.randomUUID().toString()
         var chat: Chat? = null
         try {
@@ -266,7 +272,7 @@ class Encryption(
                 // Someone else's commit came first: again, from the new state.
             } catch (_: Refused) {
                 return
-            } catch (_: CoreCryptoException.Mls) {
+            } catch (_: UnusableGroup) {
                 return
             }
         }

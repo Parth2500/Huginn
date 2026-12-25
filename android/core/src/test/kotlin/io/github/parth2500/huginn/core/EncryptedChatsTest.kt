@@ -367,6 +367,25 @@ class EncryptedChatsTest {
         bo.reads("secret one", "secret two", null, "secret back", "secret yes")
     }
 
+    @Test fun aBrokenGroupStopsOnlyItsOwnChat() = test {
+        val chat = chat()
+        ann.engine.sendFirst(3, "hello", "plain").getOrThrow()
+        val note = bo.engine.sendFirst(2, "secret two", "note").getOrThrow()
+        var count = 0
+        for (info in listOf(server.groups.getValue(note).info, "AAAA", s(server.groups.getValue(chat).id).content.let { java.util.Base64.getEncoder().encodeToString(it.encodeToByteArray()) })) {
+            // Bo's phone lost the group, and what it could join with is no good.
+            server.groups.getValue(chat).info = info
+            server.groups.getValue(chat).epoch += 5
+            val before = server.groups.getValue(chat).epoch
+            bo.kill()
+            bo.online()
+            assertEquals(before, server.groups.getValue(chat).epoch)
+            bo.engine.send(note, "secret new")
+            val sent = ++count
+            withTimeout(5_000) { bo.store.messageMap.first { all -> all.values.count { it.chatId == note && it.text == "secret new" } == sent } }
+        }
+    }
+
     @Test fun plainOnlyForSomeoneWithoutKeys() = test {
         ann.claims = { claimed -> claimed.map { it.copy(keyPackage = null) } }
         assertTrue(ann.engine.sendFirst(2, "secret one", "a").isFailure)
@@ -409,7 +428,10 @@ class EncryptedChatsTest {
         show("message.new", real.copy(id = 91))
         show("message.edited", real.copy(ciphertext = next.ciphertext))
         show("message.new", next.copy(id = 92, sender = User(7, "u7")))
-        bo.reads("secret one", null, null, null)
+        // Words of the server's own.
+        show("message.new", next.copy(id = 93, text = "forged", ciphertext = null))
+        bo.reads("secret one", null, null, null, null)
+        assertEquals("Couldn't decrypt this message", messageText(bo.message(93)))
     }
     private var fake = 0L
 

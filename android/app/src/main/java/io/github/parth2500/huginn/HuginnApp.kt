@@ -18,6 +18,7 @@ import io.github.parth2500.huginn.call.CallController
 import io.github.parth2500.huginn.call.openCallScreen
 import io.github.parth2500.huginn.call.showRinging
 import io.github.parth2500.huginn.core.AuthClient
+import io.github.parth2500.huginn.core.Encryption
 import io.github.parth2500.huginn.core.Session
 import io.github.parth2500.huginn.core.SocketTransport
 import io.github.parth2500.huginn.core.Status
@@ -29,6 +30,7 @@ import io.github.parth2500.huginn.push.cancelAll
 import io.github.parth2500.huginn.ui.Look
 import io.github.parth2500.huginn.ui.TextSize
 import io.github.parth2500.huginn.ui.ThemeChoice
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
@@ -58,6 +60,8 @@ class HuginnApp : Application(), SingletonImageLoader.Factory {
     lateinit var store: RoomStore
         private set
     private lateinit var sessions: SessionStore
+    private lateinit var keys: EncryptionKeys
+    private var encryption: Encryption? = null
     private val scope = MainScope()
     private var engineScope: CoroutineScope? = null
     var foreground = false
@@ -103,6 +107,7 @@ class HuginnApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         sessions = SessionStore(this)
+        keys = EncryptionKeys(File(filesDir, "encryption"), KeystoreSealer)
         Look.load(this)
         Drafts.load(this)
         store = RoomStore(Room.databaseBuilder(this, HuginnDatabase::class.java, "huginn.db").build())
@@ -129,6 +134,7 @@ class HuginnApp : Application(), SingletonImageLoader.Factory {
     suspend fun signedIn(session: Session) {
         if (store.userId() != session.userId) {
             store.wipe()
+            keys.forget()
             Drafts.clear()
         }
         store.setUserId(session.userId)
@@ -193,7 +199,10 @@ class HuginnApp : Application(), SingletonImageLoader.Factory {
 
     private fun begin(session: Session) {
         val running = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        val engine = SyncEngine(store, SocketTransport(session), session.userId, running)
+        val transport = SocketTransport(session)
+        val encryption = Encryption(HttpKeyServer(auth, session, keys), transport, store, session.userId, keys::open)
+        this.encryption = encryption
+        val engine = SyncEngine(store, transport, session.userId, running, encryption)
         engineScope = running
         this.session = session
         this.engine = engine
@@ -235,8 +244,11 @@ class HuginnApp : Application(), SingletonImageLoader.Factory {
         scope.launch {
             // Nothing still in flight may write after the wipe.
             running.coroutineContext.job.cancelAndJoin()
+            encryption?.close()
+            encryption = null
             if (wipe) {
                 store.wipe()
+                keys.forget()
                 Drafts.clear()
                 // The look was this account's; the next person starts from the defaults.
                 Look.set(this@HuginnApp, ThemeChoice.SYSTEM, TextSize.DEFAULT)

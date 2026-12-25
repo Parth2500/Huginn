@@ -16,6 +16,7 @@ import com.wire.crypto.DeviceId
 import com.wire.crypto.GroupInfo
 import com.wire.crypto.HistorySecret
 import com.wire.crypto.KeyPackage
+import com.wire.crypto.MlsException
 import com.wire.crypto.MlsTransport
 import com.wire.crypto.MlsTransportException
 import com.wire.crypto.Uuid
@@ -34,6 +35,9 @@ class Encrypted(val ciphertext: ByteArray, val epoch: Long)
 
 /** The server refused a commit: someone else's came first. Catch up, then try again. */
 class CommitRefused : Exception("The commit was refused")
+
+/** The stored group info is broken, or is another group's. The chat can't be read, but the others can. */
+class UnusableGroup : Exception("This chat's keys can't be used")
 
 /** The keys the server handed out aren't those of the devices it named. Never send to them. */
 class WrongDevices : Exception("Couldn't confirm this person's keys, so nothing was sent.")
@@ -123,18 +127,45 @@ class MlsClient private constructor(
     }
 
     /** Joins [groupId] with its welcome. False if the welcome can't be used, or is for another group. */
-    suspend fun join(groupId: String, welcome: ByteArray): Boolean = readable { context ->
-        if (groupIdOf(context.processWelcomeMessage(Welcome(welcome))) != groupId) throw Undo()
+    suspend fun join(groupId: String, welcome: ByteArray): Boolean {
+        val invitation = parsed { Welcome(welcome) } ?: return false
+        return readable { context ->
+            if (groupIdOf(context.processWelcomeMessage(invitation)) != groupId) throw Undo()
+        }
+    }
+
+    /** Null for bytes that aren't what they should be. */
+    private inline fun <T> parsed(read: () -> T): T? = try {
+        read()
+    } catch (_: CoreCryptoException) {
+        null
     }
 
     /** Joins, or joins again, without being invited: after falling too far behind. */
-    suspend fun rejoin(groupId: String, groupInfo: ByteArray, deliver: suspend (Handshake) -> Boolean) =
-        commit(deliver) { context ->
-            val id = conversation(groupId)
-            if (context.conversationExists(id)) context.wipeConversation(id)
-            val joined = groupIdOf(context.joinByExternalCommit(GroupInfo(groupInfo), credential))
-            check(joined == groupId) { "The group info is of another group" }
+    suspend fun rejoin(groupId: String, groupInfo: ByteArray, deliver: suspend (Handshake) -> Boolean) {
+        // Another member made the group info, so look at it before the server hears of a commit to it.
+        if (groupId !in groupInfo.toString(Charsets.ISO_8859_1)) throw UnusableGroup()
+        val info = parsed { GroupInfo(groupInfo) } ?: throw UnusableGroup()
+        var unusable = false
+        try {
+            commit(deliver) { context ->
+                val id = conversation(groupId)
+                if (context.conversationExists(id)) context.wipeConversation(id)
+                val joined = try {
+                    groupIdOf(context.joinByExternalCommit(info, credential))
+                } catch (e: CoreCryptoException.Mls) {
+                    unusable = e.mlsError !is MlsException.MessageRejected
+                    throw e
+                }
+                if (joined != groupId) {
+                    unusable = true
+                    throw Undo()
+                }
+            }
+        } catch (e: Exception) {
+            throw if (unusable) UnusableGroup() else e
         }
+    }
 
     /** New keys for this device, which also makes old ones useless to whoever got hold of them. */
     suspend fun refresh(groupId: String, deliver: suspend (Handshake) -> Boolean) =
@@ -209,6 +240,7 @@ class MlsClient private constructor(
      */
     private suspend fun verify(packages: Map<DeviceRef, ByteArray>) {
         if (packages.isEmpty()) return
+        if (packages.values.any { parsed { KeyPackage(it) } == null }) throw WrongDevices()
         var found: Set<DeviceRef>? = null
         lock.withLock {
             deliver = { true }

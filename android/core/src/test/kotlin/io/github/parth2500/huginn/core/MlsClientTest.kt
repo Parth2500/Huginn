@@ -113,6 +113,25 @@ class MlsClientTest {
         assertEquals(ann to "back", b.read(a.encrypt(group, "back".encodeToByteArray()).ciphertext))
     }
 
+    @Test fun garbageIsRefusedNotThrown() = runBlocking {
+        val (a, b, made) = chat()
+        val real = a.encrypt(group, "x".encodeToByteArray()).ciphertext
+        lateinit var commit: Handshake
+        assertThrows(CommitRefused::class.java) { runBlocking { a.refresh(group) { commit = it; false } } }
+        fun damaged(bytes: ByteArray) = (0 until minOf(80, bytes.size)).map { at -> bytes.copyOf().also { it[at] = (it[at] + 1).toByte() } } +
+            listOf(ByteArray(0), bytes.copyOf(30), ByteArray(200) { it.toByte() }, bytes.copyOf(bytes.size - 1))
+        for (bytes in damaged(real)) assertEquals(false, b.decrypt(group, bytes) { _, _ -> })
+        for (bytes in damaged(commit.commit)) assertEquals(false, b.apply(group, bytes))
+        for (bytes in damaged(made.welcome!!)) assertEquals(false, b.join(UUID.randomUUID().toString(), bytes))
+        for (bytes in damaged(made.groupInfo)) try {
+            b.rejoin(group, bytes) { false }
+        } catch (_: UnusableGroup) {
+        } catch (_: CommitRefused) {
+        }
+        // None of it did any harm.
+        assertEquals(ann to "x", b.read(real))
+    }
+
     @Test fun keysSurviveARestart() = runBlocking {
         val (a, b) = chat()
         b.close()

@@ -70,8 +70,9 @@ class SyncEngine(
 ) {
     /** Held while updates are worked through or keys change: each update is decrypted once, in order. */
     private val feed = Mutex()
-    /** Whether the server wants new chats encrypted. */
-    private var encryptNew = false
+    private val _encryptNew = MutableStateFlow(false)
+    /** Whether the server wants new chats encrypted, so a chat that isn't should say so. */
+    val encryptNew: StateFlow<Boolean> = _encryptNew
 
     private val _status = MutableStateFlow(Status.OFFLINE)
     val status: StateFlow<Status> = _status
@@ -253,7 +254,7 @@ class SyncEngine(
         val known = store.chats().first().find { chat ->
             if (userId == meId) chat.kind == "self" else chat.kind == "direct" && chat.members.any { it.id == userId }
         }
-        if (known != null || !encryptNew) return known
+        if (known != null || !_encryptNew.value) return known
         return feed.withLock { encryption.create(userId) }?.also { saveChats(listOf(it)) }
     }
 
@@ -635,9 +636,9 @@ class SyncEngine(
         _status.value = Status.CONNECTING
         feed.withLock {
             encryption?.disconnected()
-            encryptNew = hello.encryption
+            _encryptNew.value = hello.encryption
             // Plain chats work without it. An encrypted message asks again, and waits until it works.
-            if (encryptNew) attempt { encryption?.joinWaiting() }
+            if (hello.encryption) attempt { encryption?.joinWaiting() }
             val last = store.lastSeq()
             // Behind what we have means the server was restored from a backup: start over.
             if (last == null || hello.seq < last) {
@@ -847,18 +848,23 @@ class SyncEngine(
 
     /** A chat from the server with its last message readable. Once encrypted, it stays encrypted. */
     private suspend fun reveal(chat: Chat): Chat {
-        if (chat.lastMessage?.ciphertext == null && chat.mls != null) return chat
-        return chat.copy(lastMessage = chat.lastMessage?.let { reveal(it) }, mls = chat.mls ?: store.chat(chat.id)?.mls)
+        val mls = chat.mls ?: store.chat(chat.id)?.mls
+        return chat.copy(lastMessage = chat.lastMessage?.let { reveal(it, encrypted = mls != null) }, mls = mls)
     }
 
     /**
      * An encrypted message from the server with the text this phone kept of it. Only the updates
      * decrypt, so one that is ahead of them shows what it said before, with [keepOld].
      */
-    private suspend fun reveal(message: Message, keepOld: Boolean = true): Message {
-        val hash = hashOf(message.ciphertext ?: return message)
-        // The same ciphertext under another message is a trick of the server's.
-        val plain = store.plain(hash)?.takeIf {
+    private suspend fun reveal(message: Message, keepOld: Boolean = true, encrypted: Boolean? = null): Message {
+        if (message.ciphertext == null) {
+            // Plain words in an encrypted chat are the server's, not the sender's.
+            val forged = message.text != null && (encrypted ?: (store.chat(message.chatId)?.mls != null))
+            return if (forged) message.copy(text = null, replyTo = null, ciphertext = "") else message
+        }
+        val hash = hashOf(message.ciphertext)
+        // The same ciphertext under another message, chat or name is a trick of the server's.
+        val plain = store.plain(hash)?.takeIf { it.chatId == message.chatId && it.senderId == message.sender?.id }?.takeIf {
             if (it.messageId != null) it.messageId == message.id else it.clientMessageId == message.clientMessageId
         }
         if (plain == null) {

@@ -82,6 +82,9 @@ private fun isHidden(chat: Chat): Boolean =
 /** A first message from someone you don't share a chat with, waiting for you to accept it. */
 fun isRequest(chat: Chat) = chat.me.status == "request"
 
+/** The words of a message, or why there are none. */
+fun messageText(message: Message) = message.text ?: if (message.ciphertext != null) "Couldn't decrypt this message" else ""
+
 /** Message requests, newest first. A deleted one is gone until the sender writes again. */
 fun requestChats(all: List<Chat>): List<Chat> = all
     .filter { isRequest(it) && !isHidden(it) }
@@ -105,7 +108,7 @@ fun previewText(chat: Chat, meId: Long): String {
     val last = chat.lastMessage ?: return ""
     if (last.kind == "system") return systemText(last.system, meId, chat.members)
     if (last.deleted) return "This message was deleted"
-    val text = plainText(last.text.orEmpty())
+    val text = plainText(messageText(last))
     if (chat.kind != "group") return text
     val who = if (last.sender?.id == meId) "You" else personName(last.sender).substringBefore(' ')
     return "$who: $text"
@@ -206,7 +209,7 @@ private fun recent(message: Message, now: java.time.Instant) =
 
 /** Your own text message, under 15 minutes old: the server's rule, so the menu doesn't offer a refusal. */
 fun canEdit(message: Message, meId: Long, now: java.time.Instant = java.time.Instant.now()) =
-    message.kind == "text" && !message.deleted && message.sender?.id == meId && recent(message, now)
+    message.kind == "text" && !message.deleted && message.ciphertext == null && message.sender?.id == meId && recent(message, now)
 
 /** Yours and recent, or anyone's in a group you run. */
 fun canDeleteForAll(chat: Chat, message: Message, meId: Long, now: java.time.Instant = java.time.Instant.now()) =

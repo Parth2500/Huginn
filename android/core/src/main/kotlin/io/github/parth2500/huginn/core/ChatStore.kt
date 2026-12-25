@@ -19,6 +19,8 @@ data class Pending(
 data class Plain(
     val hash: String,
     val chatId: Long,
+    /** Who MLS says wrote it. */
+    val senderId: Long,
     /** Null for one of yours until the server has given it an id. */
     val messageId: Long?,
     val clientMessageId: String?,

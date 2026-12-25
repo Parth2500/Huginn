@@ -6,6 +6,7 @@ import io.github.parth2500.huginn.core.ChatStore
 import io.github.parth2500.huginn.core.HuginnJson
 import io.github.parth2500.huginn.core.Message
 import io.github.parth2500.huginn.core.Pending
+import io.github.parth2500.huginn.core.Plain
 import io.github.parth2500.huginn.core.Stored
 import io.github.parth2500.huginn.core.upgradeCache
 import kotlinx.coroutines.flow.Flow
@@ -39,6 +40,7 @@ class RoomStore(private val db: HuginnDatabase) : ChatStore {
     override suspend fun removeChat(id: Long) = db.withTransaction {
         dao.removeChat(id)
         dao.clearUpTo(id, Long.MAX_VALUE)
+        dao.removeChatPlain(id)
     }
 
     override fun messages(chatId: Long): Flow<List<Stored>> =
@@ -55,8 +57,27 @@ class RoomStore(private val db: HuginnDatabase) : ChatStore {
         dao.removePending(messages.mapNotNull { it.clientMessageId })
     }
 
-    override suspend fun removeMessages(ids: List<Long>) = dao.removeMessages(ids)
-    override suspend fun clearUpTo(chatId: Long, messageId: Long) = dao.clearUpTo(chatId, messageId)
+    override suspend fun removeMessages(ids: List<Long>) = db.withTransaction {
+        dao.removeMessages(ids)
+        dao.removePlain(ids)
+    }
+
+    override suspend fun clearUpTo(chatId: Long, messageId: Long) = db.withTransaction {
+        dao.clearUpTo(chatId, messageId)
+        dao.clearPlainUpTo(chatId, messageId)
+    }
+
+    override suspend fun plain(hash: String) =
+        dao.plain(hash)?.run { Plain(hash, chatId, senderId, messageId, clientMessageId, text, excerpt) }
+
+    override suspend fun putPlain(plain: Plain) = db.withTransaction {
+        with(plain) {
+            if (messageId != null) clientMessageId?.let { dao.removeTries(it) }
+            dao.putPlain(PlainRow(hash, chatId, senderId, messageId, clientMessageId, text, excerpt))
+        }
+    }
+
+    override suspend fun removePlain(messageIds: List<Long>) = dao.removePlain(messageIds)
 
     override suspend fun removePending(clientMessageId: String) = dao.removePending(listOf(clientMessageId))
     override suspend fun putPending(pending: Pending) = with(pending) {
@@ -75,6 +96,7 @@ class RoomStore(private val db: HuginnDatabase) : ChatStore {
     override suspend fun wipe() = db.withTransaction {
         clearSynced()
         dao.removeAllPending()
+        dao.removeAllPlain()
         dao.removeMeta(USER)
     }
 

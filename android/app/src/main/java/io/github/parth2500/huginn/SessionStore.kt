@@ -48,7 +48,7 @@ class SessionStore(
 }
 
 /** AES-GCM with a key that never leaves the Android Keystore. Sealed: 12-byte IV, then data. */
-private object KeystoreSealer : Sealer {
+internal object KeystoreSealer : Sealer {
     private const val ALIAS = "huginn-session"
     private const val IV = 12
 
