@@ -29,6 +29,7 @@ import { memberLine, personMatches, searchChats } from '../../helpers/local-sear
 import { IconComponent } from '../../../shared/icon/icon.component';
 import { AvatarComponent } from '../../../shared/avatar/avatar.component';
 import { DisplayNamePipe } from '../../../shared/pipes/display-name.pipe';
+import { WatchPresenceDirective } from '../../helpers/watch-presence.directive';
 
 /** How many of each group show before "Show all". */
 const FEW = 5;
@@ -61,7 +62,7 @@ interface Section {
   templateUrl: './chat-search.component.html',
   styleUrls: ['./chat-search.component.scss'],
   host: { '[class.open]': '!!term()' },
-  imports: [IconComponent, ReactiveFormsModule, AvatarComponent, DisplayNamePipe],
+  imports: [IconComponent, ReactiveFormsModule, AvatarComponent, DisplayNamePipe, WatchPresenceDirective],
 })
 export class ChatSearchComponent implements OnInit {
   private readonly signOnService = inject<ISignOnService>(SignOnToken);

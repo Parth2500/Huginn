@@ -86,6 +86,7 @@ export interface ChatPreferences {
   keepArchived: boolean;
   enterToSend: boolean;
   theme: 'system' | 'light' | 'dark';
+  textSize: 'small' | 'default' | 'large';
 }
 
 @Injectable()
@@ -1205,10 +1206,17 @@ export class ChatsService {
   /** How chats behave and look (the switches default to on, the theme to the system's). */
   async chatFlags(userId: number): Promise<ChatPreferences> {
     const [row]: ChatPreferences[] = await this.dataSource.query(
-      `SELECT "keepArchived", "enterToSend", theme FROM user_settings WHERE "userId" = $1`,
+      `SELECT "keepArchived", "enterToSend", theme, "textSize" FROM user_settings WHERE "userId" = $1`,
       [userId],
     );
-    return row ?? { keepArchived: true, enterToSend: true, theme: 'system' };
+    return (
+      row ?? {
+        keepArchived: true,
+        enterToSend: true,
+        theme: 'system',
+        textSize: 'default',
+      }
+    );
   }
 
   /** The key is one of the fixed names below, never text from the request. */
@@ -1238,6 +1246,15 @@ export class ChatsService {
       [userId],
     );
     return row?.lastSeenAt ?? null;
+  }
+
+  async lastSeenAmong(userIds: number[]): Promise<Map<number, Date | null>> {
+    const rows: { Id: number; lastSeenAt: Date | null }[] =
+      await this.dataSource.query(
+        `SELECT "Id", "lastSeenAt" FROM "user" WHERE "Id" = ANY($1)`,
+        [userIds],
+      );
+    return new Map(rows.map((row) => [Number(row.Id), row.lastSeenAt]));
   }
 
   async readReceipts(userId: number): Promise<boolean> {

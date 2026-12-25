@@ -87,14 +87,15 @@ servers anyway.
 online, each sign-in or sign-out became 100,000 deliveries, multiplied by the churn of people
 coming and going.
 
-**What the code does now.** Presence (`presence`, `presenceBatch`) and profile changes
-(`userUpdated`) go only to people who share a chat with that user (`findContactIds`). Typing
+**What the code does now.** The web client hears presence only for the people on screen
+(`presence.watch`, architecture.md §6.1). Android still hears about all its contacts
+(`presence`, `presenceBatch`), and profile changes (`userUpdated`) go to everyone who shares a
+chat with that user (`contactIds`). Typing
 indicators go only to the open chat, and the client sends at most one every 2 seconds.
 
 **Next:**
 
-- **Subscribe to presence only for visible chats** (the open chat and the visible rows of the
-  list), instead of all contacts.
+- **Move Android to `presence.watch`,** then stop sending presence to all contacts.
 - **Batch and debounce updates,** and add a "last seen" timestamp rather than live status for
   people with very large contact lists.
 
@@ -190,7 +191,7 @@ second on average. Peaks could reach 5–10 times that.
 |---|---|
 | Search | `C`-collated canonical key, two-step prefix-then-trigram search, 8-result cap, client debounce |
 | Real-time | Socket.IO rooms per user and per chat; no database lookup per recipient |
-| Presence and profiles | Sent to contacts only; typing limited to the open chat and throttled |
+| Presence and profiles | Presence sent to people looking (web) or contacts (Android), profiles to contacts; typing limited to the open chat and throttled |
 | Messages | `(roomId, id DESC)` index, insertion-order sorting, per-socket ordered sends |
 | Photos | Resized in the browser, file contents checked, size-capped, random names, cached |
 | Usernames | Normalised, ASCII-only, reserved list, case-insensitive uniqueness |

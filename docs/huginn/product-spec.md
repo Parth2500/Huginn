@@ -379,8 +379,8 @@ Each of your messages shows one state:
   "online" while they're connected. It's only visible to contacts (people you share a chat
   with).
 - **How it's worked out** (see [architecture.md §6.1](architecture.md#61-presence-and-last-seen)):
-  - Going offline is never broadcast. Your contacts only learn your last seen when they look
-    (opening your chat or profile).
+  - Going offline is never broadcast. Your contacts only learn your last seen while they look
+    (your chat or profile is open), and then it's live.
   - A short drop in connection (under a minute) doesn't count as going offline, so switching
     networks doesn't flicker your status.
 
@@ -428,7 +428,7 @@ Each of your messages shows one state:
 | Profile | Photo, display name, username, bio (built) |
 | Privacy | The table in 5.4, plus Blocked people |
 | Notifications | 6.2, plus permission status |
-| Chats | Enter to send (on), Keep chats archived (on), font size (small/default/large) |
+| Chats | Enter to send (on), Keep chats archived (on), text size for messages and the composer (small/default/large) |
 | Appearance | Theme: system, light, dark |
 | Devices | Signed-in devices: sign one out, or all others |
 | Security (Phase 2) | Linked devices, your security code, encrypted backup |

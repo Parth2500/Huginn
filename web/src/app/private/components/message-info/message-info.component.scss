@@ -46,7 +46,7 @@
   color: var(--on-accent);
   justify-self: end;
   max-width: 100%;
-  p { white-space: pre-wrap; overflow-wrap: anywhere; }
+  p { font-size: var(--msg-text); white-space: pre-wrap; overflow-wrap: anywhere; }
   time { display: block; margin-top: 4px; font-size: 11px; color: var(--on-accent-2); text-align: right; }
 }
 
