@@ -140,7 +140,10 @@ One search box, with results grouped like Microsoft Teams:
   - **Delete:** it's removed. They aren't told.
   - **Block:** it's removed and they're blocked.
 - Until you accept, they see their messages as delivered but not read, and they can't see
-  your presence or last seen. You replying also counts as accepting.
+  your presence or last seen. You replying also counts as accepting. Above their composer they
+  read "Sam hasn't accepted your message request yet."; deleting or blocking doesn't change it.
+- With *Settings → Privacy → Message requests* off, first messages from strangers go straight to
+  your main list and you become contacts. Requests that were already waiting stay where they are.
 - Groups you're added to never go to requests. Who can add you is controlled by
   *Settings → Privacy → Who can add me to groups*.
 
@@ -372,15 +375,15 @@ Each of your messages shows one state:
 | Profile photo | Everyone · Contacts · Nobody | Everyone |
 | Read receipts | On · Off (reciprocal) | On |
 | Who can add me to groups | Everyone · Contacts | Contacts |
-| Message requests | On (strangers go to requests) · Off | On |
+| Message requests | On (strangers go to requests) · Off (they go to your chats) | On |
 
 - **Rule:** if you hide your last seen from someone, you can't see theirs either.
 - "Last seen today at 14:02" appears in the direct chat header and the profile, and becomes
   "online" while they're connected. It's only visible to contacts (people you share a chat
   with).
 - **How it's worked out** (see [architecture.md §6.1](architecture.md#61-presence-and-last-seen)):
-  - Going offline is never broadcast. Your contacts only learn your last seen when they look
-    (opening your chat or profile).
+  - Going offline is never broadcast. Your contacts only learn your last seen while they look
+    (your chat or profile is open), and then it's live.
   - A short drop in connection (under a minute) doesn't count as going offline, so switching
     networks doesn't flicker your status.
 
@@ -428,7 +431,7 @@ Each of your messages shows one state:
 | Profile | Photo, display name, username, bio (built) |
 | Privacy | The table in 5.4, plus Blocked people |
 | Notifications | 6.2, plus permission status |
-| Chats | Enter to send (on), Keep chats archived (on), font size (small/default/large) |
+| Chats | Enter to send (on), Keep chats archived (on), text size for messages and the composer (small/default/large) |
 | Appearance | Theme: system, light, dark |
 | Devices | Signed-in devices: sign one out, or all others |
 | Security (Phase 2) | Linked devices, your security code, encrypted backup |

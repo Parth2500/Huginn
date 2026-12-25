@@ -23,6 +23,8 @@ export class SelectUsersComponent {
   readonly me = input<IUser>({});
   readonly invalid = input(false);
   readonly onlineIds = input<Set<number> | null>(null);
+  /** People already in the group: search shows them, but they can't be picked. */
+  readonly memberIds = input<ReadonlySet<number>>(new Set());
   readonly addUser = output<IUser>();
   readonly removeUser = output<IUser>();
   readonly pendingChange = output<boolean>();

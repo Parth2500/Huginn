@@ -49,4 +49,8 @@ export class UserSettings {
 
   @Column({ type: 'varchar', length: 6, default: 'system' })
   theme: 'system' | 'light' | 'dark';
+
+  /** How large messages are, on the web (product-spec.md §7). */
+  @Column({ type: 'varchar', length: 7, default: 'default' })
+  textSize: 'small' | 'default' | 'large';
 }

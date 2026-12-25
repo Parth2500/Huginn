@@ -478,6 +478,9 @@ Quiet, solid and compact.
 
 ### Group Info
 - A modal dialog, 440px at most, with a sticky title and close button. Sections are separated by a line: photo and summary, name and description, members (with role as a muted label and text actions), owner settings as labelled selects, then Leave and Delete (danger).
+- Past ten members, a search input sits above the list, with a muted "3 of 24 members" line (or "No members match …") under it.
+- Adding members uses the People Search under a "People to add" label. People already in the group stay in the results, disabled.
+- Outcomes are said inside the dialog, since a modal hides toasts from screen readers: a success is a visually hidden status line, a failure a danger-wash block under the title. Focus returns to the control that was used, or to the Members title when that control has gone.
 - A settings row may end in a select instead of a switch.
 - A group with a photo shows it wherever its initials avatar would be.
 
@@ -516,6 +519,7 @@ Quiet, solid and compact.
 ### People Search (combobox)
 - **Field:** the input shape (44px, 10px radius, strong hairline) with an 18px search icon leading at 10px gap and a spinner trailing while searching; focus moves to the wrapper (indigo border, indigo-wash halo).
 - **Results:** a 4px-padded list on the surface with a hairline border, 10px radius and the Float shadow, dropping in 4px over 200ms, capped at 296px. Options are 8px 10px rows at 6px radius: an sm avatar with presence, the 600 display name, and a 13px muted sub-line reading "@username", with " · online" appended when they are online. The highlighted option (arrow keys or pointer) fills Indigo Wash and reveals a 13px 600 Indigo Ink action label with a 16px icon ("Message" in start chat, "Add" in room creation).
+- **Disabled options:** a person who can't be picked keeps their row, with the avatar at 55%, the name in muted ink, the reason after the username ("@sam · Already in this group"), and no action label. Highlighted, it fills Surface Raised instead of Indigo Wash.
 - **Status:** a 13px muted live line under the field narrates idle hint, searching, count found, no match and error in full sentences.
 
 ### Chat Search (rail)
@@ -533,6 +537,7 @@ Quiet, solid and compact.
 - **Folder row:** like Archived, above it: the inbox icon, "Message requests", "n waiting", and the 10px indigo dot while something is new. It shows only when a request waits.
 - **Request card (rail):** Slate Rail Raised, 10px radius and padding: the 40px avatar with name, @handle and "Not in your contacts", then a hairline "Show message" button, then Accept (primary), Delete and Block (outlined on slate, Block in light rose #fca5a5), 36px tall and 44px on touch. The open request's card takes an indigo border.
 - **Request in the room:** a centred 360px surface card (lg avatar, 18px name, handle, one line on what the sender can't see) opens the stream, and Accept, Delete and Block replace the composer. Messages have no actions until it's accepted.
+- **Request not accepted yet (the sender's room):** a 13px secondary-ink line above the composer, "Sam hasn't accepted your message request yet." The composer still works, and the line goes when they accept.
 - **Blocked chat:** the status line reads "Blocked", no presence shows, and the composer gives way to "You blocked Sam Rivera." with a secondary Unblock.
 - **Block @sam… / Unblock @sam** sits in the row menu after Clear chat and under the facts in the profile drawer, with the ban icon; Block is danger ink and asks first, Unblock is plain and doesn't.
 - **Blocked people:** the last part of Settings, Privacy: hairline rows with avatar, name, @handle and Unblock, or "You haven't blocked anyone."
@@ -583,6 +588,7 @@ Quiet, solid and compact.
 - On a phone the list is the first screen (52px rows with a chevron) and each section is its own, titled in the header. The tab bar stays; You returns to the list. Focus follows the screen.
 - **Rows:** hairline, 10px radius, 12px 14px padding: an 18-20px muted icon, a 600 name over a 14px muted explanation, and the control at the end (switch, select or button).
 - **Choice:** the same row with the name and explanation above native radio buttons (18px, indigo) in a line that wraps; 44px targets on a phone.
+- **Text size:** Small, Default or Large sets the message text, the composer and the message details to 13, 15 or 18px, and sender names and quotes to 12, 13 or 15px (`--msg-text`, `--msg-text-2`). Times, ticks and the rest of the app keep their size; browser zoom enlarges everything.
 - **Saved:** changes save at once. A 13px success "Saved" with a check shows beside the control for 2 seconds. A refused change puts the control back and a toast says why. Offline, a raised strip says settings can be changed when the connection is back; before the settings have loaded, the section says so instead of showing defaults.
 - **Keyboard shortcuts:** a hairline list with 13px 600 keys in Surface Raised boxes at 6px radius, hidden on phones.
 

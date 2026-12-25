@@ -85,7 +85,10 @@ const directKey = (a: number, b: number) => (a < b ? `${a}:${b}` : `${b}:${a}`);
 export interface ChatPreferences {
   keepArchived: boolean;
   enterToSend: boolean;
+  /** Strangers' first messages wait to be accepted (§2.3). */
+  messageRequests: boolean;
   theme: 'system' | 'light' | 'dark';
+  textSize: 'small' | 'default' | 'large';
 }
 
 @Injectable()
@@ -236,6 +239,7 @@ export class ChatsService {
       }
       const now = new Date();
       let receipts: { userId: number; payload: UpdatePayload }[] = [];
+      const accepted: { userId: number; payload: UpdatePayload }[] = [];
 
       if ('accept' in change) {
         if (rows.some((r) => r.status !== 'request')) {
@@ -245,6 +249,9 @@ export class ChatsService {
           ChatMember,
           { chatId: In(chatIds), userId },
           { status: 'active' },
+        );
+        accepted.push(
+          ...(await this.announceAccepted(manager, userId, chatIds)),
         );
       } else if ('pin' in change) {
         if (change.pin) {
@@ -387,9 +394,35 @@ export class ChatsService {
           },
         })),
         ...receipts,
+        ...accepted,
       ]);
       return { chats, updates };
     });
+  }
+
+  /** `userId` accepted these requests: the people who sent them no longer wait. */
+  async announceAccepted(
+    manager: EntityManager,
+    userId: number,
+    chatIds: number[],
+  ): Promise<{ userId: number; payload: UpdatePayload }[]> {
+    const entries: { userId: number; payload: UpdatePayload }[] = [];
+    for (const chatId of chatIds) {
+      for (const id of await this.activeMemberIds(chatId, manager)) {
+        const theirs =
+          id !== userId ? await this.summary(id, chatId, manager) : null;
+        if (theirs) {
+          entries.push({
+            userId: id,
+            payload: {
+              type: 'chat.state',
+              data: { chatId, me: theirs.me, unreadCount: theirs.unreadCount },
+            },
+          });
+        }
+      }
+    }
+    return entries;
   }
 
   /**
@@ -806,6 +839,14 @@ export class ChatsService {
                 m.userId !== userId &&
                 blockedByMe.has(m.userId),
             ),
+          awaitingAcceptance:
+            chat.kind === 'direct' &&
+            members.some(
+              (m) =>
+                m.chatId === chat.id &&
+                m.userId !== userId &&
+                m.status === 'request',
+            ),
         },
         receipts: receiptsOf(
           watermarks.filter((w) => w.chatId === chat.id),
@@ -907,15 +948,19 @@ export class ChatsService {
     );
     if (inserted.length) {
       const chatId = inserted[0].id;
-      // A first message from someone you share no chat with waits in Message requests.
-      const stranger = !(await this.sharesChat(manager, userId, otherId));
+      // A first message from someone you share no chat with waits in Message requests, unless you
+      // turned those off. Someone you blocked always waits there, where it doesn't show.
+      const waits =
+        !(await this.sharesChat(manager, userId, otherId)) &&
+        ((await this.chatFlags(otherId, manager)).messageRequests ||
+          (await this.blockersOf(manager, userId, [otherId])).size > 0);
       await manager.insert(ChatMember, [
         { chatId, userId, role: 'member' },
         {
           chatId,
           userId: otherId,
           role: 'member',
-          status: stranger ? 'request' : 'active',
+          status: waits ? 'request' : 'active',
         },
       ]);
       return {
@@ -1204,12 +1249,23 @@ export class ChatsService {
   }
 
   /** How chats behave and look (the switches default to on, the theme to the system's). */
-  async chatFlags(userId: number): Promise<ChatPreferences> {
-    const [row]: ChatPreferences[] = await this.dataSource.query(
-      `SELECT "keepArchived", "enterToSend", theme FROM user_settings WHERE "userId" = $1`,
+  async chatFlags(
+    userId: number,
+    manager: EntityManager = this.dataSource.manager,
+  ): Promise<ChatPreferences> {
+    const [row]: ChatPreferences[] = await manager.query(
+      `SELECT "keepArchived", "enterToSend", "messageRequests", theme, "textSize" FROM user_settings WHERE "userId" = $1`,
       [userId],
     );
-    return row ?? { keepArchived: true, enterToSend: true, theme: 'system' };
+    return (
+      row ?? {
+        keepArchived: true,
+        enterToSend: true,
+        messageRequests: true,
+        theme: 'system',
+        textSize: 'default',
+      }
+    );
   }
 
   /** The key is one of the fixed names below, never text from the request. */
@@ -1239,6 +1295,15 @@ export class ChatsService {
       [userId],
     );
     return row?.lastSeenAt ?? null;
+  }
+
+  async lastSeenAmong(userIds: number[]): Promise<Map<number, Date | null>> {
+    const rows: { Id: number; lastSeenAt: Date | null }[] =
+      await this.dataSource.query(
+        `SELECT "Id", "lastSeenAt" FROM "user" WHERE "Id" = ANY($1)`,
+        [userIds],
+      );
+    return new Map(rows.map((row) => [Number(row.Id), row.lastSeenAt]));
   }
 
   async readReceipts(userId: number): Promise<boolean> {
@@ -1437,5 +1502,6 @@ function myState(m: ChatMember): MyChatState {
     clearedBeforeMessageId: m.clearedBeforeMessageId,
     hiddenAt: m.hiddenAt,
     blocked: false,
+    awaitingAcceptance: false,
   };
 }

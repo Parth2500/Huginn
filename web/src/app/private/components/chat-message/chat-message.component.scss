@@ -61,13 +61,13 @@
   font-family: inherit;
   &:hover { text-decoration: underline; text-underline-offset: 2px; }
   margin-bottom: 1px;
-  font-size: 13px;
+  font-size: var(--msg-text-2);
   font-weight: 700;
   color: var(--tone-text);
 }
 
 .text {
-  font-size: 15px;
+  font-size: var(--msg-text);
   line-height: 1.4;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -199,8 +199,8 @@ mark {
   cursor: pointer;
   .msg.own & { border-left-color: var(--on-accent-2); }
 }
-.quote-name { font-size: 12px; font-weight: 700; color: var(--tone-text, inherit); .msg.own & { color: var(--on-accent); } }
-.quote-text { font-size: 13px; opacity: 0.85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quote-name { font-size: calc(var(--msg-text-2) - 1px); font-weight: 700; color: var(--tone-text, inherit); .msg.own & { color: var(--on-accent); } }
+.quote-text { font-size: var(--msg-text-2); opacity: 0.85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .edited { font-style: italic; }
 
 /* Jumped to: a ring that fades (static, then gone, under reduced motion). */

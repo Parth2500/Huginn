@@ -21,6 +21,15 @@ header {
   h2 { margin: 0; font-size: 17px; }
 }
 
+.outcome.failed {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-m);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 14px;
+}
+
 h3 { margin: 0; font-size: 14px; }
 section, .info { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
 .identity { display: grid; justify-items: center; gap: 6px; }

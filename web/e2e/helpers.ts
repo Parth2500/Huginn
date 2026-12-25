@@ -1,4 +1,4 @@
-import { Browser, BrowserContextOptions, Locator, Page, expect } from '@playwright/test';
+import { APIRequestContext, Browser, BrowserContextOptions, Locator, Page, expect } from '@playwright/test';
 
 export const PASSWORD = 'Secret#123';
 let count = 0;
@@ -57,6 +57,29 @@ export async function register(browser: Browser, name: string): Promise<Account>
 export async function join(browser: Browser, name: string, options: BrowserContextOptions = {}): Promise<Person> {
   const { username } = await register(browser, name);
   return { username, page: await openApp(browser, username, options) };
+}
+
+/**
+ * One protocol request over the socket's HTTP transport, as whoever `request` is signed in as. For
+ * setting up what would take many browsers; the tests themselves click.
+ */
+export async function ask(request: APIRequestContext, event: string, data: object): Promise<any> {
+  const path = '/socket.io/?EIO=4&transport=polling';
+  const opened = JSON.parse((await (await request.get(path)).text()).slice(1)) as { sid: string };
+  const url = `${path}&sid=${opened.sid}`;
+  const post = (packet: string) => request.post(url, { data: packet, headers: { 'content-type': 'text/plain' } });
+  await post('40');
+  await post(`420${JSON.stringify([event, data])}`);
+  for (;;) {
+    const response = await request.get(url);
+    expect(response.ok()).toBe(true);
+    // Packets are separated by a record separator; `430[…]` answers request 0.
+    const answer = (await response.text()).split('\x1e').find((packet) => packet.startsWith('430'));
+    if (answer) {
+      await post('1');
+      return JSON.parse(answer.slice(3))[0];
+    }
+  }
 }
 
 /** Two people who share a chat: a message, accepted and read. Both end up with the chat open. */

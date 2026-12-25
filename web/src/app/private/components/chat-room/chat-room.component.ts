@@ -29,7 +29,7 @@ import { IconComponent } from '../../../shared/icon/icon.component';
 import { InitialsPipe, TonePipe } from '../../../shared/pipes/avatar.pipes';
 import { DisplayNamePipe } from '../../../shared/pipes/display-name.pipe';
 import { DevicePrefs } from 'src/app/core/device-prefs.service';
-import { keepPresence } from '../../helpers/presence';
+import { keepPresence, watchPresence } from '../../helpers/presence';
 import { IS_MAC } from '../../helpers/shortcuts';
 import { chatPartner, chatTitle, composerNotice, draftTarget, isRequest, personName, systemText } from '../../helpers/chat-display';
 import { RequestActionsComponent } from '../request-actions/request-actions.component';
@@ -145,6 +145,11 @@ export class ChatRoomComponent implements AfterViewInit {
     const chat = this.chat();
     return chat.id !== undefined && isRequest(chat) ? chat : null;
   });
+  /** You wrote first, and they haven't accepted yet (ux-design.md §3.4). */
+  readonly awaiting = computed(() => {
+    const chat = this.chat();
+    return chat.id !== undefined && !!chat.me.awaitingAcceptance;
+  });
   /** You blocked the other person: Unblock takes the composer's place. */
   readonly blocked = computed(() => {
     const chat = this.chat();
@@ -222,7 +227,7 @@ export class ChatRoomComponent implements AfterViewInit {
 
   /** Search in this chat (ux-design.md §3.8): the bar replaces the header. */
   readonly search = inject(MessageSearch);
-  readonly canCall = computed(() => !!this.partner() && !this.isDraft() && !this.request() && !this.blocked());
+  readonly canCall = computed(() => !!this.partner() && !this.isDraft() && !this.request() && !this.blocked() && !this.awaiting());
   readonly canSearch = computed(() => !this.isDraft() && !this.request());
   /** The results list: beside the messages on a wide screen, over them on a narrow one. */
   readonly listing = signal(false);
@@ -310,6 +315,9 @@ export class ChatRoomComponent implements AfterViewInit {
 
   constructor() {
     const destroyRef = inject(DestroyRef);
+
+    // "2 of 4 others online" counts everyone in the group.
+    watchPresence(computed(() => (this.chat().kind === 'group' ? this.otherMembers().map((u) => u.Id!) : [])));
 
     // Opening a chat (and switching between chats) resets the view and asks for the latest page.
     // A draft becoming its real chat is the same conversation: the composer keeps its text.

@@ -282,7 +282,7 @@ easy to audit. Their effects reach other people as updates.
   and `message.hidden` (to your own devices: `{ chatId, messageIds }` deleted for you). Coming
   with their features: `message.edited`, `chat.updated`, `chat.member`, `receipt`,
   `user.updated` and `block`.
-- `hello { protocol, seq }` on every connect, `presence` and `onlineUsers` for who's online,
+- `hello { protocol, seq }` on every connect, `presence` for who's online (see §6.1),
   and `userUpdated` for profile changes (it moves into `update` as `user.updated`).
 - `typing` and `presence` are **ephemeral**. They aren't logged in `update` and are never
   replayed.
@@ -353,14 +353,21 @@ to everyone.
 - **Going offline:** when the last connection closes, the server waits a **60-second grace
   period**. If the user reconnects in that time (a network switch, a reload), nothing happens.
   Otherwise it writes `user.last_seen_at` once.
-  - Nothing is broadcast.
+  - Only connections watching that person are told.
   - This is one write per real session end, and the time is accurate to the second.
 - **Pull, not push:**
-  - Opening a direct chat or a profile asks for that person's presence once (`presence.get`).
-  - While the chat is open, the client watches that one person (`presence.watch` and
-    `presence.unwatch`) and receives their online/offline changes.
-  - The chat list shows online dots only for visible rows, by watching at most about 50 people.
+  - A client watches the people on screen: `presence.watch { userIds }` returns how they are now,
+    and `presence` events follow until `presence.unwatch { userIds }`. One connection can watch
+    500 people.
+  - That covers the open chat (every member, in a group, for "2 of 4 others online"), an open
+    profile, and the rows in view in the chat list and other lists of people. The People tab
+    watches all your contacts while it's open, to list who is online first.
+  - `presence.changed` says that whose presence you may see has changed (a new contact, a block,
+    your own setting): the client asks again about everyone on screen.
   - Nobody receives presence for people they aren't looking at.
+  - **Older clients:** a connection says it works this way with `auth: { presence: 'watch' }`.
+    One that doesn't (Android, for now) still gets `onlineUsers`, `presenceBatch` and `presence`
+    for all its contacts, and `presence.get` for one person's last seen.
 - **Privacy:** the server answers `presence.get` and `presence.watch` only for contacts, and only
   if the person's *last seen* setting allows it (and, reciprocally, the asker's own setting
   does). Otherwise it returns nothing, and the UI shows no status line.
@@ -489,7 +496,8 @@ Built for 1.9 ([#9](https://github.com/Parth2500/Huginn/issues/9)) in `api/src/n
      it decides between nothing, a sound, and a system notification.
    - A browser with no open tab (no socket in its session) gets a **Web Push**: VAPID (RFC 8292),
      an encrypted payload (RFC 8291), a 24-hour TTL, and `Topic: chat-<id>`, so the push service
-     keeps only the latest push for each chat.
+     keeps only the latest push for each chat. It also carries `unread`, the person's total for
+     the app badge (`NotificationsService.unreadTotals`), since no tab is open to count.
 4. **Subscriptions** (`push_subscription`): `PUT /api/notifications/subscription` saves the
    browser's subscription for the current session, and `DELETE` removes it. Signing out deletes the
    session, and the subscription goes with it. Only endpoints at the browsers' push services are
@@ -506,7 +514,8 @@ Built for 1.9 ([#9](https://github.com/Parth2500/Huginn/issues/9)) in `api/src/n
    - shows the notification with `tag = chatId`, so each chat replaces its own notification
    - opens or focuses the chat when clicked
    - a tab showing Huginn but another chat only plays the sound, once across tabs (Web Locks)
-7. **Badges:** the app badge (PWA) and tab title count unread messages in unmuted chats.
+7. **Badges:** the app badge (PWA) and tab title count unread messages in unmuted chats. An open
+   tab sets both; with every tab closed, the service worker sets the badge from the push.
 8. **Not yet:** pushes go out from the API process right after the send. A queue and a separate
    push worker come with scaling (Phase 5).
 
@@ -521,8 +530,10 @@ Built for 1.9 ([#9](https://github.com/Parth2500/Huginn/issues/9)) in `api/src/n
   - **group adds:** refused.
   - **search:** blocked people are hidden from the blocker's results.
 - **Message requests:** a new direct chat from a stranger creates the recipient's `chat_member`
-  with `status = request`. Requests don't produce push notifications or read receipts. Accepting
-  sets the status to `active`.
+  with `status = request`, or `active` if the recipient turned `message_requests` off (someone they
+  blocked always gets `request`, which stays out of sight). Requests don't produce push notifications or read receipts. Accepting
+  sets the status to `active`. Until then the sender's own state has `awaitingAcceptance: true`; a
+  `chat.state` update to the sender clears it.
 
 ---
 
