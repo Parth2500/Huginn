@@ -58,7 +58,7 @@ export class CallsService {
   private voice: VoiceLink | null = null;
   /** Signals that came before the voice was set up. */
   private early: CallSignal[] = [];
-  private relays: Promise<RTCIceServer[]> = Promise.resolve([]);
+  private relays: ReturnType<CallsService['askRelays']> | undefined;
   private accepting: number | undefined;
   private ringer: ReturnType<typeof setInterval> | undefined;
   private limit: ReturnType<typeof setTimeout> | undefined;
@@ -180,9 +180,7 @@ export class CallsService {
   private begin(live: LiveCall) {
     this.live.set(live);
     // Asked for now, so it is in hand before the voice has to start.
-    this.relays = this.socket
-      .request<{ servers: RTCIceServer[] }>('call.ice')
-      .then((result) => (result.ok ? result.servers : []));
+    this.relays = this.askRelays();
     this.limit = setTimeout(() => this.hangUp(), RING_LIMIT_MS);
     if (live.incoming && this.chat.notificationSettings().notifySounds) {
       const ring = () => this.notifications.beep(1, 0.3);
@@ -228,14 +226,25 @@ export class CallsService {
     }
   }
 
+  /** The server's voice relay: empty when it has none, null when it didn't answer. */
+  private async askRelays(): Promise<RTCIceServer[] | null> {
+    const result = await this.socket.request<{ servers: RTCIceServer[] }>('call.ice');
+    return result.ok ? result.servers : null;
+  }
+
   private async connect(initiator: boolean) {
     const callId = this.live()!.call.id;
     clearInterval(this.ringer);
     clearTimeout(this.limit);
     this.limit = setTimeout(() => this.fail("Couldn't connect. Are you both on Tailscale?"), CONNECT_TIMEOUT_MS);
-    const relays = await this.relays;
+    const relays = (await this.relays) ?? (await this.askRelays());
     if (this.live()?.call.id !== callId || !this.microphone) {
       return; // hung up meanwhile
+    }
+    if (!relays) {
+      // Not the same as having none: going straight would show the other person your address.
+      this.fail("Couldn't reach the server to connect the call.");
+      return;
     }
     try {
       this.voice = new VoiceLink(

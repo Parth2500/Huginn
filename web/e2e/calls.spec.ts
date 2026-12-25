@@ -1,5 +1,5 @@
 import { Page, expect, test } from '@playwright/test';
-import { DESKTOP, Person, befriend, join, openApp } from './helpers';
+import { DESKTOP, Person, befriend, join, openApp, reload } from './helpers';
 
 /** One-to-one audio calls between real browsers, with Chromium's beeping fake microphone. */
 
@@ -29,8 +29,7 @@ async function watchVoice(page: Page) {
       return stream;
     };
   });
-  await page.reload();
-  await expect(page.locator('.side-head .net')).toHaveCount(0);
+  await reload(page);
 }
 
 /** How loud what this page hears has been, all told: grows only while there is sound. */
@@ -118,4 +117,26 @@ test('closing the page hangs up', async ({ browser }) => {
   await expect(panel(b.page).getByRole('timer')).toBeVisible({ timeout: 15_000 });
   await a.page.reload();
   await expect(panel(b.page)).toHaveCount(0);
+});
+
+test('when the relay can’t be asked for, the call fails instead of connecting straight', async ({ browser }) => {
+  const [a, b] = await friends(browser);
+  await a.page.routeWebSocket(/socket\.io/, (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => {
+      const ask = /^42(\d+)\["call\.ice"/.exec(String(message));
+      if (ask) {
+        socket.send(`43${ask[1]}[{"ok":false,"error":"No such call."}]`);
+      } else {
+        server.send(message);
+      }
+    });
+  });
+  await reload(a.page);
+  await a.page.locator('.room-list .room').first().click();
+  await button(a.page, 'Voice call').click();
+  await button(b.page, 'Answer').click();
+  await expect(panel(a.page)).toContainText("Couldn't reach the server");
+  expect(await a.page.evaluate(() => (window as unknown as { seen: { peers: unknown[] } }).seen.peers.length)).toBe(0);
+  await expect(panel(b.page)).toHaveCount(0, { timeout: 10_000 });
 });
