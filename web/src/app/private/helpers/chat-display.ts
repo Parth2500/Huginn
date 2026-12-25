@@ -1,4 +1,4 @@
-import { Chat, ChatMessage, OpenChat, SystemEvent } from 'src/app/models/chat.interface';
+import { CallEnd, Chat, ChatMessage, OpenChat, SystemEvent } from 'src/app/models/chat.interface';
 import { IUser } from 'src/app/models/user.interface';
 import { RichTextPipe } from 'src/app/shared/pipes/rich-text.pipe';
 
@@ -63,10 +63,12 @@ export function withUpdatedSender(message: ChatMessage, user: IUser): ChatMessag
     : message;
 }
 
+const UNKNOWN_EVENT = 'Something changed in this chat';
+
 /** A system message in words, for this reader: "You created the group “Launch crew”". */
 export function systemText(event: SystemEvent | null, me: IUser, members: IUser[]): string {
   if (!event) {
-    return 'Something changed in this chat';
+    return UNKNOWN_EVENT;
   }
   const name = (id: number) => {
     const member = members.find((m) => m.Id === id);
@@ -101,7 +103,34 @@ export function systemText(event: SystemEvent | null, me: IUser, members: IUser[
     }
     case 'group.left':
       return `${actor} left`;
+    case 'call.ended':
+      return callText(event.reason, event.seconds);
+    default:
+      return UNKNOWN_EVENT; // from a server newer than this page
   }
+}
+
+/** A call in the chat's history, worded as on Android and the same for both people. */
+function callText(reason: CallEnd, seconds: number): string {
+  switch (reason) {
+    case 'completed':
+      return `Call · ${callLength(seconds || 0)}`;
+    case 'declined':
+      return 'Declined call';
+    case 'missed':
+      return 'Missed call';
+    default:
+      return 'Call dropped';
+  }
+}
+
+/** "0:07", "4:05", "1:02:05". */
+function callLength(total: number): string {
+  const two = (n: number) => String(n).padStart(2, '0');
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor(total / 60) % 60;
+  const seconds = two(total % 60);
+  return hours ? `${hours}:${two(minutes)}:${seconds}` : `${minutes}:${seconds}`;
 }
 
 /** Newest activity first; ties broken by id so the order is stable. */
