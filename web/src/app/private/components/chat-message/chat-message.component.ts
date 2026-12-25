@@ -8,14 +8,17 @@ import {
   signal,
 } from '@angular/core';
 import { plainText } from '../../helpers/chat-display';
+import { SearchQuery, markParts } from '../../helpers/message-search';
 import { IUser } from 'src/app/models/user.interface';
 import { MessageStatus, ShownMessage } from 'src/app/models/chat.interface';
-import { NgClass, DatePipe } from '@angular/common';
+import { NgClass, NgTemplateOutlet, DatePipe } from '@angular/common';
 import { AvatarComponent } from '../../../shared/avatar/avatar.component';
 import { IconComponent } from '../../../shared/icon/icon.component';
 import { TonePipe } from '../../../shared/pipes/avatar.pipes';
 import { RichTextPipe } from '../../../shared/pipes/rich-text.pipe';
 import { DisplayNamePipe } from '../../../shared/pipes/display-name.pipe';
+
+const richText = new RichTextPipe();
 
 @Component({
     selector: 'app-chat-message',
@@ -29,7 +32,7 @@ import { DisplayNamePipe } from '../../../shared/pipes/display-name.pipe';
     IconComponent,
     DatePipe,
     TonePipe,
-    RichTextPipe,
+    NgTemplateOutlet,
     DisplayNamePipe
 ],
 })
@@ -64,6 +67,8 @@ export class ChatMessageComponent {
   /** The hover pill and ⋯ menu (ux-design.md §3.3): off while selecting or sending. */
   readonly actions = input(false);
   readonly canEdit = input(false);
+  /** False where there's no composer to reply in. */
+  readonly canReply = input(true);
   /** Your own stored message: Info is in its menu. */
   readonly canInfo = input(false);
   readonly info = output<void>();
@@ -71,6 +76,10 @@ export class ChatMessageComponent {
   readonly quoteName = input('');
   /** Jumped to: the bubble flashes once. */
   readonly flash = input(false);
+  /** What's being searched for, when this message matches it, and whether it's the current match. */
+  readonly find = input<SearchQuery | null>(null);
+  readonly found = input(false);
+  readonly parts = computed(() => markParts(richText.transform(this.message().text), this.find()));
   readonly reply = output<void>();
   readonly edit = output<void>();
   readonly copy = output<void>();

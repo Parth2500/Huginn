@@ -1,5 +1,6 @@
+<ng-template #words let-chunks>@for (chunk of chunks; track $index) {@if (chunk.hit) {<mark>{{ chunk.text }}</mark>} @else {{{ chunk.text }}}}</ng-template>
 <div class="msg" [class.own]="own()" [class.first]="first()" [class.last]="last()" [class.fresh]="fresh()"
-  [class.flash]="flash()" [class.menu-open]="menuOpen()"
+  [class.flash]="flash()" [class.found]="found()" [class.menu-open]="menuOpen()"
   [class.pending]="status() === 'pending' || status() === 'stalled'" [class.selecting]="selecting()" [class.picked]="picked()"
   (click)="onClick($event)" (pointerdown)="pressStart($event)" (pointerup)="pressEnd()" (pointercancel)="pressEnd()"
   (pointermove)="pressEnd()">
@@ -30,7 +31,7 @@
         <span class="quote-text">{{ quoteText() }}</span>
       </button>
     }
-    <p class="text"><span class="visually-hidden">{{ own() ? 'You' : (message().sender | displayName) }}: </span>@if (message().deleted) {<em class="deleted">{{ tombstone() }}</em>} @else {@for (part of message().text | richText; track $index) {@switch (part.style) {@case ('bold') {<b>{{ part.text }}</b>} @case ('italic') {<i>{{ part.text }}</i>} @case ('strike') {<s>{{ part.text }}</s>} @case ('code') {<code>{{ part.text }}</code>} @default {@if (part.href) {<a [href]="part.href" target="_blank" rel="noopener noreferrer">{{ part.text }}</a>} @else {{{ part.text }}}}}}}<span class="meta">
+    <p class="text"><span class="visually-hidden">{{ own() ? 'You' : (message().sender | displayName) }}: </span>@if (message().deleted) {<em class="deleted">{{ tombstone() }}</em>} @else {@for (part of parts(); track $index) {@switch (part.style) {@case ('bold') {<b><ng-container [ngTemplateOutlet]="words" [ngTemplateOutletContext]="{ $implicit: part.chunks }" /></b>} @case ('italic') {<i><ng-container [ngTemplateOutlet]="words" [ngTemplateOutletContext]="{ $implicit: part.chunks }" /></i>} @case ('strike') {<s><ng-container [ngTemplateOutlet]="words" [ngTemplateOutletContext]="{ $implicit: part.chunks }" /></s>} @case ('code') {<code><ng-container [ngTemplateOutlet]="words" [ngTemplateOutletContext]="{ $implicit: part.chunks }" /></code>} @default {@if (part.href) {<a [href]="part.href" target="_blank" rel="noopener noreferrer"><ng-container [ngTemplateOutlet]="words" [ngTemplateOutletContext]="{ $implicit: part.chunks }" /></a>} @else {<ng-container [ngTemplateOutlet]="words" [ngTemplateOutletContext]="{ $implicit: part.chunks }" />}}}}}<span class="meta">
     @if (message().editedAt && !message().deleted) {
       <span class="edited">edited</span>
     }
@@ -71,16 +72,20 @@
 </div>
 @if (actions()) {
   <div class="actions">
-    <button type="button" class="act" (click)="reply.emit()" aria-label="Reply" title="Reply">
-      <app-icon name="reply" />
-    </button>
+    @if (canReply()) {
+      <button type="button" class="act" (click)="reply.emit()" aria-label="Reply" title="Reply">
+        <app-icon name="reply" />
+      </button>
+    }
     <button type="button" class="act more" (click)="menuOpen.set(!menuOpen())" aria-haspopup="menu"
       [attr.aria-expanded]="menuOpen()" aria-label="More actions" title="More">
       <app-icon name="more-horizontal" />
     </button>
     @if (menuOpen()) {
       <div class="msg-menu" role="menu" aria-label="Message actions" (keydown.escape)="menuOpen.set(false)">
-        <button type="button" role="menuitem" (click)="choose('reply')"><app-icon name="reply" />Reply</button>
+        @if (canReply()) {
+          <button type="button" role="menuitem" (click)="choose('reply')"><app-icon name="reply" />Reply</button>
+        }
         @if (message().text) {
           <button type="button" role="menuitem" (click)="choose('copy')"><app-icon name="copy" />Copy text</button>
         }

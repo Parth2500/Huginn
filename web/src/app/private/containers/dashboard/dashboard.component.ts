@@ -9,6 +9,7 @@ import {
   effect,
   inject,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -29,11 +30,12 @@ import { ContactsComponent } from '../../components/contacts/contacts.component'
 import { backStack } from '../../helpers/back-stack';
 import { contacts } from '../../helpers/chat-display';
 import { CreateRoomComponent, NewGroup } from '../../components/create-room/create-room.component';
-import { ProfileEditComponent } from '../../components/profile-edit/profile-edit.component';
+import { SettingsComponent, SettingsSection } from '../../components/settings/settings.component';
 import { ProfilePanelComponent } from '../../components/profile-panel/profile-panel.component';
 import { NotifyBannerComponent } from '../../components/notify-banner/notify-banner.component';
 import { StartChatComponent } from '../../components/start-chat/start-chat.component';
-import { chatPartner, isHidden } from '../../helpers/chat-display';
+import { chatPartner, isHidden, isMuted } from '../../helpers/chat-display';
+import { shortcutOf } from '../../helpers/shortcuts';
 import { ChatService } from '../../services/chat.service';
 import { NotificationsService } from '../../services/notifications.service';
 import { ChatsStore } from '../../state/chats.store';
@@ -48,13 +50,14 @@ type Selection = { chatId: number } | { draft: IUser } | null;
   templateUrl: './dashboard.component.html',
   styleUrls: ['./dashboard.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { '(document:keydown)': 'onKeydown($event)' },
   imports: [
     LogoComponent,
     ChatListComponent,
     IconComponent,
     ChatSearchComponent,
     AvatarComponent,
-    ProfileEditComponent,
+    SettingsComponent,
     CreateRoomComponent,
     ChatRoomComponent,
     StartChatComponent,
@@ -91,8 +94,9 @@ export class DashboardComponent {
   private readonly injector = inject(Injector);
   /** The sidebar search has a query, so it replaces the chat list. */
   readonly searching = signal(false);
-  /** Editing your own profile in the main pane. */
-  readonly editingProfile = signal(false);
+  /** Settings, in the main pane, and which section; null is the phone's list of sections. */
+  readonly settingsOpen = signal(false);
+  readonly settingsSection = signal<SettingsSection | null>(null);
   /** Someone's profile panel, open over the chat. */
   readonly profileUser = signal<IUser | null>(null);
 
@@ -129,22 +133,33 @@ export class DashboardComponent {
   );
 
   readonly detailOpen = computed(
-    () => !!this.openChat() || this.creating() || this.composing() || this.editingProfile(),
+    () => !!this.openChat() || this.creating() || this.composing() || this.settingsOpen(),
   );
 
   private readonly createRoom = viewChild(CreateRoomComponent);
   private readonly chatList = viewChild(ChatListComponent);
+  private readonly chatRoom = viewChild(ChatRoomComponent);
   private readonly chatSearch = viewChild(ChatSearchComponent);
+  /** Nothing to list yet: a phone shows the start guide in the list's place. */
+  readonly emptyStart = computed(
+    () =>
+      this.loaded() &&
+      this.chats().length === 0 &&
+      this.store.requestCount() === 0 &&
+      !this.detailOpen() &&
+      this.tab() === 'chats' &&
+      !this.chatList()?.backLayers(),
+  );
   private readonly phone = matchMedia('(max-width: 767px)');
 
   /** How many screens the phone's back button has to close before it leaves the app. */
   private readonly backDepth = computed(() => {
     const people = this.tab() === 'people' ? 1 : 0;
-    const screen = this.detailOpen() ? 1 : 0;
+    const screen = (this.detailOpen() ? 1 : 0) + (this.settingsOpen() && this.settingsSection() ? 1 : 0);
     const group = this.creating() ? this.createRoom() : undefined;
     // The name step, and a spare for a group with picks, which asks before it closes.
     const extra = (group?.step() === 'name' ? 1 : 0) + (group?.hasPicks() ? 1 : 0);
-    const panel = this.profileUser() ? 1 : 0;
+    const panel = (this.profileUser() ? 1 : 0) + (this.chatRoom()?.backLayers() ?? 0);
     const list = people ? 0 : (this.chatList()?.backLayers() ?? 0) + (this.searching() ? 1 : 0);
     return this.phone.matches ? people + screen + extra + panel + list : 0;
   });
@@ -154,7 +169,10 @@ export class DashboardComponent {
 
     const route = inject(ActivatedRoute);
     this.creating.set(!!route.snapshot.data['create']);
-    this.editingProfile.set(!!route.snapshot.data['profile']);
+    if (route.snapshot.data['profile']) {
+      // Linking Heimdall comes back here, with the outcome for the Account section to show.
+      this.openSettings(route.snapshot.queryParamMap.has('heimdall') ? 'account' : 'profile');
+    }
 
     const destroyRef = inject(DestroyRef);
     this.chatService.notices.pipe(takeUntilDestroyed()).subscribe(({ kind, text }) =>
@@ -173,6 +191,20 @@ export class DashboardComponent {
       if (shown?.Id === updated.Id) {
         this.profileUser.set({ ...shown, ...updated });
       }
+    });
+
+    // A chat deleted while it was open (a request, or from another device) is closed for good, or
+    // the next message in it would open it again by itself.
+    let shown: number | undefined;
+    effect(() => {
+      const id = this.openChat()?.id;
+      const chat = shown !== undefined ? this.store.get(shown) : undefined;
+      const selection = untracked(this.selection);
+      if (id === undefined && chat && isHidden(chat) && selection && 'chatId' in selection && selection.chatId === shown) {
+        this.selection.set(null);
+        this.focusFirst('.folder-back, .room-list .room', true);
+      }
+      shown = id;
     });
 
     // Unread total in the tab title.
@@ -207,10 +239,16 @@ export class DashboardComponent {
       this.createRoom()?.back();
     } else if (this.composing()) {
       this.closeCompose();
-    } else if (this.editingProfile()) {
-      this.closeProfileEditor();
+    } else if (this.settingsOpen()) {
+      if (this.settingsSection()) {
+        this.settingsSection.set(null);
+      } else {
+        this.closeSettings();
+      }
     } else if (this.openChat()) {
-      this.closeChat();
+      if (!this.chatRoom()?.closeSearchLayer()) {
+        this.closeChat();
+      }
     } else if (this.searching()) {
       this.chatSearch()?.clear();
     } else if (this.chatList()?.backLayers()) {
@@ -220,9 +258,64 @@ export class DashboardComponent {
     }
   }
 
+  // ---- Keyboard shortcuts (ux-design.md §1.3) ---------------------------------------------------
+
+  onKeydown(event: KeyboardEvent) {
+    const shortcut = shortcutOf(event);
+    // A dialog or menu that's open keeps the keyboard.
+    if (!shortcut || event.defaultPrevented || document.querySelector('dialog[open], [role=menu]')) {
+      return;
+    }
+    event.preventDefault();
+    if (shortcut === 'search') {
+      this.chatSearch()?.focus();
+    } else if (shortcut === 'new') {
+      this.openCompose();
+    } else if (shortcut === 'mute') {
+      void this.toggleMute();
+    } else {
+      this.stepChat(shortcut === 'next' ? 1 : -1);
+    }
+  }
+
+  /** The chat above or below the open one in the main list; with none open, the first or last. */
+  private stepChat(by: 1 | -1) {
+    const chats = this.store.mainChats();
+    const at = chats.findIndex((chat) => chat.id === this.selectedChatId());
+    const next = at < 0 ? chats.at(by === 1 ? 0 : -1) : chats[at + by];
+    if (next) {
+      this.selectChat(next);
+      afterNextRender(
+        () => this.host.nativeElement.querySelector('.room-list [aria-current]')?.scrollIntoView({ block: 'nearest' }),
+        { injector: this.injector },
+      );
+    }
+  }
+
+  private async toggleMute() {
+    const chat = this.store.get(this.selectedChatId() ?? -1);
+    if (!chat || chat.kind === 'self' || chat.me.status !== 'active') {
+      return;
+    }
+    const mute = isMuted(chat) ? null : 'always';
+    const error = await this.chatService.changeState([chat.id], { mute });
+    if (error) {
+      this.toast.error(error);
+    } else {
+      this.toast.show(mute ? 'Chat muted.' : 'Chat unmuted.');
+    }
+  }
+
   selectChat(chat: Chat) {
     this.closePanels();
     this.selection.set({ chatId: chat.id });
+  }
+
+  /** A group from search, which may be further down the list than this device has loaded. */
+  async openGroup(chatId: number) {
+    if (await this.chatService.ensureChat(chatId)) {
+      this.showChat(chatId);
+    }
   }
 
   private showChat(chatId: number) {
@@ -240,7 +333,7 @@ export class DashboardComponent {
     this.closePanels();
     // The tab bar only shows over a list or your profile, so nothing should stay open behind it.
     this.selection.set(null);
-    this.searching.set(false);
+    this.chatSearch()?.clear();
     this.tab.set(tab);
     if (this.router.url.includes('profile')) {
       void this.router.navigate(['/private/dashboard']);
@@ -264,9 +357,10 @@ export class DashboardComponent {
   }
 
   /** Focus the first of these that is on screen, once the screen has changed. */
-  private focusFirst(selector: string) {
+  private focusFirst(selector: string, onlyIfLost = false) {
     afterNextRender(
       () =>
+        (!onlyIfLost || document.activeElement === document.body) &&
         [...this.host.nativeElement.querySelectorAll<HTMLElement>(selector)]
           .find((el) => el.getClientRects().length > 0)
           ?.focus(),
@@ -277,19 +371,20 @@ export class DashboardComponent {
   openCreate() {
     this.composing.set(false);
     this.creating.set(true);
-    this.editingProfile.set(false);
+    this.settingsOpen.set(false);
     this.profileUser.set(null);
   }
 
-  openProfileEditor() {
+  openSettings(section: SettingsSection | null = null) {
     this.composing.set(false);
-    this.editingProfile.set(true);
+    this.settingsSection.set(section);
+    this.settingsOpen.set(true);
     this.creating.set(false);
     this.profileUser.set(null);
   }
 
-  closeProfileEditor() {
-    this.editingProfile.set(false);
+  closeSettings() {
+    this.settingsOpen.set(false);
     if (this.router.url.includes('profile')) {
       void this.router.navigate(['/private/dashboard']);
     }
@@ -297,7 +392,7 @@ export class DashboardComponent {
 
   openProfile(person: IUser) {
     if (person.Id === this.user().Id) {
-      this.openProfileEditor();
+      this.openSettings('profile');
       return;
     }
     this.profileUser.set(person);
@@ -350,7 +445,8 @@ export class DashboardComponent {
     if (!found) {
       return;
     }
-    this.selection.set(found.chat ? { chatId: found.chat.id } : { draft: found.partner });
+    // A deleted chat (or request) stays out of sight until someone writes: start from a draft.
+    this.selection.set(found.chat && !isHidden(found.chat) ? { chatId: found.chat.id } : { draft: found.partner });
   }
 
   async logout() {
@@ -375,7 +471,7 @@ export class DashboardComponent {
   private closePanels() {
     this.composing.set(false);
     this.creating.set(false);
-    this.editingProfile.set(false);
+    this.settingsOpen.set(false);
     this.profileUser.set(null);
   }
 }

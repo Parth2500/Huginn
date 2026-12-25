@@ -1,0 +1,28 @@
+<p class="note">From people you share no chat with. They can't see when you're online or whether you've read this.</p>
+<ul aria-label="Message requests">
+  @for (chat of requests(); track chat.id) {
+    <li class="card" [class.active]="selectedChatId() === chat.id">
+      <button type="button" class="who" (click)="open.emit(chat)"
+        [attr.aria-current]="selectedChatId() === chat.id ? 'true' : null"
+        [attr.aria-label]="'Open the request from ' + name(chat) + ', @' + person(chat)?.username">
+        <app-avatar [user]="person(chat)!" />
+        <span class="lines">
+          <span class="name">{{ name(chat) }}</span>
+          <span class="sub">&#64;{{ person(chat)?.username }}</span>
+          <span class="sub">Not in your contacts</span>
+        </span>
+      </button>
+      @if (chat.lastMessage) {
+        @if (shown().has(chat.id)) {
+          <p class="message" [id]="'request-' + chat.id">{{ message(chat) }}</p>
+        }
+        <button type="button" class="show" (click)="toggle(chat.id)" [attr.aria-expanded]="shown().has(chat.id)"
+          [attr.aria-controls]="shown().has(chat.id) ? 'request-' + chat.id : null">
+          {{ shown().has(chat.id) ? 'Hide message' : 'Show message' }}
+        </button>
+      }
+      <app-request-actions class="on-rail" [chat]="chat" [me]="me()" (accepted)="accepted.emit(chat)"
+        (removed)="removed.emit(chat)" />
+    </li>
+  }
+</ul>

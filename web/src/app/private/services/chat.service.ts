@@ -1,4 +1,4 @@
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, computed, inject, signal } from '@angular/core';
 import { Subject } from 'rxjs';
 import {
   Chat,
@@ -16,6 +16,8 @@ import {
   Update,
 } from 'src/app/models/chat.interface';
 import { IUser } from 'src/app/models/user.interface';
+import { DevicePrefs } from 'src/app/core/device-prefs.service';
+import { isRequest } from '../helpers/chat-display';
 import { ChatsStore } from '../state/chats.store';
 import { LocalDb } from '../state/local-db';
 import { MessagesStore } from '../state/messages.store';
@@ -48,16 +50,27 @@ export class ChatService {
   private readonly messages = inject(MessagesStore);
   private readonly outbox = inject(OutboxStore);
   private readonly drafts = inject(DraftsStore);
+  private readonly prefs = inject(DevicePrefs);
 
   readonly connection = signal<ConnectionState>('connecting');
   readonly onlineIds = signal(new Set<number>());
+  /**
+   * When people who aren't online were last here; null when they (or you) don't share it. Only
+   * for people you looked at: missing means not asked yet, see `keepPresence`.
+   */
+  readonly lastSeen = signal(new Map<number, string | null>());
+  /** Everyone you blocked, newest first; null until the server has answered. */
+  readonly blocked = signal<IUser[] | null>(null);
+  readonly blockedIds = computed(() => new Set((this.blocked() ?? []).map((user) => user.Id)));
   /** Things worth a toast: being added to a group, a send the server refused. */
   readonly notices = new Subject<{ kind: 'info' | 'error'; text: string }>();
   readonly unauthorized = new Subject<string>();
   readonly typing = new Subject<TypingEvent>();
   readonly userUpdated = new Subject<IUser>();
-  /** Read receipts on (product-spec.md §5.4): sharing yours, and seeing other people's. */
-  readonly readReceipts = signal(true);
+  /** All your settings; null until the server has answered. */
+  readonly settings = signal<Settings | null>(null);
+  /** The server couldn't say what your settings are. */
+  readonly settingsFailed = signal(false);
   /** Notification settings (product-spec.md §6.2), the same on every device. */
   readonly notificationSettings = signal<NotificationSettings>({
     notifyPreviews: true,
@@ -97,21 +110,20 @@ export class ChatService {
     socket.on('userUpdated', (user: IUser) => this.onUserUpdated(user));
     socket.on('settings', (settings: Settings) => this.applySettings(settings));
     socket.on('notify', (notice: Notice) => this.notify.next(notice));
-    socket.on('onlineUsers', (ids: number[]) => this.onlineIds.set(new Set(ids)));
+    // On connecting, and when you hide or show your own last seen: what you may see starts over.
+    socket.on('onlineUsers', (ids: number[]) => {
+      this.onlineIds.set(new Set(ids));
+      this.lastSeen.set(new Map());
+    });
     // New contacts (a new chat or group): who of them is online right now.
-    socket.on('presenceBatch', (ids: number[]) =>
-      this.onlineIds.update((set) => new Set([...set, ...ids])),
-    );
-    socket.on('presence', ({ userId, online }: { userId: number; online: boolean }) =>
-      this.onlineIds.update((set) => {
-        const copy = new Set(set);
-        if (online) {
-          copy.add(userId);
-        } else {
-          copy.delete(userId);
-        }
-        return copy;
-      }),
+    socket.on('presenceBatch', (ids: number[]) => {
+      this.onlineIds.update((set) => new Set([...set, ...ids]));
+      this.lastSeen.set(new Map());
+    });
+    socket.on(
+      'presence',
+      ({ userId, online, lastSeenAt }: { userId: number; online: boolean; lastSeenAt?: string }) =>
+        this.setPresence(userId, online, lastSeenAt),
     );
   }
 
@@ -125,16 +137,17 @@ export class ChatService {
     this.started = true;
     this.me = me;
     this.db.open(me.Id!);
-    const [chats, outbox, seq, drafts] = await Promise.all([
+    const [chats, outbox, seq, drafts, requestsSeen] = await Promise.all([
       this.db.getChats(),
       this.db.getOutbox(),
       this.db.getSeq(),
       this.db.getDrafts(),
+      this.db.getRequestsSeen(),
     ]);
     if (this.me?.Id !== me.Id) {
       return; // signed out while the cache loaded
     }
-    this.chats.restore(chats);
+    this.chats.restore(chats, requestsSeen);
     this.outbox.restore(outbox);
     this.drafts.restore(drafts);
     this.seq = seq ?? 0;
@@ -155,6 +168,10 @@ export class ChatService {
     this.outbox.reset();
     this.drafts.reset();
     this.onlineIds.set(new Set());
+    this.lastSeen.set(new Map());
+    this.blocked.set(null);
+    this.settings.set(null);
+    this.settingsFailed.set(false);
     this.db.close();
   }
 
@@ -162,6 +179,7 @@ export class ChatService {
   async signOut() {
     const id = this.me?.Id;
     this.stop();
+    this.prefs.clear();
     if (id !== undefined) {
       await this.db.destroy(id);
     }
@@ -170,7 +188,7 @@ export class ChatService {
   // ---- Chats ---------------------------------------------------------------------------------
 
   /**
-   * Pins, archives, mutes, marks read or unread, clears or deletes chats (`chat.state`).
+   * Pins, archives, mutes, marks read or unread, clears, deletes or accepts chats (`chat.state`).
    * Returns null when it worked, or the reason it didn't, to show as is.
    */
   async changeState(chatIds: number[], change: ChatStateChange): Promise<string | null> {
@@ -186,7 +204,7 @@ export class ChatService {
     for (const { chatId, me, unreadCount } of result.results) {
       this.applyState(chatId, me, unreadCount);
     }
-    if ('archive' in change || 'pin' in change || 'delete' in change) {
+    if ('archive' in change || 'pin' in change || 'delete' in change || 'accept' in change) {
       void this.loadFolders();
     }
     return null;
@@ -235,22 +253,13 @@ export class ChatService {
     return null;
   }
 
-  /** Turns read receipts on or off, for every device. Returns the reason it failed, or null. */
-  async setReadReceipts(on: boolean): Promise<string | null> {
-    return this.updateSettings({ readReceipts: on });
-  }
-
-  /** Changes notification settings, for every device. Returns the reason it failed, or null. */
-  updateNotificationSettings(change: Partial<NotificationSettings>): Promise<string | null> {
-    return this.updateSettings(change);
-  }
-
   /** True when this chat is on screen in a visible tab: nothing to notify about. */
   isLookingAt(chatId: number): boolean {
     return this.viewingChatId === chatId && document.visibilityState === 'visible';
   }
 
-  private async updateSettings(change: Partial<Settings>): Promise<string | null> {
+  /** Changes settings, for every device. Returns the reason it failed, or null. */
+  async updateSettings(change: Partial<Settings>): Promise<string | null> {
     const result = await this.socket.request<{ settings: Settings }>('settings.update', change);
     if (!result.ok) {
       return result.error === 'offline'
@@ -299,14 +308,101 @@ export class ChatService {
     this.outbox.remove(clientMessageId);
   }
 
-  /** The Archived row's numbers. */
+  /** The folder rows' numbers, and the requests themselves when this device has none yet. */
   async loadFolders() {
-    const result = await this.socket.request<{ archived: { count: number; unread: number } }>(
-      'chats.folders',
+    const result = await this.socket.request<{
+      archived: { count: number; unread: number };
+      requests: { count: number };
+    }>('chats.folders');
+    if (!result.ok) {
+      return;
+    }
+    this.chats.folders.set({ archived: result.archived, requests: result.requests });
+    if (this.chats.nextRequests() === undefined) {
+      await this.loadRequests();
+    }
+  }
+
+  /** The Message requests folder: its first page, then older ones. False when it couldn't load. */
+  async loadRequests(more = false): Promise<boolean> {
+    const before = more ? this.chats.nextRequests() : undefined;
+    if (more && !before) {
+      return true;
+    }
+    const page = await this.socket.request<{ chats: Chat[]; next: ChatCursor | null }>(
+      'chats.list',
+      { folder: 'requests', ...(before ? { before } : {}) },
+    );
+    if (page.ok) {
+      this.chats.appendRequests(page.chats, page.next);
+    }
+    return page.ok;
+  }
+
+  // ---- Blocking ------------------------------------------------------------------------------
+
+  /** Everyone you blocked (`blocks.list`). False when it couldn't load. */
+  async loadBlocked(): Promise<boolean> {
+    const result = await this.socket.request<{ blocked: IUser[] }>('blocks.list');
+    if (result.ok) {
+      this.blocked.set(result.blocked);
+      // You no longer hear when they leave, so an old "online" would stay forever.
+      this.onlineIds.update((set) => new Set([...set].filter((id) => !this.blockedIds().has(id))));
+    }
+    return result.ok;
+  }
+
+  /**
+   * Blocks or unblocks someone. A request from them goes at the same time; the chat follows as a
+   * `chat.state` update. Returns null when it worked, or the reason it didn't.
+   */
+  async setBlocked(userId: number, on: boolean): Promise<string | null> {
+    const result = await this.socket.request(on ? 'user.block' : 'user.unblock', { userId });
+    if (!result.ok) {
+      return result.error === 'offline'
+        ? "You're offline. Try again when the connection is back."
+        : result.error;
+    }
+    await this.loadBlocked();
+    if (!on) {
+      await this.loadPresence(userId);
+    }
+    return null;
+  }
+
+  // ---- Presence ------------------------------------------------------------------------------
+
+  /** Asks for someone's online status or last seen (`presence.get`), as far as you may see it. */
+  async loadPresence(userId: number) {
+    const result = await this.socket.request<{ online?: boolean; lastSeenAt?: string | null }>(
+      'presence.get',
+      { userId },
     );
     if (result.ok) {
-      this.chats.folders.set({ archived: result.archived });
+      this.setPresence(userId, !!result.online, result.lastSeenAt ?? null);
     }
+  }
+
+  /** Without a `lastSeenAt`, someone who isn't online is asked about again if you look at them. */
+  private setPresence(userId: number, online: boolean, lastSeenAt?: string | null) {
+    this.onlineIds.update((set) => {
+      const copy = new Set(set);
+      if (online) {
+        copy.add(userId);
+      } else {
+        copy.delete(userId);
+      }
+      return copy;
+    });
+    this.lastSeen.update((map) => {
+      const copy = new Map(map);
+      if (online || lastSeenAt === undefined) {
+        copy.delete(userId);
+      } else {
+        copy.set(userId, lastSeenAt);
+      }
+      return copy;
+    });
   }
 
   /** The Archived folder: its first page when opened, then older pages on request. */
@@ -356,6 +452,18 @@ export class ChatService {
       this.chats.upsert([result.chat]);
     }
     return { partner: result.partner, chat: result.chat };
+  }
+
+  /** Makes sure a chat is on this device, such as a group found by search but not loaded yet. */
+  async ensureChat(chatId: number): Promise<boolean> {
+    if (this.chats.get(chatId)) {
+      return true;
+    }
+    const error = await this.fetchChat(chatId, false);
+    if (error) {
+      this.reportFailure(error, "Couldn't open that chat.");
+    }
+    return !error;
   }
 
   async createGroup(input: { title: string; description?: string; memberIds: number[] }) {
@@ -432,7 +540,8 @@ export class ChatService {
     this.read.next(chatId);
     const chat = this.chats.get(chatId);
     const newest = this.messages.history(chatId)?.messages.at(-1)?.id ?? chat?.lastMessage?.id;
-    if (!chat || newest === undefined) {
+    // Reading a request tells its sender nothing, and isn't recorded until you accept.
+    if (!chat || newest === undefined || isRequest(chat)) {
       return;
     }
     if (chat.unreadCount === 0 && chat.me.lastReadMessageId >= newest && !chat.me.markedUnread) {
@@ -460,6 +569,7 @@ export class ChatService {
     this.reportUndelivered();
     void this.loadSettings();
     void this.loadFolders();
+    void this.loadBlocked();
     void this.flushOutbox();
     await this.refreshOpenChat();
   }
@@ -559,6 +669,9 @@ export class ChatService {
         const isNew = !this.chats.get(chat.id);
         this.chats.upsert([chat], { fresh: live && isNew });
         this.outboxFollows(chat);
+        if (isRequest(chat)) {
+          void this.loadFolders();
+        }
         if (live && isNew && chat.kind === 'group' && chat.me.role !== 'owner') {
           this.notices.next({ kind: 'info', text: `You were added to the group “${chat.title}”.` });
         }
@@ -579,10 +692,13 @@ export class ChatService {
           this.queueDelivered(message.chatId, message.id);
         }
         const looking = this.viewingChatId === message.chatId && document.visibilityState === 'visible';
-        if (!this.chats.applyMessage(message, !mine && !looking)) {
+        const known = this.chats.get(message.chatId);
+        const waiting = !!known && isRequest(known);
+        // Requests have no unread count: they don't call for attention.
+        if (!this.chats.applyMessage(message, !mine && !looking && !waiting)) {
           void this.fetchChat(message.chatId);
         }
-        if (this.chats.get(message.chatId)?.me.archivedAt) {
+        if (known?.me.archivedAt || waiting) {
           void this.loadFolders();
         }
         if (looking && !mine) {
@@ -610,10 +726,15 @@ export class ChatService {
         return;
       }
       case 'chat.state': {
-        const wasArchived = !!this.chats.get(update.data.chatId)?.me.archivedAt;
-        this.applyState(update.data.chatId, update.data.me, update.data.unreadCount);
-        if (live && (wasArchived || update.data.me.archivedAt)) {
+        const { chatId, me, unreadCount } = update.data;
+        const before = this.chats.get(chatId)?.me;
+        this.applyState(chatId, me, unreadCount);
+        const folder = (state?: MyChatState) => !!state?.archivedAt || state?.status === 'request';
+        if (live && (folder(before) || folder(me))) {
           void this.loadFolders();
+        }
+        if (live && !!before?.blocked !== !!me.blocked) {
+          void this.loadBlocked();
         }
         return;
       }
@@ -622,13 +743,27 @@ export class ChatService {
 
   /** Your state in a chat, from an acknowledgement or an update. Clearing drops the history. */
   private applyState(chatId: number, me: MyChatState, unreadCount: number) {
-    const before = this.chats.get(chatId)?.me.clearedBeforeMessageId ?? 0;
+    const before = this.chats.get(chatId)?.me;
     this.chats.applyState(chatId, me, unreadCount);
     if (unreadCount === 0 && !me.markedUnread) {
       this.read.next(chatId);
     }
-    if (me.clearedBeforeMessageId > before) {
+    if (me.clearedBeforeMessageId > (before?.clearedBeforeMessageId ?? 0)) {
       this.messages.clearUpTo(chatId, me.clearedBeforeMessageId);
+    }
+    if (before?.status === 'request' && me.status === 'active') {
+      this.onAccepted(chatId);
+    }
+  }
+
+  /** Only now does the sender get ticks, and only now can this device hear typing. */
+  private onAccepted(chatId: number) {
+    const last = this.chats.get(chatId)?.lastMessage;
+    if (last && last.sender?.Id !== this.me?.Id) {
+      this.queueDelivered(chatId, last.id);
+    }
+    if (this.viewingChatId === chatId) {
+      void this.refreshOpenChat();
     }
   }
 
@@ -641,16 +776,20 @@ export class ChatService {
     }
   }
 
-  private async loadSettings() {
+  async loadSettings() {
+    this.settingsFailed.set(false);
     const result = await this.socket.request<{ settings: Settings }>('settings.get');
     if (result.ok) {
       this.applySettings(result.settings);
+    } else {
+      this.settingsFailed.set(true);
     }
   }
 
-  private applySettings({ readReceipts, ...notifications }: Settings) {
-    this.readReceipts.set(readReceipts);
-    this.notificationSettings.set(notifications);
+  private applySettings(settings: Settings) {
+    this.settings.set(settings);
+    this.notificationSettings.set(settings);
+    this.prefs.apply(settings);
   }
 
   /** Messages from others reached this device: say so, one request per chat per batch. */
@@ -682,12 +821,13 @@ export class ChatService {
   }
 
   /** A chat this device didn't know about (for example, missed while offline). */
-  private async fetchChat(chatId: number, fresh = true) {
+  private async fetchChat(chatId: number, fresh = true): Promise<string | null> {
     const result = await this.socket.request<{ chat: Chat }>('chat.get', { chatId });
     if (result.ok) {
       this.chats.upsert([result.chat], { fresh });
       this.outboxFollows(result.chat);
     }
+    return result.ok ? null : result.error;
   }
 
   /** Re-requests the open chat's newest page (and rejoins its channel after a reconnect). */

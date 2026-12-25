@@ -13,6 +13,7 @@ import {
   signal,
 } from '@angular/core';
 import { Chat, ChatStateChange, MuteFor } from 'src/app/models/chat.interface';
+import { IUser } from 'src/app/models/user.interface';
 import { IconComponent } from 'src/app/shared/icon/icon.component';
 import { isMuted, mutedForever } from '../../helpers/chat-display';
 
@@ -49,7 +50,11 @@ export class ChatMenuComponent implements AfterViewInit {
   readonly moves = input({ up: false, down: false });
   /** Opened from the selection bar: only what the bar doesn't already have. */
   readonly extrasOnly = input(false);
+  /** The other person, in a direct chat: Block and Unblock are about them. */
+  readonly partner = input<IUser | undefined>();
   readonly choose = output<ChatStateChange>();
+  /** Block (true) or unblock them. The list confirms a block first. */
+  readonly block = output<boolean>();
   readonly move = output<'up' | 'down'>();
   readonly close = output<void>();
 

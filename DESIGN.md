@@ -354,7 +354,7 @@ Cool slate neutrals with one indigo accent and an eight-hue member palette; ever
 - **Body** (400, 15px, 1.5): base text everywhere. Chat names in the rail, people-search and chat-search names are body at 600. The @handle under a name in the profile drawer and editor is body in muted ink.
 - **Message** (400, 15px, 1.4): bubble text, preserves line breaks and wraps anywhere.
 - **Label** (600, 14px): field labels, button text at 14-15px, the New room button. Sender names on bubbles are 13px at 700 in the member tone.
-- **Caption** (400, 13px, 1.4): room-row previews, the room header status line, search sub-lines (@username) and status, descriptions, field hints and errors, the tip card. The typing line is caption at 500 in Indigo Ink. Day dividers, history notes, section counts, room-row activity times and the composer hint and counter use 12px; unread badges are 12px at 700. Group labels in rail search results ("Chats", "People") and fact labels in the profile drawer ("Bio", "Username", "Joined") are 12px 600 in muted ink, sentence case.
+- **Caption** (400, 13px, 1.4): room-row previews, the room header status line, search sub-lines (@username) and status, descriptions, field hints and errors, the tip card. The typing line is caption at 500 in Indigo Ink. Day dividers, history notes, section counts, room-row activity times and the composer hint and counter use 12px; unread badges are 12px at 700. Group labels in rail search results ("Contacts", "Groups", "New people") and fact labels in the profile drawer ("Bio", "Username", "Joined") are 12px 600 in muted ink, sentence case.
 - **Meta** (400, 11px, 1, tabular numerals): timestamps inside bubbles.
 
 ### Named Rules
@@ -374,7 +374,7 @@ Spacing works on a 4px base with frequent 2, 6, 10 and 14px half-steps inside co
 
 With no room open, the detail pane shows the start-chat guide: a 480px column centred in the pane with 14px between its parts, padded 40px by 24px. A direct chat is the other person throughout: their display name is the title and their avatar (photo or initials) stands in for the room avatar, in the rail, in search results and in the room header, and the header drops the member stack. Incoming bubbles in a direct chat show no sender name or avatar; groups show both. A draft direct chat with no messages yet centres a 64px partner avatar over "Say hi to [name]".
 
-The rail head is followed by a 40px "Search people and chats" field (12px inset). While it holds a query, the section title, room list and pager give way to inline results in the rail itself, grouped as Chats then People; there is no dropdown. The account bar is pinned to the rail's bottom.
+The rail head is followed by a 40px "Search people and chats" field (12px inset). While it holds a query, the section title, room list and pager give way to inline results in the rail itself, grouped as Contacts, Groups, then New people; there is no dropdown. The field stays put while the results scroll. The account bar is pinned to the rail's bottom.
 
 The profile drawer is a 360px panel anchored to the right edge of the detail pane, over a scrim that covers only that pane; the rail stays usable. The profile editor ("Your profile") replaces the detail pane like create-group does, with a 64px header and a 560px measure padded 32px by 40px.
 
@@ -439,6 +439,12 @@ Quiet, solid and compact.
 - Delete opens the confirmation dialog with a radio choice, Delete for me / Delete for everyone, when everyone is allowed (all yours and under 15 minutes, or you run the group; everyone is preselected). Otherwise it deletes for you and says so.
 - Tombstones read "You deleted this message", "Deleted by an admin" or "This message was deleted", in italics without a tick; the list preview uses the same words.
 
+### Search in Chat
+- **Bar:** replaces the room header: a 44px input shape with an 18px search icon and a tabular "3 of 17", then 40px icon buttons for older, newer, the results list and close. At either end the arrow dims to 40% but keeps focus. A 13px muted line below says what was searched, with "Search older messages" as a 600 link. On phones the count moves to that line.
+- **Highlights:** matched words take an 18% indigo wash on incoming bubbles and a 28% black one on your own. The current match is solid: indigo with white text on incoming bubbles, white with indigo text on your own.
+- **Results:** a 320px column beside the messages from 1200px, over them below that. Rows are 8px padded at 10px radius: an sm avatar, the 600 name, a 12px date and a two-line 13px snippet with the match in bold. The current row fills Indigo Wash.
+- Esc closes the list where it covers the messages, then the search, and focus returns to the header's Search button.
+
 ### Message Info
 - A right drawer like the profile drawer (360px, Float shadow over the Scrim): your message as an own bubble with its full date, then "Read by N of M" (avatar, name, time), "Delivered to" and "Waiting". Readers who don't share receipts are counted in a muted line, never named. A direct chat shows just Delivered and Read with their times. Esc or the scrim closes it and focus returns.
 
@@ -465,7 +471,7 @@ Quiet, solid and compact.
 - The list shows the same tick before "You: …" on your own last message (sky when read).
 
 ### Switch
-- `button.switch[role=switch]`: a 36×20 pill, Line Strong off and indigo on, with a 16px white knob that slides 160ms on the ease-out curve. First used for Read receipts under the profile editor's Privacy section.
+- `button.switch[role=switch]`: a 36×20 pill, Line Strong off and indigo on, with a 16px white knob that slides 160ms on the ease-out curve. Used across Settings.
 
 ### Notification Banner
 - At the top of the rail, on the raised rail fill: one line with a bell, then "Turn on" (indigo) and "Not now" (outlined). After a refusal it becomes a short how-to-allow note with "Close".
@@ -514,7 +520,7 @@ Quiet, solid and compact.
 
 ### Chat Search (rail)
 - **Field:** 40px on Slate Rail Raised with a Slate Rail Line border at 10px radius, a 17px search icon, 14px text in Slate Rail Text and a muted placeholder; a 14px spinner while searching and a 26px circular clear button once there is a query.
-- **Results:** inline in the rail, 4px 8px padded, under 12px 600 muted group labels "Chats" and "People". Rows are 8px padded at 10px radius with 12px gap: a 40px avatar, the 600 name, and a 13px muted sub-line ("@username", "@username · online", or "n members" for a group). The highlighted row (arrow keys or pointer) fills Slate Rail Raised and its ring follows; People rows reveal an 18px message icon. Empty, failed and searching states are 14px muted sentences.
+- **Results:** inline in the rail, 4px 8px padded, under 12px 600 muted group labels "Contacts", "Groups" and "New people"; a group with no results is left out. Rows are 8px padded at 10px radius with 12px gap: a 40px avatar, the 600 name, and a 13px muted sub-line ("@username", "@username · online", or a group's members, "Maya, Sam, +3", whoever matched first; "n members" when the chat isn't on this device yet). Notes to self sits first under Contacts when the query names it. The highlighted row (arrow keys or pointer) fills Slate Rail Raised and its ring follows; New people rows reveal an 18px message icon. Each group shows 5 rows, then a 40px "Show all" row (14px 600, 16px chevron) that the arrow keys reach like any other; the highlight then moves to the first new row. Past 50, a muted line asks for a longer query. Empty, failed and searching states are 14px muted sentences. While the server answers, and when it can't be reached, the chats on this device fill Contacts and Groups; a failure says so above them with a 36px "Try again" button, and the search runs again by itself on reconnecting. A visually hidden status line reads out the count in each group.
 
 ### Navigation (room rail)
 - **Style:** slate rail with the brand and New group button in a 64px head, the chat search, a muted 13px "Chats" section title with a pill count, the room list, a pager, and a darker footer holding the signed-in user (a button that opens the profile editor) and connection state.
@@ -523,13 +529,21 @@ Quiet, solid and compact.
 - **Direct rooms:** a two-person room shows the partner's display name and avatar (photo or initials) with presence instead of the room name and initials.
 - **Mobile:** the rail is the whole screen; opening a room replaces it and shows a back control.
 
+### Message Requests and Blocking
+- **Folder row:** like Archived, above it: the inbox icon, "Message requests", "n waiting", and the 10px indigo dot while something is new. It shows only when a request waits.
+- **Request card (rail):** Slate Rail Raised, 10px radius and padding: the 40px avatar with name, @handle and "Not in your contacts", then a hairline "Show message" button, then Accept (primary), Delete and Block (outlined on slate, Block in light rose #fca5a5), 36px tall and 44px on touch. The open request's card takes an indigo border.
+- **Request in the room:** a centred 360px surface card (lg avatar, 18px name, handle, one line on what the sender can't see) opens the stream, and Accept, Delete and Block replace the composer. Messages have no actions until it's accepted.
+- **Blocked chat:** the status line reads "Blocked", no presence shows, and the composer gives way to "You blocked Sam Rivera." with a secondary Unblock.
+- **Block @sam… / Unblock @sam** sits in the row menu after Clear chat and under the facts in the profile drawer, with the ban icon; Block is danger ink and asks first, Unblock is plain and doesn't.
+- **Blocked people:** the last part of Settings, Privacy: hairline rows with avatar, name, @handle and Unblock, or "You haven't blocked anyone."
+
 ### Phone Navigation (767px and below)
 - **Tab bar:** a floating 99px-radius surface pill inset 12px, with Chats (unread badge), People and You (your avatar): 18px-plus icon over an 11px 600 label, the current one on Accent Soft. It hides in a chat, on New message and on New group. The strip behind it takes the colour of the screen above.
 - **New message button:** a 56px Signal Indigo square with a large radius, bottom right of the chat list; hidden while searching or selecting.
 - **New message:** a full screen with New group, Notes to self, then People.
 - **People:** a New group row, the username search, then everyone you share a chat with, by name: "Online now" and "Everyone", or "Your contacts" when nobody is online.
-- **You:** the profile editor, ending in a Sign out button. Connection trouble shows in the rail head.
-- **System back:** closes one screen at a time (name step, New group, New message, You, a profile panel, the chat, search, the row menu, selection, the Archived folder, then People) before it leaves the app.
+- **You:** Settings, as a list of sections; Sign out is under Account. Connection trouble shows in the rail head.
+- **System back:** closes one screen at a time (name step, New group, New message, You, a profile panel, the chat, search, the row menu, selection, the Message requests or Archived folder, then People) before it leaves the app.
 - **New group (all widths):** two steps, "Add people" (search, or tick contacts; the head counts them) then name the group. Backing out with people picked asks "Discard group?".
 
 ### Message Bubble (signature)
@@ -543,7 +557,7 @@ Quiet, solid and compact.
 - At the top of a truncated history sits a 32px pill button, "Load earlier messages" (surface, strong hairline, 13px 600, raised on hover, spinner while loading), beside a 12px muted "n of m shown". Once the full history is loaded the edge is a 12px muted note: "This is the start of [room]."
 
 ### Room Header
-- 64px surface bar: avatar (the partner's, with presence, in a direct chat, where avatar, name and status form one identity button), a 16px 700 title, and one 13px muted status line that joins the description with presence ("maya is online", "2 of 4 others online", "5 members").
+- 64px surface bar: avatar (the partner's, with presence, in a direct chat, where avatar, name and status form one identity button), a 16px 700 title, and one 13px muted status line that joins the description with presence ("@maya · online", "@maya · last seen today at 14:02", "2 of 4 others online", "5 members"). When someone's presence isn't shared, only the @username shows, never "offline".
 - **Typing:** while someone types, the status line is replaced by three 5px dots bobbing 2px in a 1.2s stagger and "maya is typing…" (or "a and b are typing…", "3 people are typing…"), 500 weight in Indigo Ink.
 - **Members:** up to three sm avatars with presence, 6px apart, each a button to that member's profile, then a raised "+n".
 
@@ -564,8 +578,16 @@ Quiet, solid and compact.
 - A 360px Surface panel from the right of the detail pane with a 1px hairline left edge, the Float shadow and the scrim, sliding 24px in over 280ms on the ease-out curve. A 64px header with the 16px 700 "Profile" title and a close icon button.
 - The body centres an xl avatar with presence, the 22px name, the muted @handle and a 13px presence line, then a primary "Message" button (160px minimum) when you are not already in a chat with them. Below a hairline, a stacked facts list: 12px 600 muted labels over values, each fact divided by a hairline, 14px vertical padding. A 13px muted note closes it ("Emails are never shown to other people."), with a spinner line while the full profile loads.
 
+### Settings
+- Replaces the detail pane, opened from the account bar (the whole button, with a sliders icon) or the phone's You tab. A 64px header with a back button, then a 208px list of sections (40px rows, 18px icon, 600 label; the open one on Accent Soft in Indigo Ink) behind a hairline, and the section at a 560px measure under a 20px 700 title: Profile, Privacy, Notifications, Chats, Appearance, Devices, Account.
+- On a phone the list is the first screen (52px rows with a chevron) and each section is its own, titled in the header. The tab bar stays; You returns to the list. Focus follows the screen.
+- **Rows:** hairline, 10px radius, 12px 14px padding: an 18-20px muted icon, a 600 name over a 14px muted explanation, and the control at the end (switch, select or button).
+- **Choice:** the same row with the name and explanation above native radio buttons (18px, indigo) in a line that wraps; 44px targets on a phone.
+- **Saved:** changes save at once. A 13px success "Saved" with a check shows beside the control for 2 seconds. A refused change puts the control back and a toast says why. Offline, a raised strip says settings can be changed when the connection is back; before the settings have loaded, the section says so instead of showing defaults.
+- **Keyboard shortcuts:** a hairline list with 13px 600 keys in Surface Raised boxes at 6px radius, hidden on phones.
+
 ### Profile Editor
-- "Your profile" pane: 64px header with a back icon button. A photo block (xl avatar, 24px gap, hairline below) holds the 20px preview name, @handle, a secondary "Add photo" / "Change photo" button with a plus icon, and a quiet danger "Remove" button; while uploading, a slate overlay with a white 24px spinner covers the avatar and the buttons drop to 50% opacity.
+- The Profile section of Settings. A photo block (xl avatar, 24px gap, hairline below) holds the 20px preview name, @handle, a secondary "Add photo" / "Change photo" button with a plus icon, and a quiet danger "Remove" button; while uploading, a slate overlay with a white 24px spinner covers the avatar and the buttons drop to 50% opacity.
 - The form stacks display name (marked "optional" in muted 400), the handle input with its live check, bio with counter, and read-only email, 22px apart, then primary "Save changes" (spinner and "Saving…" while busy, disabled until dirty) and secondary "Cancel".
 
 ### Toasts

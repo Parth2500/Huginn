@@ -59,7 +59,7 @@ arrival motion, presence, and the calm slate-and-indigo palette.
 | Keys | Action |
 |---|---|
 | Ctrl/⌘ K | Focus search |
-| Ctrl/⌘ N | New message |
+| Ctrl/⌘ N | New message (only in the installed app: browsers keep this for a new window) |
 | Alt ↑ / Alt ↓ | Previous / next chat |
 | Ctrl/⌘ F | Search in this chat |
 | ↑ in an empty composer | Edit your last message |
@@ -147,8 +147,12 @@ divider.
 ### 2.5 Message requests view
 
 - Each request shows the sender's profile card (photo, names, "Not in your contacts") and a
-  preview of their first message, behind a "Show message" tap.
-- Actions: **Accept**, **Delete**, **Block**. Accepting moves the chat to the main list.
+  preview of their latest message, behind a "Show message" tap.
+- Actions: **Accept**, **Delete**, **Block**. Accepting moves the chat to the main list. Delete and
+  Block ask first.
+- Built on the web 2026-12-23: the card's name opens the request in the conversation pane, where the
+  sender's card opens the stream and the three actions replace the composer. The folder row's dot
+  means a message arrived since the folder was last opened on this device.
 
 ### 2.6 Search results
 
@@ -300,6 +304,10 @@ Delete message?
   - "No messages match 'deploy'"
   - "Showing results from messages on this device · Search older messages", which loads more
     history
+- Built on the web 2026-12-24: a line under the field says how far back the search went and offers
+  "Search older messages". The results list sits beside the messages from 1200px wide; below that
+  the list button opens it over them. Enter and ↑ go to the older match, Shift+Enter and ↓ to the
+  newer one. "Search older messages" reads up to 10 pages, stopping at the first new match.
 
 ---
 
@@ -410,8 +418,8 @@ Delete message?
 ## 6. Settings
 
 - A full pane, like the profile editor. On the left, a section list (Profile, Privacy,
-  Notifications, Chats, Appearance, Devices and security, Account), and the section on the
-  right. On a phone the sections stack.
+  Notifications, Chats, Appearance, Devices, Account), and the section on the right. On a phone
+  the list comes first and each section is a screen of its own.
 - **Controls:**
   - switches for on/off settings
   - radio groups for Everyone / Contacts / Nobody

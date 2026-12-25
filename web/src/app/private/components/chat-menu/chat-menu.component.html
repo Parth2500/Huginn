@@ -59,6 +59,12 @@
     <app-icon name="eraser" />
     Clear chat…
   </button>
+  @if (partner(); as person) {
+    <button type="button" role="menuitem" [class.danger]="!chat().me.blocked" (click)="block.emit(!chat().me.blocked)">
+      <app-icon name="ban" />
+      {{ chat().me.blocked ? 'Unblock @' + person.username : 'Block @' + person.username + '…' }}
+    </button>
+  }
   @if (!extrasOnly() && (chat().kind !== 'group' || chat().me.status !== 'active')) {
     <button type="button" role="menuitem" class="danger" (click)="pick({ delete: true })">
       <app-icon name="trash" />

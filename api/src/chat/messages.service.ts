@@ -8,7 +8,7 @@ import { Block } from './entities/block.entity';
 import { MessageHidden } from './entities/message-hidden.entity';
 import { Message } from './entities/message.entity';
 import { MessageDto, UpdatePayload } from './chat.types';
-import { toMessageDto } from './chat.mappers';
+import { toMessageDtos } from './chat.mappers';
 import { ChatRuleError, ChatsService } from './chats.service';
 import { can } from './group-policy';
 import { Addressed, UpdatesService } from './updates.service';
@@ -76,8 +76,11 @@ export class MessagesService {
       relations: { sender: true, replyTo: true },
     });
     if (existing) {
+      const [message] = await toMessageDtos(this.dataSource.manager, [
+        existing,
+      ]);
       return {
-        message: toMessageDto(existing),
+        message,
         chatId: existing.chatId,
         createdChat: false,
         duplicate: true,
@@ -119,6 +122,7 @@ export class MessagesService {
       if (!Number.isInteger(chatId)) {
         throw new ChatRuleError("You're not a member of that chat.");
       }
+      await this.chatsService.lockChats(manager, [chatId]);
       const memberIds = await this.chatsService.recipientIds(chatId, manager);
       if (!memberIds.includes(input.senderId)) {
         throw new ChatRuleError("You're not a member of that chat.");
@@ -205,7 +209,7 @@ export class MessagesService {
         where: { id: saved.id },
         relations: { sender: true, replyTo: true },
       });
-      const message = toMessageDto(withSender);
+      const [message] = await toMessageDtos(manager, [withSender]);
 
       const entries: { userId: number; payload: UpdatePayload }[] = [];
       if (createdChat) {
@@ -371,7 +375,10 @@ export class MessagesService {
     }
     const rows = await query.getMany();
     return {
-      messages: rows.slice(0, HISTORY_PAGE).map(toMessageDto),
+      messages: await toMessageDtos(
+        this.dataSource.manager,
+        rows.slice(0, HISTORY_PAGE),
+      ),
       hasMore: rows.length > HISTORY_PAGE,
     };
   }
@@ -428,12 +435,12 @@ export class MessagesService {
           { body, editedAt: new Date() },
         );
       }
-      const edited = toMessageDto(
+      const [edited] = await toMessageDtos(manager, [
         await manager.findOneOrFail(Message, {
           where: { id: messageId },
           relations: { sender: true, replyTo: true },
         }),
-      );
+      ]);
       const memberIds = await this.chatsService.activeMemberIds(
         message.chatId,
         manager,
@@ -543,10 +550,13 @@ export class MessagesService {
           { deletedForAllAt: new Date(now), deletedById: userId, body: '' },
         );
       }
-      const deleted = await manager.find(Message, {
-        where: { id: In(fresh.map((m) => m.id)) },
-        relations: { sender: true, replyTo: true },
-      });
+      const deleted = await toMessageDtos(
+        manager,
+        await manager.find(Message, {
+          where: { id: In(fresh.map((m) => m.id)) },
+          relations: { sender: true, replyTo: true },
+        }),
+      );
       const entries: { userId: number; payload: UpdatePayload }[] = [];
       for (const chatId of chatIds) {
         const memberIds = await this.chatsService.activeMemberIds(
@@ -559,7 +569,7 @@ export class MessagesService {
               userId: memberId,
               payload: {
                 type: 'message.deleted',
-                data: { message: toMessageDto(message) },
+                data: { message },
               },
             });
           }

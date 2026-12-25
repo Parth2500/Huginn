@@ -1,7 +1,7 @@
 import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Subject } from 'rxjs';
 import { DataSource, EntityManager, In, Not } from 'typeorm';
-import { toMessageDto } from './chat.mappers';
+import { toMessageDtos } from './chat.mappers';
 import { SystemEvent, UpdatePayload } from './chat.types';
 import { ChatRuleError, ChatsService } from './chats.service';
 import { Call, CallReason, CallState } from './entities/call.entity';
@@ -266,7 +266,7 @@ export class CallsService implements OnModuleInit, OnModuleDestroy {
       { lastMessageId: line.id, lastActivityAt: line.createdAt },
     );
     const both = [call.callerId, call.calleeId];
-    const message = toMessageDto(line);
+    const [message] = await toMessageDtos(manager, [line]);
     const entries: { userId: number; payload: UpdatePayload }[] = [
       ...both.map((userId) => ({
         userId,

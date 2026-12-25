@@ -120,6 +120,11 @@ export function isHidden(chat: Chat): boolean {
   return !!chat.me.hiddenAt && Date.parse(chat.lastActivityAt) <= Date.parse(chat.me.hiddenAt);
 }
 
+/** A first message from someone you share no chat with, waiting for you to accept it. */
+export function isRequest(chat: OpenChat): boolean {
+  return chat.id !== undefined && chat.me.status === 'request';
+}
+
 /** "Always" is stored as the year 9999. */
 export function mutedForever(chat: Chat): boolean {
   return !!chat.me.mutedUntil && new Date(chat.me.mutedUntil).getUTCFullYear() >= 9999;

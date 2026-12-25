@@ -1,0 +1,38 @@
+import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { BlockedPeopleComponent } from '../blocked-people/blocked-people.component';
+import { SettingChoiceComponent, SettingSwitchComponent } from './setting-controls';
+
+/** Who sees what about you (product-spec.md §5.4), and the people you blocked. */
+@Component({
+  selector: 'app-privacy-settings',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [BlockedPeopleComponent, SettingChoiceComponent, SettingSwitchComponent],
+  styleUrls: ['./settings-rows.scss'],
+  template: `
+    <section aria-labelledby="who-title">
+      <h3 id="who-title">Who can see and add you</h3>
+      <div class="rows">
+        <app-setting-choice key="lastSeenVisibility" label="Last seen and online" [options]="everyone"
+          help="Only people you share a chat with ever see this. If you choose Nobody, you can't see theirs either." />
+        <app-setting-choice key="photoVisibility" label="Profile photo" [options]="everyone" />
+        <app-setting-choice key="groupAddPolicy" label="Who can add me to groups" [options]="contacts" />
+      </div>
+      <p class="note">Contacts are the people you share a chat with.</p>
+    </section>
+    <section aria-labelledby="receipts-title">
+      <h3 id="receipts-title">Messages</h3>
+      <app-setting-switch key="readReceipts" icon="check-check" label="Read receipts"
+        help="Turn off to stop sharing when you've read direct messages. You won't see other people's either. Groups always show reads." />
+    </section>
+    <section aria-label="Blocked people">
+      <app-blocked-people />
+    </section>
+  `,
+})
+export class PrivacySettingsComponent {
+  readonly contacts = [
+    { value: 'everyone', label: 'Everyone' },
+    { value: 'contacts', label: 'Contacts' },
+  ];
+  readonly everyone = [...this.contacts, { value: 'nobody', label: 'Nobody' }];
+}
