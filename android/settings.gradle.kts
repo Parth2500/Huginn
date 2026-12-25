@@ -15,6 +15,11 @@ dependencyResolutionManagement {
             forRepository { maven("https://jitpack.io") }
             filter { includeGroup("com.github.yogesharc") }
         }
+        // Wire's own repository: trusted for its encryption library only.
+        exclusiveContent {
+            forRepository { maven("https://maven.wire.com") }
+            filter { includeGroup("com.wire") }
+        }
     }
 }
 rootProject.name = "huginn"
