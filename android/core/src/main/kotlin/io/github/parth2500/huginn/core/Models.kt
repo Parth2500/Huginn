@@ -4,6 +4,9 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 
 // The server's shapes (api/src/chat/chat.types.ts), only the fields used. Dates stay ISO-8601 text.
 val HuginnJson: Json = Json { ignoreUnknownKeys = true }
@@ -209,6 +212,9 @@ data class Device(
 
 /** What someone's privacy lets you know: whether they are online, and when they were last seen. */
 data class Presence(val online: Boolean, val lastSeenAt: String?)
+
+internal fun presence(data: JsonObject) =
+    Presence(data.getValue("online").jsonPrimitive.boolean, data["lastSeenAt"]?.jsonPrimitive?.contentOrNull)
 
 /** What the Account page shows: how you sign in. */
 data class AccountInfo(val email: String?, val hasPassword: Boolean, val heimdallLinked: Boolean, val heimdallAvailable: Boolean)

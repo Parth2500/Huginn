@@ -340,6 +340,7 @@ export class ChatService {
     );
     if (page.ok) {
       this.chats.appendRequests(page.chats, page.next);
+      this.reportUndelivered(page.chats);
     }
     return page.ok;
   }
@@ -778,12 +779,8 @@ export class ChatService {
     }
   }
 
-  /** Only now does the sender get ticks, and only now can this device hear typing. */
+  /** Only now can this device hear typing, and tell the sender what was read. */
   private onAccepted(chatId: number) {
-    const last = this.chats.get(chatId)?.lastMessage;
-    if (last && last.sender?.Id !== this.me?.Id) {
-      this.queueDelivered(chatId, last.id);
-    }
     if (this.viewingChatId === chatId) {
       void this.refreshOpenChat();
     }
@@ -828,8 +825,8 @@ export class ChatService {
   }
 
   /** After a reload or reconnect: chats whose newest message from others isn't reported yet. */
-  private reportUndelivered() {
-    for (const chat of this.chats.chats()) {
+  private reportUndelivered(chats = this.chats.chats()) {
+    for (const chat of chats) {
       const last = chat.lastMessage;
       if (last && last.sender?.Id !== this.me?.Id && last.id > chat.me.lastDeliveredMessageId) {
         this.queueDelivered(chat.id, last.id);

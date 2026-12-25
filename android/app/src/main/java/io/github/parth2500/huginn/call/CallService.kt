@@ -17,7 +17,7 @@ class CallService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startForeground(
             ONGOING_ID,
-            ongoingCall(this, intent?.getStringExtra(EXTRA_NAME) ?: "Huginn"),
+            ongoingCall(this, intent?.getStringExtra(EXTRA_NAME)),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
         )
         return START_NOT_STICKY

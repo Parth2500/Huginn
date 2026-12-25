@@ -358,6 +358,10 @@ fun dndEnd(choice: String, now: Instant = Instant.now(), zone: ZoneId = ZoneId.s
     else -> now.plus(if (choice == "1h") 1 else 8, ChronoUnit.HOURS)
 }.toString()
 
+/** Whether do not disturb is on now: nothing may ring or notify. */
+fun isQuiet(settings: Privacy?, now: Instant = Instant.now()) =
+    settings?.dndUntil?.let { runCatching { Instant.parse(it) }.getOrNull() }?.let { it > now } == true
+
 /** "Until Fri 8:00 AM", or null when do not disturb is off or over. */
 fun dndText(until: String?, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String? {
     val end = until?.let(Instant::parse)?.takeIf { it > now } ?: return null

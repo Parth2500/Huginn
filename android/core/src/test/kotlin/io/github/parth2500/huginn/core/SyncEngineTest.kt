@@ -8,10 +8,13 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -395,14 +398,87 @@ class SyncEngineTest {
         transport.emit(ServerEvent.Hello(1, 40))
     }
 
-    @Test fun whoIsOnlineFollowsTheServerAndEmptiesWhenItDrops() = engineTest { engine ->
+    private fun TestScope.settle() {
+        advanceTimeBy(60)
+        runCurrent()
+    }
+
+    private fun ids(request: JsonObject) = request.getValue("userIds").jsonArray.map { it.jsonPrimitive.long }
+
+    /** 2 is online, 3 was last seen, and 4 shares nothing. */
+    private fun presenceReply(asked: List<Long>) = ok("presence" to JsonArray(listOfNotNull(
+        json("userId" to JsonPrimitive(2), "online" to JsonPrimitive(true), "lastSeenAt" to JsonNull).takeIf { 2L in asked },
+        json("userId" to JsonPrimitive(3), "online" to JsonPrimitive(false), "lastSeenAt" to JsonPrimitive("2026-12-15T00:00:00.000Z"))
+            .takeIf { 3L in asked },
+    )))
+
+    private suspend fun TestScope.watching(engine: SyncEngine) {
         connected(engine)
-        transport.emit(ServerEvent.Presence(listOf(2, 3), online = true, replace = true))
-        transport.emit(ServerEvent.Presence(listOf(4), online = true))
-        transport.emit(ServerEvent.Presence(listOf(2), online = false))
-        assertEquals(setOf(3L, 4L), engine.online.value)
+        val before = transport.reply
+        transport.reply = { event, data -> if (event == "presence.watch") presenceReply(ids(data)) else before(event, data) }
+    }
+
+    @Test fun onlyThePeopleOnScreenAreWatched() = engineTest { engine ->
+        watching(engine)
+        engine.watch(listOf(2, 3))
+        engine.watch(listOf(3, 4))
+        settle()
+        assertEquals(listOf(listOf(2L, 3L, 4L)), transport.sent("presence.watch").map(::ids))
+        assertEquals(setOf(2L), engine.online.value)
+        assertEquals(mapOf(3L to "2026-12-15T00:00:00.000Z"), engine.lastSeen.value)
+
+        // 3 is still on screen in one place.
+        engine.unwatch(listOf(2, 3))
+        settle()
+        assertEquals(listOf(listOf(2L)), transport.sent("presence.unwatch").map(::ids))
+        assertEquals(emptySet<Long>(), engine.online.value)
+        assertEquals(setOf(3L), engine.lastSeen.value.keys)
+    }
+
+    @Test fun aRowThatOnlyFlashesByIsNeverAskedAbout() = engineTest { engine ->
+        watching(engine)
+        engine.watch(listOf(2))
+        engine.unwatch(listOf(2))
+        settle()
+        assertTrue(transport.sent("presence.watch").isEmpty())
+    }
+
+    @Test fun presenceFollowsTheServerAndEmptiesWhenItDrops() = engineTest { engine ->
+        watching(engine)
+        engine.watch(listOf(2, 3))
+        settle()
+        transport.emit(ServerEvent.Presence(2, Presence(false, "2026-12-16T00:00:00.000Z")))
+        transport.emit(ServerEvent.Presence(3, Presence(true, null)))
+        transport.emit(ServerEvent.Presence(9, Presence(true, null))) // no longer watched
+        assertEquals(setOf(3L), engine.online.value)
+        assertEquals(mapOf(2L to "2026-12-16T00:00:00.000Z"), engine.lastSeen.value)
         transport.emit(ServerEvent.Disconnected)
         assertEquals(emptySet<Long>(), engine.online.value)
+        assertTrue(engine.lastSeen.value.isEmpty())
+    }
+
+    @Test fun everyoneOnScreenIsAskedAboutAgainAfterAReconnectOrAChange() = engineTest { engine ->
+        watching(engine)
+        engine.watch(listOf(2, 3))
+        settle()
+        transport.emit(ServerEvent.Disconnected)
+        transport.emit(ServerEvent.Hello(1, 40))
+        assertEquals(setOf(2L), engine.online.value)
+        transport.emit(ServerEvent.PresenceChanged)
+        assertEquals(List(3) { listOf(2L, 3L) }, transport.sent("presence.watch").map(::ids))
+    }
+
+    @Test fun aRefusedWatchIsAskedAgainWithTheNextChange() = engineTest { engine ->
+        watching(engine)
+        val works = transport.reply
+        transport.reply = { event, data -> if (event == "presence.watch") Result.failure(Exception("Timed out")) else works(event, data) }
+        engine.watch(listOf(2))
+        settle()
+        transport.reply = works
+        engine.watch(listOf(3))
+        settle()
+        assertEquals(setOf(2L), engine.online.value)
+        assertEquals(setOf(3L), engine.lastSeen.value.keys)
     }
 
     @Test fun typingShowsForTheOpenChatUntilItGoesQuietOrTheMessageArrives() = engineTest { engine ->
@@ -464,7 +540,6 @@ class SyncEngineTest {
         }
         assertEquals(7L, engine.openDirect(2).getOrThrow())
         assertTrue(store.chatMap.value.containsKey(7L))
-        assertTrue(2L in engine.online.value)
         assertNull(engine.openDirect(3).getOrThrow())
     }
 
@@ -632,10 +707,14 @@ class SyncEngineTest {
         assertEquals(listOf(relay), engine.relays())
     }
 
-    @Test fun noRelayMeansNoServers() = engineTest { engine ->
-        transport.reply = { event, _ -> if (event == "call.ice") Result.failure(RuntimeException("No such call.")) else ok() }
+    @Test fun aServerWithoutARelayDiffersFromOneThatDidNotAnswer() = engineTest { engine ->
+        transport.reply = { event, _ -> if (event == "call.ice") ok("servers" to JsonArray(emptyList())) else ok() }
         engine.start()
         assertEquals(emptyList<IceServer>(), engine.relays())
+        transport.reply = { _, _ -> Result.failure(Exception("Timed out")) }
+        assertNull(engine.relays())
+        transport.reply = { _, _ -> ok("servers" to JsonPrimitive("junk")) }
+        assertNull(engine.relays())
     }
 
     @Test fun startingACallAsksTheServerAndKeepsWhoIsRinging() = engineTest { engine ->

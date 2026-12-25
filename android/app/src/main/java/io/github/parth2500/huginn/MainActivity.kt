@@ -71,7 +71,7 @@ class MainActivity : ComponentActivity() {
                             // A Surface, so touches stop here instead of reaching the chats behind.
                             app.callController?.let { calls ->
                                 if (engine.calls.collectAsState().value != null || app.ringing.collectAsState().value != null) {
-                                    Surface(Modifier.fillMaxSize()) { CallOverlay(app, engine, calls, session) }
+                                    Surface(Modifier.fillMaxSize()) { CallOverlay(app, engine, calls, session, locked) }
                                 }
                             }
                         }

@@ -424,12 +424,7 @@ export class ChatGateway
       await socket.join(callChannel(call.id));
       const from = { id: user.Id, name: user.displayName || user.username };
       this.toUsers([call.calleeId]).emit('call.incoming', { call, from });
-      // Also a push, so a closed or dozing app wakes; the app shows one ring per call id.
-      void this.pushToDevices(call.calleeId, {
-        type: 'call',
-        callId: `${call.id}`,
-        name: from.name,
-      });
+      void this.pushRing(call.calleeId, call.id, from.name);
       return { call };
     });
   }
@@ -1105,6 +1100,29 @@ export class ChatGateway
     } catch (error) {
       this.logger.error(
         `Call ${call.id} update failed: ${error instanceof Error ? error.message : JSON.stringify(error)}`,
+      );
+    }
+  }
+
+  /**
+   * A push for a new call, so a closed or dozing app wakes; the app shows one ring per call id.
+   * None in do not disturb, and no name with previews off (product-spec.md §6.1).
+   */
+  private async pushRing(calleeId: number, callId: number, name: string) {
+    try {
+      const { dndUntil, notifyPreviews } =
+        await this.notifications.settings(calleeId);
+      if (dndUntil && dndUntil.getTime() > Date.now()) {
+        return;
+      }
+      await this.pushToDevices(calleeId, {
+        type: 'call',
+        callId: `${callId}`,
+        ...(notifyPreviews && { name }),
+      });
+    } catch (error) {
+      this.logger.error(
+        `Call push failed: ${error instanceof Error ? error.message : JSON.stringify(error)}`,
       );
     }
   }
