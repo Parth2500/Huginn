@@ -247,6 +247,22 @@ describe('calls', () => {
     }
   });
 
+  it('a phone that lost its connection can ask how its call stands, and nobody else can', async () => {
+    const [a, b, c] = await Promise.all(['una', 'vera', 'wade'].map(person));
+    const { ca } = await befriend(a, b);
+    const call = await calls.start(a.id, b.id);
+    await calls.decline(b.id, call.id);
+    expect(await ask(ca.socket, 'call.get', { callId: call.id })).toMatchObject(
+      {
+        call: { id: call.id, state: 'ended', reason: 'declined' },
+      },
+    );
+    const { socket } = await open(c);
+    expect(await ask(socket, 'call.get', { callId: call.id })).toMatchObject({
+      error: 'No such call.',
+    });
+  });
+
   it('a signal reaches the other side only, and only for a live call', async () => {
     const [a, b, c] = await Promise.all(['xan', 'yul', 'zed'].map(person));
     const { ca, cb } = await befriend(a, b);

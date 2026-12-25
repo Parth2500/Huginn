@@ -51,11 +51,11 @@ const userChannel = (userId: number) => `user:${userId}`;
 const chatChannel = (chatId: number) => `chat:${chatId}`;
 /** Every socket signed in with one session, so signing out disconnects them all. */
 const sessionChannel = (sessionId: string) => `session:${sessionId}`;
-/** A person only counts as offline after this long without a connection (architecture §6.1). */
 /** A WebRTC offer or candidate is a few KB; this keeps the relay from carrying anything else. */
 const MAX_SIGNAL_LENGTH = 16_384;
 /** Both phones gone from an active call for this long ends it. */
 const CALL_GONE_MS = 30_000;
+/** A person only counts as offline after this long without a connection (architecture §6.1). */
 const PRESENCE_GRACE_MS = Number(process.env.PRESENCE_GRACE_MS ?? 60_000);
 
 /**
@@ -376,7 +376,18 @@ export class ChatGateway
     }));
   }
 
-  /** Passes a WebRTC offer, answer or candidate to the other person; the server never reads it. */
+  /** How a call stands, for a phone that was disconnected when it moved on. */
+  @SubscribeMessage('call.get')
+  onCallGet(socket: Socket, request: { callId?: unknown }) {
+    return this.handle(socket, async (user) => {
+      const call = await this.calls.get(this.callId(request));
+      if (!call || (user.Id !== call.callerId && user.Id !== call.calleeId)) {
+        throw new ChatRuleError('No such call.');
+      }
+      return { call };
+    });
+  }
+
   /** Where to relay the voice: only for someone in a call, so the relay isn't open to everyone. */
   @SubscribeMessage('call.ice')
   onCallIce(socket: Socket) {
@@ -389,6 +400,7 @@ export class ChatGateway
     });
   }
 
+  /** Passes a WebRTC offer, answer or candidate to the other person; the server never reads it. */
   @SubscribeMessage('call.signal')
   onCallSignal(socket: Socket, request: { callId?: unknown; data?: unknown }) {
     return this.handle(socket, async (user) => {
@@ -900,7 +912,6 @@ export class ChatGateway
     return next;
   }
 
-  /** Pushes committed updates to each recipient's devices. */
   private callId(request: { callId?: unknown }): number {
     const id = Number(request?.callId);
     if (!Number.isInteger(id)) {
@@ -978,6 +989,7 @@ export class ChatGateway
     }
   }
 
+  /** Pushes committed updates to each recipient's devices. */
   private publish(updates: Addressed[]) {
     for (const { userId, update } of updates) {
       this.server.to(userChannel(userId)).emit('update', update);
