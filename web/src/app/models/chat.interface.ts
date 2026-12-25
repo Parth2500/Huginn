@@ -85,6 +85,8 @@ export interface MyChatState {
   hiddenAt: string | null;
   /** Direct chats: you blocked the other person. */
   blocked: boolean;
+  /** Direct chats: the other person hasn't accepted your message request yet. */
+  awaitingAcceptance: boolean;
 }
 
 /**
@@ -187,6 +189,8 @@ export interface Settings extends NotificationSettings {
   lastSeenVisibility: Visibility;
   photoVisibility: Visibility;
   groupAddPolicy: 'everyone' | 'contacts';
+  /** First messages from strangers wait in Message requests; off, they go straight to your chats. */
+  messageRequests: boolean;
   /** Archived chats stay archived when a new message arrives. */
   keepArchived: boolean;
   enterToSend: boolean;

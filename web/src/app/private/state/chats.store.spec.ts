@@ -16,6 +16,7 @@ const me: MyChatState = {
   clearedBeforeMessageId: 0,
   hiddenAt: null,
   blocked: false,
+  awaitingAcceptance: false,
 };
 
 const message = (id: number, createdAt: string): ChatMessage => ({

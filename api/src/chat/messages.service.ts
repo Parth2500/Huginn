@@ -231,6 +231,13 @@ export class MessagesService {
             },
           });
         }
+        entries.push(
+          ...(await this.chatsService.announceAccepted(
+            manager,
+            input.senderId,
+            [chatId],
+          )),
+        );
       }
       for (const { userId } of unarchived) {
         const theirs = await this.chatsService.summary(userId, chatId, manager);
