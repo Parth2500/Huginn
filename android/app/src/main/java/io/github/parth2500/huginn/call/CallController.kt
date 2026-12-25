@@ -65,15 +65,28 @@ class CallController(
         session?.setSpeaker(on)
     }
 
-    private fun onCall(call: CallState?) {
-        if (call != null && relays == null) relays = scope.async { engine.relays() }
-        // In the background the push's notification rings instead; this is for the app being open.
-        if (call != null && call.incoming && call.call.state == "ringing" && foreground()) {
+    /** Leaving the call screen while it rings hands the ring to a notification; coming back takes it over again. */
+    fun foregroundChanged() {
+        val call = engine.calls.value ?: return
+        ringHere(call)
+        if (!foreground() && rings(call)) showRinging(context, personName(call.peer), fullScreen = false)
+    }
+
+    private fun rings(call: CallState?) = call != null && call.incoming && call.call.state == "ringing"
+
+    /** In the background a notification rings instead; this is for the app being open. */
+    private fun ringHere(call: CallState?) {
+        if (rings(call) && foreground()) {
             ringer.start()
             cancelRinging(context)
         } else {
             ringer.stop()
         }
+    }
+
+    private fun onCall(call: CallState?) {
+        if (call != null && relays == null) relays = scope.async { engine.relays() }
+        ringHere(call)
         if (call?.call?.state != "ringing") {
             ringLimit?.cancel()
             ringLimit = null

@@ -4,7 +4,6 @@ import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import io.github.parth2500.huginn.HuginnApp
 import io.github.parth2500.huginn.call.ringMissed
-import io.github.parth2500.huginn.call.showRinging
 
 /** The server pushes only while this phone isn't connected (app closed or in the background). */
 class PushService : FirebaseMessagingService() {
@@ -14,8 +13,11 @@ class PushService : FirebaseMessagingService() {
         if (app.session == null) return
         when (message.data["type"]) {
             // An open app rings through its own connection.
-            "call" -> if (!app.foreground) showRinging(this, message.data["name"] ?: "Someone")
-            "call.end" -> ringMissed(this)
+            "call" -> if (!app.foreground) app.ring(message.data["name"] ?: "Someone")
+            "call.end" -> {
+                app.ringOver()
+                ringMissed(this)
+            }
             else -> notice(message.data)?.let { show(this, it) }
         }
     }
