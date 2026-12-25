@@ -16,6 +16,9 @@ function toMessageDto(message: Message): MessageDto {
     sender: message.sender ? toPublicUser(message.sender) : null,
     kind: message.kind,
     text: deleted || message.kind === 'system' ? null : message.body,
+    ciphertext: deleted
+      ? null
+      : (message.ciphertext?.toString('base64') ?? null),
     system: message.kind === 'system' ? parseSystem(message.body) : null,
     replyTo: message.replyTo
       ? {
@@ -24,7 +27,7 @@ function toMessageDto(message: Message): MessageDto {
           // A quote of a deleted message shows that, not the old text.
           excerpt: message.replyTo.deletedForAllAt
             ? null
-            : message.replyTo.body.slice(0, EXCERPT_LENGTH),
+            : (message.replyTo.body?.slice(0, EXCERPT_LENGTH) ?? null),
         }
       : null,
     createdAt: message.createdAt,

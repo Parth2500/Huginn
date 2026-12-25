@@ -6,5 +6,6 @@ import { EncryptionService } from './encryption.service';
 @Module({
   controllers: [EncryptionController],
   providers: [EncryptionService, ClaimLimiter],
+  exports: [EncryptionService],
 })
 export class EncryptionModule {}

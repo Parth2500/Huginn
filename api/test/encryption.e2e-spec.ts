@@ -48,7 +48,7 @@ describe('encryption devices and key packages', () => {
     const db = t.app.get(DataSource);
     const { upQueries } = await db.driver.createSchemaBuilder().log();
     const mine = upQueries.filter((q) =>
-      /"(device|key_package)"/.test(q.query),
+      /"(device|key_package|message|mls_[a-z]+)"/.test(q.query),
     );
     expect(mine.map((q) => q.query)).toEqual([]);
   });
@@ -189,5 +189,22 @@ describe('encryption devices and key packages', () => {
     expect(refused.status).toBe(429);
     expect(Number(refused.headers.get('retry-after'))).toBeGreaterThan(0);
     expect((await claim(friend.cookie, me.id))[0].keyPackage).not.toBeNull();
+  });
+
+  it('keeps the newest 20 devices, and always the signed-in ones', async () => {
+    const me = await register(t.base, 'keys.many');
+    const laptop = (await signIn(t.base, 'keysmany@e2e.test')).cookie;
+    const secret = newSecret();
+    const first = await device(laptop, secret);
+    for (let i = 0; i < 25; i++) {
+      await device(me.cookie);
+    }
+    const [{ count }] = await t.app
+      .get(DataSource)
+      .query(`SELECT count(*)::int AS count FROM device WHERE "userId" = $1`, [
+        me.id,
+      ]);
+    expect(count).toBeLessThanOrEqual(21);
+    expect((await device(laptop, secret)).id).toBe(first.id);
   });
 });

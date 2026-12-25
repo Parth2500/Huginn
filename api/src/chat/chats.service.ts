@@ -8,6 +8,7 @@ import {
   Not,
   Repository,
 } from 'typeorm';
+import { MlsGroup } from 'src/encryption/mls-group.entity';
 import { User } from 'src/user/entities/user.entity';
 import { IUser, toPublicUser } from 'src/user/entities/user.interface';
 import { withPhotoPrivacy } from 'src/user/photo-privacy';
@@ -41,7 +42,15 @@ const MUTE_MS = { '8h': 8 * 3600_000, '1w': 7 * 24 * 3600_000 } as const;
 const MAX_GROUP_NAME = 60;
 const MAX_GROUP_DESCRIPTION = 500;
 
-export class ChatRuleError extends Error {}
+export class ChatRuleError extends Error {
+  constructor(
+    message: string,
+    /** For refusals a client acts on: `epoch` (catch up, encrypt again) or `encrypt`. */
+    readonly code?: string,
+  ) {
+    super(message);
+  }
+}
 
 /** One member's watermarks and receipts setting, for working out everyone's ticks. */
 interface WatermarkRow {
@@ -786,6 +795,12 @@ export class ChatsService {
     const lastDtos = new Map(
       (await toMessageDtos(manager, [...byId.values()])).map((m) => [m.id, m]),
     );
+    const groups = new Map(
+      (await manager.findBy(MlsGroup, { chatId: In(chatIds) })).map((g) => [
+        g.chatId,
+        { groupId: g.groupId, epoch: g.epoch },
+      ]),
+    );
     const summaries: ChatSummary[] = [];
     for (const chat of chats) {
       const me = mine.get(chat.id);
@@ -848,6 +863,7 @@ export class ChatsService {
                 m.status === 'request',
             ),
         },
+        mls: groups.get(chat.id) ?? null,
         receipts: receiptsOf(
           watermarks.filter((w) => w.chatId === chat.id),
           userId,

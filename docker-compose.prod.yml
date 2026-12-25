@@ -25,6 +25,8 @@ services:
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
       VAPID_SUBJECT: ${HUGINN_URL}
       FIREBASE_SERVICE_ACCOUNT: ${FIREBASE_SERVICE_ACCOUNT:-}
+      # New chats are encrypted. Leave it off until the web app can read encrypted chats.
+      ENCRYPTED_CHATS: ${ENCRYPTED_CHATS:-false}
       # Voice relay for calls (the coturn service below). Without these, calls have no relay.
       TURN_URL: turn:${TURN_HOST:-127.0.0.1}:3478
       TURN_SECRET: ${TURN_SECRET:-}

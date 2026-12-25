@@ -9,6 +9,8 @@ import { ClaimLimiter } from './claim-limiter';
 import { Device } from './device.entity';
 import { KeyPackage } from './key-package.entity';
 
+/** Devices one account may keep. Beyond that, the oldest signed-out ones go. */
+const MAX_DEVICES = 20;
 /** Unused packages one device may keep here. */
 const MAX_STORED = 100;
 /**
@@ -49,6 +51,12 @@ export class EncryptionService {
          ON CONFLICT ("userId", "secretHash") DO UPDATE SET "sessionId" = EXCLUDED."sessionId"
          RETURNING id`,
         [userId, secretHash, sessionId],
+      );
+      // Signed-in devices are never dropped, and their number is bounded by the sessions.
+      await manager.query(
+        `DELETE FROM device WHERE "userId" = $1 AND "sessionId" IS NULL AND id <= (
+           SELECT id FROM device WHERE "userId" = $1 ORDER BY id DESC OFFSET $2 LIMIT 1)`,
+        [userId, MAX_DEVICES],
       );
       return {
         id: device.id,
@@ -135,6 +143,29 @@ export class EncryptionService {
       deviceId: row.deviceId,
       keyPackage: row.package?.toString('base64') ?? null,
     }));
+  }
+
+  /** The device this session registered, if any. */
+  async deviceId(sessionId: string, manager: EntityManager) {
+    const device = await manager.findOneBy(Device, { sessionId });
+    return device?.id ?? null;
+  }
+
+  /** The signed-in devices of these people, without those of people who blocked the viewer. */
+  liveDevices(
+    viewerId: number,
+    userIds: number[],
+    manager: EntityManager,
+  ): Promise<{ id: number; userId: number }[]> {
+    return manager.query(
+      `SELECT d.id, d."userId" FROM device d
+         JOIN session s ON s.id = d."sessionId" AND s."expiresAt" > now()
+        WHERE d."userId" = ANY($1)
+          AND NOT EXISTS (SELECT 1 FROM block b
+            WHERE b."blockerId" = d."userId" AND b."blockedId" = $2)
+        ORDER BY d.id`,
+      [userIds, viewerId],
+    );
   }
 
   private async countUsable(manager: EntityManager, deviceId: number) {

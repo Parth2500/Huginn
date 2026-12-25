@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuthModule } from 'src/auth/auth.module';
+import { EncryptionModule } from 'src/encryption/encryption.module';
 import { User } from 'src/user/entities/user.entity';
 import { NotificationsModule } from 'src/notifications/notifications.module';
 import { UserModule } from 'src/user/user.module';
@@ -19,6 +20,7 @@ import { Message } from './entities/message.entity';
 import { WatermarkLog } from './entities/watermark-log.entity';
 import { UserUpdate } from './entities/user-update.entity';
 import { MessagesService } from './messages.service';
+import { MlsService } from './mls.service';
 import { UpdatesService } from './updates.service';
 
 @Module({
@@ -35,6 +37,7 @@ import { UpdatesService } from './updates.service';
       User,
     ]),
     AuthModule,
+    EncryptionModule,
     UserModule,
     NotificationsModule,
   ],
@@ -45,6 +48,7 @@ import { UpdatesService } from './updates.service';
     ChatsService,
     GroupsService,
     MessagesService,
+    MlsService,
     UpdatesService,
   ],
 })
