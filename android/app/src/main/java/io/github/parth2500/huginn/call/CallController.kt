@@ -18,6 +18,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 private const val CLOSE_AFTER_FAILURE_MS = 4_000L
+/** The server stops a ring after 45 seconds; this is for a phone that lost its connection and can't hear that. */
+private const val RING_LIMIT_MS = 60_000L
 
 /**
  * Turns "the call is active" (from the server) into a voice connection, and keeps what the call
@@ -43,7 +45,9 @@ class CallController(
 
     private val ringer = CallRinger(context)
     private var session: CallSession? = null
+    private var starting: Job? = null
     private var follow: Job? = null
+    private var ringLimit: Job? = null
     // Asked for as soon as a call rings, so it is in hand before the voice has to start.
     private var relays: Deferred<List<IceServer>>? = null
 
@@ -69,6 +73,16 @@ class CallController(
             cancelRinging(context)
         } else {
             ringer.stop()
+        }
+        if (call?.call?.state != "ringing") {
+            ringLimit?.cancel()
+            ringLimit = null
+        } else if (ringLimit == null) {
+            ringLimit = scope.launch {
+                delay(RING_LIMIT_MS)
+                // On its own: ending the call cancels this job, and the server still has to be told.
+                scope.launch { engine.endCall() }
+            }
         }
         if (call == null) {
             relays = null
@@ -100,11 +114,16 @@ class CallController(
                 }
             }
         }
-        scope.launch { voice.start(initiator = !call.incoming, relays = relays?.await().orEmpty()) }
+        starting = scope.launch {
+            voice.start(initiator = !call.incoming) { relays?.await().orEmpty() }
+            // Muted while it was still connecting.
+            voice.setMuted(_muted.value)
+        }
     }
 
     private fun close() {
         context.stopService(Intent(context, CallService::class.java))
+        starting?.cancel()
         follow?.cancel()
         session?.close()
         session = null

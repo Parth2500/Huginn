@@ -14,8 +14,6 @@ import io.github.parth2500.huginn.HuginnApp
 import io.github.parth2500.huginn.MainActivity
 import io.github.parth2500.huginn.R
 
-/** Set on the intent that opens the app for a ringing call, so it can wake the screen. */
-const val EXTRA_CALL = "ringingCall"
 private const val ACTION_DECLINE = "io.github.parth2500.huginn.DECLINE_CALL"
 private const val RINGING = "calls"
 private const val ONGOING = "calls-ongoing"
@@ -48,7 +46,7 @@ private fun channels(context: Context) = manager(context).createNotificationChan
 
 private fun openApp(context: Context, ringing: Boolean) = PendingIntent.getActivity(
     context, if (ringing) 1 else 2,
-    Intent(context, MainActivity::class.java).putExtra(EXTRA_CALL, ringing)
+    Intent(context, MainActivity::class.java)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
 )
@@ -61,6 +59,7 @@ fun showRinging(context: Context, name: String) {
         context, 3, Intent(context, CallActionReceiver::class.java).setAction(ACTION_DECLINE),
         PendingIntent.FLAG_IMMUTABLE,
     )
+    // "Open", not "Answer": it leads to the call screen, where answering can ask for the microphone.
     val notification = Notification.Builder(context, RINGING)
         .setSmallIcon(R.drawable.ic_call)
         .setContentTitle(name)
@@ -71,7 +70,7 @@ fun showRinging(context: Context, name: String) {
         .setFullScreenIntent(open, true)
         .setContentIntent(open)
         .addAction(Notification.Action.Builder(Icon.createWithResource(context, R.drawable.ic_close), "Decline", decline).build())
-        .addAction(Notification.Action.Builder(Icon.createWithResource(context, R.drawable.ic_call), "Answer", open).build())
+        .addAction(Notification.Action.Builder(Icon.createWithResource(context, R.drawable.ic_call), "Open", open).build())
         // The server's "call ended" push takes this down; this is only for a push that never comes.
         .setTimeoutAfter(RING_LIMIT_MS)
         .build()

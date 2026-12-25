@@ -1,7 +1,9 @@
 package io.github.parth2500.huginn.ui
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -44,6 +46,8 @@ fun rememberWithMic(): (() -> Unit) -> Unit {
     }
 }
 
+private tailrec fun Context.findActivity(): Activity? = this as? Activity ?: (this as? ContextWrapper)?.baseContext?.findActivity()
+
 private const val MIC_NEEDED = "Microphone access is needed for calls."
 
 private fun hasMic(context: Context) =
@@ -67,6 +71,12 @@ fun CallOverlay(engine: SyncEngine, controller: CallController, session: Session
         link == Link.Connected -> CallPhase.Active
         else -> CallPhase.Connecting
     }
+    val end: () -> Unit = {
+        scope.launch {
+            // A ringing call that is still incoming is turned down; anything else is hung up.
+            if (phase == CallPhase.Incoming) engine.declineCall() else engine.endCall()
+        }
+    }
     CallScreen(
         personName(call.peer), call.peer.id, pictureUrl(session.server, call.peer.id, call.peer.avatarUrl), phase,
         detail = (link as? Link.Failed)?.reason, connectedAt = connectedAt, muted = muted, speaker = speaker,
@@ -77,12 +87,9 @@ fun CallOverlay(engine: SyncEngine, controller: CallController, session: Session
                 }
             }
         },
-        onEnd = {
-            scope.launch {
-                // A ringing call that is still incoming is turned down; anything else is hung up.
-                if (phase == CallPhase.Incoming) engine.declineCall() else engine.endCall()
-            }
-        },
+        onEnd = end,
+        // Going back leaves the app and keeps talking; the notification leads back here.
+        onBack = { if (phase == CallPhase.Active || phase == CallPhase.Connecting) context.findActivity()?.moveTaskToBack(true) else end() },
         onMute = { controller.setMuted(!muted) },
         onSpeaker = { controller.setSpeaker(!speaker) },
     )

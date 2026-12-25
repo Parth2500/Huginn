@@ -445,6 +445,7 @@ internal fun CallScreen(
     speaker: Boolean = false,
     onAccept: () -> Unit = {},
     onEnd: () -> Unit,
+    onBack: () -> Unit = onEnd,
     onMute: () -> Unit = {},
     onSpeaker: () -> Unit = {},
 ) {
@@ -456,7 +457,7 @@ internal fun CallScreen(
             delay(500)
         }
     }
-    BackHandler(onBack = onEnd)
+    BackHandler(onBack = onBack)
     Column(
         Modifier.fillMaxSize().background(colors.background).statusBarsPadding().navigationBarsPadding().padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

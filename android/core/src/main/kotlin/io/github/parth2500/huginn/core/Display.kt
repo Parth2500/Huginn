@@ -314,3 +314,19 @@ fun deviceName(userAgent: String?): String {
 /** "Active now" for the last few minutes, else when it was last used. */
 fun lastActive(iso: String, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String =
     if (ChronoUnit.MINUTES.between(Instant.parse(iso), now) < 5) "Active now" else "Last active ${lastSeenText(iso, now, zone)}"
+
+enum class CallWay { Out, In, Missed }
+
+data class CallLine(val chatId: Long, val callId: Long, val at: String, val way: CallWay, val seconds: Long)
+
+/** The calls you made and got, read from the history lines the server writes when a call ends. */
+fun callHistory(messages: List<Message>, meId: Long): List<CallLine> = messages.mapNotNull { message ->
+    val event = message.system?.takeIf { it.type == "call.ended" } ?: return@mapNotNull null
+    val callId = event.callId ?: return@mapNotNull null
+    val way = when {
+        event.callerId == meId -> CallWay.Out
+        event.reason == "missed" -> CallWay.Missed
+        else -> CallWay.In
+    }
+    CallLine(message.chatId, callId, message.createdAt, way, event.seconds ?: 0)
+}

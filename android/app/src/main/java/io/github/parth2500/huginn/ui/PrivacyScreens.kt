@@ -48,6 +48,8 @@ import kotlinx.coroutines.launch
 
 private val Who = listOf("everyone" to "Everyone", "contacts" to "Contacts", "nobody" to "Nobody")
 private val WhoCanAdd = Who.take(2)
+// Not "Everyone": only someone you share a chat with can ring you, so it would mean the same as Contacts.
+private val WhoCanCall = Who.drop(1)
 
 /** docs/mockups/pages/Privacy.html. */
 @Composable
@@ -83,7 +85,7 @@ internal fun PrivacyPage(engine: SyncEngine, onBack: () -> Unit, onBlocked: () -
                 Row2("Last seen and online", now?.let { label(Who, it.lastSeenVisibility) }) { choosing = "lastSeenVisibility" }
                 Row2("Profile photo", now?.let { label(Who, it.photoVisibility) }) { choosing = "photoVisibility" }
                 Row2("Who can add me to groups", now?.let { label(WhoCanAdd, it.groupAddPolicy) }) { choosing = "groupAddPolicy" }
-                Row2("Who can call me", "later") { notYet(context) }
+                Row2("Who can call me", now?.let { label(Who, it.callPolicy) }) { choosing = "callPolicy" }
             }
             Section("Messages") {
                 Row(
@@ -107,12 +109,17 @@ internal fun PrivacyPage(engine: SyncEngine, onBack: () -> Unit, onBlocked: () -
         }
     }
     choosing?.let { key ->
-        val options = if (key == "groupAddPolicy") WhoCanAdd else Who
+        val options = when (key) {
+            "groupAddPolicy" -> WhoCanAdd
+            "callPolicy" -> WhoCanCall
+            else -> Who
+        }
         Tray({ choosing = null }) {
             options.forEach { (value, name) ->
                 val current = when (key) {
                     "lastSeenVisibility" -> now?.lastSeenVisibility
                     "photoVisibility" -> now?.photoVisibility
+                    "callPolicy" -> now?.callPolicy
                     else -> now?.groupAddPolicy
                 }
                 Entry(name, null, if (current == value) "✓" else null) { change(key, value) }

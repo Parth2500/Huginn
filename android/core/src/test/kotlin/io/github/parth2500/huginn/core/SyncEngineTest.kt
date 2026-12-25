@@ -553,6 +553,26 @@ class SyncEngineTest {
         assertNull(engine.calls.value)
     }
 
+    @Test fun aCallThatEndedWhileDisconnectedIsGoneAfterReconnecting() = engineTest { engine ->
+        cached(0)
+        var state = "active"
+        transport.reply = { event, _ ->
+            when (event) {
+                "sync" -> syncReply(0)
+                "chats.list" -> listReply(emptyList())
+                "call.get" -> ok("call" to call(state).element())
+                else -> ok()
+            }
+        }
+        engine.start()
+        transport.emit(ServerEvent.CallIncoming(call(), from = maya))
+        transport.emit(ServerEvent.Hello(1, 0))
+        assertEquals("active", engine.calls.value?.call?.state)
+        state = "ended"
+        transport.emit(ServerEvent.Hello(1, 0))
+        assertNull(engine.calls.value)
+    }
+
     @Test fun theVoiceRelayComesFromTheServer() = engineTest { engine ->
         val relay = IceServer(listOf("turn:100.64.0.1:3478?transport=udp"), "123:1", "secret")
         transport.reply = { event, _ -> if (event == "call.ice") ok("servers" to listOf(relay).element()) else ok() }

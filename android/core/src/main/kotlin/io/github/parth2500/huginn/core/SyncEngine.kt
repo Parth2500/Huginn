@@ -241,6 +241,18 @@ class SyncEngine(
         return error
     }
 
+    /** After a reconnect: a call may have been answered or ended while this phone couldn't hear it. */
+    private suspend fun checkCall() {
+        val id = _calls.value?.call?.id ?: return
+        transport.request("call.get", data { put("callId", id) }).mapCatching { decode(Call.serializer(), it.getValue("call")) }
+            .onSuccess(::callChanged)
+    }
+
+    private fun callChanged(call: Call) {
+        val current = _calls.value?.takeIf { it.call.id == call.id } ?: return
+        _calls.value = if (call.state == "ended") null else current.copy(call = call)
+    }
+
     /** The voice relay for the call this phone is in; empty when there is none. */
     suspend fun relays(): List<IceServer> =
         transport.request("call.ice", data { }).mapCatching { decode(ListSerializer(IceServer.serializer()), it.getValue("servers")) }
@@ -408,9 +420,7 @@ class SyncEngine(
                 }
                 is ServerEvent.Typing -> if (event.chatId == openChat) isTyping(event.user)
                 is ServerEvent.CallIncoming -> if (_calls.value == null) _calls.value = CallState(event.call, event.from, incoming = true)
-                is ServerEvent.CallChanged -> _calls.value?.takeIf { it.call.id == event.call.id }?.let {
-                    _calls.value = if (event.call.state == "ended") null else it.copy(call = event.call)
-                }
+                is ServerEvent.CallChanged -> callChanged(event.call)
                 is ServerEvent.CallSignal -> if (event.callId == _calls.value?.call?.id) _signals.emit(event.data)
                 ServerEvent.Unauthorized -> end(Status.SIGNED_OUT)
                 ServerEvent.Disconnected -> {
@@ -457,6 +467,7 @@ class SyncEngine(
             refreshChats()
         }
         _status.value = Status.ONLINE
+        checkCall()
         reportUndelivered()
         refreshOpenChat()
     }

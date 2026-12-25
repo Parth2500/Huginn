@@ -39,8 +39,8 @@ sealed interface Link {
 }
 
 /**
- * The voice of one call: a WebRTC connection straight to the other phone, with no STUN or TURN
- * server, so it only works over a path both phones can reach (the Tailscale network).
+ * The voice of one call: a WebRTC connection to the other phone, through the server's relay when it
+ * has one, else straight, which only works over a path both phones can reach (the Tailscale network).
  * Offers, answers and candidates travel through [engine]; the caller makes the offer.
  */
 class CallSession(context: Context, private val engine: SyncEngine, private val scope: CoroutineScope) {
@@ -58,15 +58,17 @@ class CallSession(context: Context, private val engine: SyncEngine, private val 
     private var timeout: Job? = null
     private var remoteSet = false
     private val waiting = mutableListOf<IceCandidate>()
+    private val early = mutableListOf<JsonObject>()
 
-    /** [initiator] is the person who rang: they offer once the other side has answered. */
-    fun start(initiator: Boolean, relays: List<IceServer>) {
+    /** [initiator] is the person who rang: they offer once the other side has answered. Cancel it before [close]. */
+    suspend fun start(initiator: Boolean, relays: suspend () -> List<IceServer>) {
         // Listen first, so nothing the other phone sends while this one is setting up is missed.
         listener = scope.launch { engine.signals.collect(::onSignal) }
         timeout = scope.launch {
             delay(CONNECT_TIMEOUT_MS)
             if (_state.value == Link.Connecting) fail("Couldn't connect. Are both phones on Tailscale?")
         }
+        val servers = relays().map { PeerConnection.IceServer.builder(it.urls).setUsername(it.username).setPassword(it.credential).createIceServer() }
         audio.mode = AudioManager.MODE_IN_COMMUNICATION
         PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(appContext).createInitializationOptions())
         val devices = JavaAudioDeviceModule.builder(appContext).createAudioDeviceModule().also { module = it }
@@ -76,7 +78,6 @@ class CallSession(context: Context, private val engine: SyncEngine, private val 
             .setAudioDeviceModule(devices)
             .createPeerConnectionFactory()
             .also { factory = it }
-        val servers = relays.map { PeerConnection.IceServer.builder(it.urls).setUsername(it.username).setPassword(it.credential).createIceServer() }
         val config = PeerConnection.RTCConfiguration(servers).apply {
             // Through the relay only: the phones' own addresses aren't reachable from each other
             // under Tailscale, and this keeps them out of what the other phone is told.
@@ -91,6 +92,8 @@ class CallSession(context: Context, private val engine: SyncEngine, private val 
         if (initiator) {
             peer.createOffer(created { offer -> peer.setLocalDescription(done { send("offer", offer) }, offer) }, MediaConstraints())
         }
+        early.forEach(::onSignal)
+        early.clear()
     }
 
     fun setMuted(on: Boolean) {
@@ -132,7 +135,7 @@ class CallSession(context: Context, private val engine: SyncEngine, private val 
     }
 
     private fun onSignal(signal: JsonObject) {
-        val peer = connection ?: return
+        val peer = connection ?: run { early += signal; return }
         when (val type = signal["type"]?.jsonPrimitive?.content) {
             "offer", "answer" -> {
                 val description = runCatching {
@@ -193,9 +196,14 @@ class CallSession(context: Context, private val engine: SyncEngine, private val 
         override fun onRenegotiationNeeded() = Unit
     }
 
+    // WebRTC answers on its own thread, maybe after the call was closed: go on from the main one, and only if it is still up.
+    private fun next(then: () -> Unit) {
+        scope.launch { if (connection != null) then() }
+    }
+
     /** Called when WebRTC has made an offer or answer. */
     private fun created(then: (SessionDescription) -> Unit) = object : SdpObserver {
-        override fun onCreateSuccess(description: SessionDescription) = then(description)
+        override fun onCreateSuccess(description: SessionDescription) = next { then(description) }
         override fun onSetSuccess() = Unit
         override fun onCreateFailure(error: String?) = fail("Couldn't start the call ($error).")
         override fun onSetFailure(error: String?) = fail("Couldn't start the call ($error).")
@@ -204,7 +212,7 @@ class CallSession(context: Context, private val engine: SyncEngine, private val 
     /** Called when WebRTC has taken a description we gave it. */
     private fun done(then: () -> Unit) = object : SdpObserver {
         override fun onCreateSuccess(description: SessionDescription) = Unit
-        override fun onSetSuccess() = then()
+        override fun onSetSuccess() = next(then)
         override fun onCreateFailure(error: String?) = fail("Couldn't start the call ($error).")
         override fun onSetFailure(error: String?) = fail("Couldn't start the call ($error).")
     }

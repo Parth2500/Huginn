@@ -225,4 +225,19 @@ class DisplayTest {
         assertEquals("1:05", callDuration(65))
         assertEquals("1:02:05", callDuration(3725))
     }
+
+    @Test fun callHistoryIsReadFromTheEndedCallLines() {
+        fun line(id: Long, caller: Long, reason: String, seconds: Long = 0, chat: Long = 1) = Message(
+            id, chat, kind = "system", createdAt = "2026-12-15T10:00:00.000Z",
+            system = SystemEvent("call.ended", actorId = caller, callId = id, callerId = caller, reason = reason, seconds = seconds),
+        )
+        val chatLine = Message(9, 1, kind = "text", text = "hi", createdAt = "2026-12-15T10:00:00.000Z")
+        val calls = callHistory(
+            listOf(line(1, 1, "completed", 65), line(2, 7, "missed"), line(3, 7, "completed", 30), line(4, 1, "missed"), line(5, 7, "declined"), chatLine),
+            meId = 1,
+        )
+        assertEquals(listOf(CallWay.Out, CallWay.Missed, CallWay.In, CallWay.Out, CallWay.In), calls.map { it.way })
+        assertEquals(listOf(1L, 2L, 3L, 4L, 5L), calls.map { it.callId })
+        assertEquals(65L, calls.first().seconds)
+    }
 }

@@ -201,7 +201,7 @@ fun Navigation(app: HuginnApp, session: Session, engine: SyncEngine) {
                 ) {
                 CompositionLocalProvider(LocalTabBarInset provides if (barHidden) 0.dp else barHeight) {
                     if (tab == 1) {
-                        CallsScreen(app.store, session, onSearch = { searching = true })
+                        CallsScreen(app.store, engine, session, onSearch = { searching = true }, onNew = { tab = 2 })
                     } else if (tab == 2) {
                         PeopleScreen(app.store, session, onOpen = { openChat = it }, onNewGroup = { newGroup = true }, onRequests = { requests = true }, onSearch = { searching = true })
                     } else if (tab == 0) {
