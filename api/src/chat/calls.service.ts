@@ -95,12 +95,13 @@ export class CallsService implements OnModuleInit, OnModuleDestroy {
   /** The newest calls someone made and got, without those in history they cleared or deleted. */
   async history(userId: number): Promise<PastCallDto[]> {
     // shortcut: the newest 100, add paging when someone needs older ones.
+    // The second: a call's line in the chat is stamped just before the call's own end.
     const ids: { id: number }[] = await this.dataSource.query(
       `SELECT c.id FROM call c
          JOIN chat_member m ON m."chatId" = c."chatId" AND m."userId" = $1
          LEFT JOIN message cleared ON cleared.id = m."clearedBeforeMessageId"
         WHERE (c."callerId" = $1 OR c."calleeId" = $1) AND c.state = 'ended'
-          AND c."endedAt" > COALESCE(cleared."createdAt", '-infinity')
+          AND c."endedAt" > COALESCE(cleared."createdAt" + interval '1 second', '-infinity')
         ORDER BY c.id DESC LIMIT 100`,
       [userId],
     );
