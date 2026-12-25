@@ -4,6 +4,7 @@ import {
   AfterViewInit,
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   ElementRef,
   Injector,
   afterNextRender,
@@ -22,6 +23,7 @@ import { AvatarComponent } from 'src/app/shared/avatar/avatar.component';
 import { IconComponent } from 'src/app/shared/icon/icon.component';
 import { DisplayNamePipe } from 'src/app/shared/pipes/display-name.pipe';
 import { InitialsPipe, TonePipe } from 'src/app/shared/pipes/avatar.pipes';
+import { ToastService } from 'src/app/shared/toast/toast.service';
 import { personName } from '../../helpers/chat-display';
 import { personMatches } from '../../helpers/local-search';
 import { ChatService } from '../../services/chat.service';
@@ -65,7 +67,9 @@ interface Question {
 })
 export class GroupInfoComponent implements AfterViewInit {
   private readonly chatService = inject(ChatService);
+  private readonly toast = inject(ToastService);
   private readonly injector = inject(Injector);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly http = inject(HttpClient);
 
   readonly chat = input.required<Chat>();
@@ -149,14 +153,26 @@ export class GroupInfoComponent implements AfterViewInit {
     this.busy.set(true);
     const error = await this.chatService.group(event, { ...data, chatId: this.chat().id });
     this.busy.set(false);
-    this.outcome.set({ text: error ?? done, failed: !!error });
+    this.report(error ?? done, !!error);
     // The buttons were disabled meanwhile, which takes the focus off them.
     this.keepFocus(from);
     return !error;
   }
 
+  /** Says how an action went: here, or for a failure after the dialog has closed, in a toast. */
+  private report(text: string, failed: boolean) {
+    if (!this.destroyRef.destroyed) {
+      this.outcome.set({ text, failed });
+    } else if (failed) {
+      this.toast.error(text);
+    }
+  }
+
   /** Puts the focus on `target`, or on the member list's title if that has gone. */
   private keepFocus(target: Element | string | null) {
+    if (this.destroyRef.destroyed) {
+      return; // closed while the action was still running
+    }
     afterNextRender(
       () => {
         const dialog = this.dialog().nativeElement;
@@ -288,10 +304,10 @@ export class GroupInfoComponent implements AfterViewInit {
       const body = new FormData();
       body.append('avatar', await squareAvatar(file));
       await firstValueFrom(this.http.post(`api/chats/${this.chat().id}/photo`, body));
-      this.outcome.set({ text: 'Photo changed.', failed: false });
+      this.report('Photo changed.', false);
     } catch (error) {
       const message = (error as HttpErrorResponse).error?.message;
-      this.outcome.set({ text: typeof message === 'string' ? message : "That photo couldn't be uploaded.", failed: true });
+      this.report(typeof message === 'string' ? message : "That photo couldn't be uploaded.", true);
     } finally {
       this.busy.set(false);
       this.keepFocus(input);
