@@ -8,26 +8,26 @@ import { DESKTOP, bubble, composer, befriend, join } from './helpers';
 
 const api = (action: 'stop' | 'start') => fetch(`http://127.0.0.1:3001/${action}`, { method: 'POST' });
 
-/** The unsent messages in the page's device copy (local-db.ts). */
-const savedOutbox = (page: Page) =>
+test.afterEach(async () => {
+  await api('start');
+  // Answering again, so a retry doesn't begin on a server that's still starting.
+  await expect.poll(() => fetch('http://127.0.0.1:3000/api/auth/session').then(() => true, () => false)).toBe(true);
+});
+
+/** How many unsent messages the device itself holds, not just the page. */
+const savedOnDevice = (page: Page) =>
   page.evaluate(async () => {
     const done = <T>(request: IDBRequest<T>) =>
       new Promise<T>((resolve, reject) => {
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
       });
-    const [{ name }] = (await indexedDB.databases()).filter((db) => db.name?.startsWith('huginn-'));
+    const { name } = (await indexedDB.databases()).find((d) => d.name?.startsWith('huginn-'))!;
     const db = await done(indexedDB.open(name!));
-    const entries: { text: string }[] = await done(db.transaction('outbox').objectStore('outbox').getAll());
+    const count = await done(db.transaction('outbox').objectStore('outbox').count());
     db.close();
-    return entries.map(({ text }) => text);
+    return count;
   });
-
-test.afterEach(async ({ request }) => {
-  await api('start');
-  // Up again, or a retry would fail on its first request.
-  await expect.poll(async () => (await request.get('/api/auth/session')).status(), { timeout: 30_000 }).toBeLessThan(500);
-});
 
 test('messages written while the server is down are sent once, in order, when it returns', async ({ browser }) => {
   const me = await join(browser, 'uma');
@@ -36,15 +36,15 @@ test('messages written while the server is down are sent once, in order, when it
 
   await api('stop');
   await expect(me.page.getByText("You're offline.")).toBeVisible();
-  const written = ['written offline, one', 'written offline, two'];
-  for (const text of written) {
+  for (const text of ['written offline, one', 'written offline, two']) {
     await composer(me.page, friend).fill(text);
     await me.page.keyboard.press('Enter');
   }
   await expect(me.page.locator('.msg.pending')).toHaveCount(2);
 
-  // The page itself goes too: what was written is on the device. It shows a moment before it's saved.
-  await expect.poll(() => savedOutbox(me.page)).toEqual(expect.arrayContaining(written));
+  // The page itself goes too: what was written is on the device. A message shows a moment before
+  // it's saved, and a reload in that moment would drop it.
+  await expect.poll(() => savedOnDevice(me.page)).toBe(2);
   await me.page.reload();
   await me.page.locator('.room-list .row .room', { hasText: friend.username }).click();
   await expect(me.page.locator('.msg.pending')).toHaveCount(2);
@@ -54,7 +54,7 @@ test('messages written while the server is down are sent once, in order, when it
   await expect(me.page.locator('.msg.pending')).toHaveCount(0, { timeout: 30_000 });
   for (const page of [me.page, friend.page]) {
     await expect(page.locator('.bubble', { hasText: 'written offline' })).toContainText(
-      written,
+      ['written offline, one', 'written offline, two'],
       { timeout: 30_000 },
     );
   }

@@ -537,6 +537,7 @@ Quiet, solid and compact.
 - **Folder row:** like Archived, above it: the inbox icon, "Message requests", "n waiting", and the 10px indigo dot while something is new. It shows only when a request waits.
 - **Request card (rail):** Slate Rail Raised, 10px radius and padding: the 40px avatar with name, @handle and "Not in your contacts", then a hairline "Show message" button, then Accept (primary), Delete and Block (outlined on slate, Block in light rose #fca5a5), 36px tall and 44px on touch. The open request's card takes an indigo border.
 - **Request in the room:** a centred 360px surface card (lg avatar, 18px name, handle, one line on what the sender can't see) opens the stream, and Accept, Delete and Block replace the composer. Messages have no actions until it's accepted.
+- **Request not accepted yet (the sender's room):** a 13px secondary-ink line above the composer, "Sam hasn't accepted your message request yet." The composer still works, and the line goes when they accept.
 - **Blocked chat:** the status line reads "Blocked", no presence shows, and the composer gives way to "You blocked Sam Rivera." with a secondary Unblock.
 - **Block @sam… / Unblock @sam** sits in the row menu after Clear chat and under the facts in the profile drawer, with the ban icon; Block is danger ink and asks first, Unblock is plain and doesn't.
 - **Blocked people:** the last part of Settings, Privacy: hairline rows with avatar, name, @handle and Unblock, or "You haven't blocked anyone."

@@ -140,7 +140,10 @@ One search box, with results grouped like Microsoft Teams:
   - **Delete:** it's removed. They aren't told.
   - **Block:** it's removed and they're blocked.
 - Until you accept, they see their messages as delivered but not read, and they can't see
-  your presence or last seen. You replying also counts as accepting.
+  your presence or last seen. You replying also counts as accepting. Above their composer they
+  read "Sam hasn't accepted your message request yet."; deleting or blocking doesn't change it.
+- With *Settings → Privacy → Message requests* off, first messages from strangers go straight to
+  your main list and you become contacts. Requests that were already waiting stay where they are.
 - Groups you're added to never go to requests. Who can add you is controlled by
   *Settings → Privacy → Who can add me to groups*.
 
@@ -372,7 +375,7 @@ Each of your messages shows one state:
 | Profile photo | Everyone · Contacts · Nobody | Everyone |
 | Read receipts | On · Off (reciprocal) | On |
 | Who can add me to groups | Everyone · Contacts | Contacts |
-| Message requests | On (strangers go to requests) · Off | On |
+| Message requests | On (strangers go to requests) · Off (they go to your chats) | On |
 
 - **Rule:** if you hide your last seen from someone, you can't see theirs either.
 - "Last seen today at 14:02" appears in the direct chat header and the profile, and becomes
