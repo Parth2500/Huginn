@@ -239,6 +239,27 @@ describe('message requests and blocking', () => {
     ]);
   });
 
+  it('never shows someone who blocked you what you edit afterwards', async () => {
+    const blocker = await register(t.base, 'eda.blocker');
+    const pest = await register(t.base, 'eli.blocked');
+    const [bs, ps] = await Promise.all([blocker, pest].map(open));
+    const chat = (await send(bs, pest.id, 'hi eli')).chatId;
+    await ask(ps.socket, 'chat.state', { chatIds: [chat], accept: true });
+    const sent = await send(ps, blocker.id, 'harmless');
+    await ask(bs.socket, 'user.block', { userId: pest.id });
+
+    const before = bs.events.length;
+    const edited = await ask(ps.socket, 'message.edit', {
+      messageId: sent.message.id,
+      text: 'an insult',
+    });
+    expect(edited.message.text).toBe('an insult');
+    await pause(150);
+    expect(JSON.stringify(bs.events.slice(before))).not.toContain('insult');
+    const page = await ask(bs.socket, 'chat.open', { chatId: chat });
+    expect(page.messages.map((m: any) => m.text)).toEqual(['hi eli']);
+  });
+
   it('turns a request from someone you block into nothing, hides them from search and refuses group adds', async () => {
     const me = await register(t.base, 'fay.guard');
     const troll = await register(t.base, 'troll.guard');

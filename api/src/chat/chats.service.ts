@@ -990,12 +990,17 @@ export class ChatsService {
     };
   }
 
-  /** A first message: people who turned message requests off get the chat straight away. */
+  /**
+   * A first message: people who turned message requests off get the chat straight away, except
+   * from someone they blocked.
+   */
   async skipRequests(manager: EntityManager, chatId: number, senderId: number) {
     await manager.query(
       `UPDATE chat_member m SET status = 'active' FROM user_settings s
         WHERE m."chatId" = $1 AND m."userId" <> $2 AND m.status = 'request'
-          AND s."userId" = m."userId" AND s."messageRequests" = false`,
+          AND s."userId" = m."userId" AND s."messageRequests" = false
+          AND NOT EXISTS (SELECT 1 FROM block b
+            WHERE b."blockerId" = m."userId" AND b."blockedId" = $2)`,
       [chatId, senderId],
     );
   }

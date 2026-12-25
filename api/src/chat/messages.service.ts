@@ -322,20 +322,6 @@ export class MessagesService {
     }
   }
 
-  /**
-   * Everyone an encrypted message goes to, also while the chat is still a request: they have to
-   * decrypt each one in turn, and can't load a missed one later.
-   */
-  private async receiverIds(
-    manager: EntityManager,
-    chatId: number,
-    senderId: number,
-  ) {
-    const ids = await this.chatsService.recipientIds(chatId, manager);
-    const blockers = await this.chatsService.blockersOf(manager, senderId, ids);
-    return ids.filter((id) => !blockers.has(id));
-  }
-
   /** An encrypted chat takes only ciphertext, from its current epoch; any other chat only text. */
   private async checkContent(
     manager: EntityManager,
@@ -550,9 +536,27 @@ export class MessagesService {
           relations: { sender: true, replyTo: true },
         }),
       ]);
-      const memberIds = encrypted
-        ? await this.receiverIds(manager, message.chatId, userId)
+      // Encrypted edits also go out while the chat is a request: they have to be decrypted in turn
+      // and can't be loaded later.
+      const everyone = encrypted
+        ? await this.chatsService.recipientIds(message.chatId, manager)
         : await this.chatsService.activeMemberIds(message.chatId, manager);
+      // Like sending: in a direct chat, someone who blocked the sender never gets the new words.
+      const blockers =
+        changed &&
+        (await manager.existsBy(Chat, { id: message.chatId, kind: 'direct' }))
+          ? await this.chatsService.blockersOf(manager, userId, everyone)
+          : new Set<number>();
+      if (blockers.size > 0) {
+        await manager
+          .createQueryBuilder()
+          .insert()
+          .into(MessageHidden)
+          .values([...blockers].map((id) => ({ userId: id, messageId })))
+          .orIgnore()
+          .execute();
+      }
+      const memberIds = everyone.filter((id) => !blockers.has(id));
       const updates = !changed
         ? []
         : await this.updatesService.append(

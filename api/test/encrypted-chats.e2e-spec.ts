@@ -219,6 +219,21 @@ describe('encrypted chats', () => {
     ]);
   });
 
+  it('keeps a chat a request for someone who blocked its maker, even with requests off', async () => {
+    const [una, vic] = [await person('mls.una'), await person('mls.vic')];
+    await ask(vic.socket, 'settings.update', { messageRequests: false });
+    const chatId = (await create(una, vic)).chat.id;
+    await ask(vic.socket, 'user.block', { userId: una.id });
+    await send(una, chatId, { ciphertext: bytes(), epoch: 1 });
+    const [member] = await t.app
+      .get(DataSource)
+      .query(
+        `SELECT status FROM chat_member WHERE "chatId" = $1 AND "userId" = $2`,
+        [chatId, vic.id],
+      );
+    expect(member.status).toBe('request');
+  });
+
   it('makes nobody a contact before the first message, even with requests off', async () => {
     const [uma, viv] = [await person('mls.uma'), await person('mls.viv')];
     await ask(viv.socket, 'settings.update', { messageRequests: false });
