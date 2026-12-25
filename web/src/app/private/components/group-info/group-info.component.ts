@@ -25,6 +25,7 @@ import { personName } from '../../helpers/chat-display';
 import { ChatService } from '../../services/chat.service';
 import { squareAvatar } from '../../services/profile.service';
 import { SelectUsersComponent } from '../select-users/select-users.component';
+import { WatchPresenceDirective } from '../../helpers/watch-presence.directive';
 
 const RANK = { owner: 0, admin: 1, member: 2 };
 
@@ -49,6 +50,7 @@ interface Question {
     DatePipe,
     AvatarComponent,
     IconComponent,
+    WatchPresenceDirective,
     DisplayNamePipe,
     InitialsPipe,
     TonePipe,

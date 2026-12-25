@@ -89,6 +89,8 @@ export interface MyChatState {
   hiddenAt: string | null;
   /** Direct chats: you blocked the other person. */
   blocked: boolean;
+  /** Direct chats: the other person hasn't accepted your message request yet. */
+  awaitingAcceptance: boolean;
 }
 
 /**
@@ -183,6 +185,7 @@ export interface ChatCursor {
 
 export type Visibility = 'everyone' | 'contacts' | 'nobody';
 export type Theme = 'system' | 'light' | 'dark';
+export type TextSize = 'small' | 'default' | 'large';
 
 /** Your settings (settings.get / settings.update / settings), the same on every device. */
 export interface Settings extends NotificationSettings {
@@ -191,10 +194,14 @@ export interface Settings extends NotificationSettings {
   lastSeenVisibility: Visibility;
   photoVisibility: Visibility;
   groupAddPolicy: 'everyone' | 'contacts';
+  /** First messages from strangers wait in Message requests; off, they go straight to your chats. */
+  messageRequests: boolean;
   /** Archived chats stay archived when a new message arrives. */
   keepArchived: boolean;
   enterToSend: boolean;
   theme: Theme;
+  /** How large messages and the composer's text are. */
+  textSize: TextSize;
 }
 
 export interface NotificationSettings {

@@ -16,7 +16,7 @@
       <li role="option" class="option" [id]="optionId(i)"
         [class.active]="i === active" [attr.aria-selected]="i === active" (mousedown)="$event.preventDefault()"
         (mouseenter)="active = i" (click)="choose(user)">
-        <app-avatar [user]="user" size="sm" [online]="!!onlineIds()?.has(user.Id!)"></app-avatar>
+        <app-avatar [user]="user" size="sm" [appWatchPresence]="user.Id" [online]="!!onlineIds()?.has(user.Id!)"></app-avatar>
         <span class="who">
           <span class="name">{{ user | displayName }}</span>
           <span class="sub">@{{ user.username }}{{ onlineIds()?.has(user.Id!) ? ' · online' : '' }}</span>

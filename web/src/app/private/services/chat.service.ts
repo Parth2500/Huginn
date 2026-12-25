@@ -1,5 +1,5 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
-import { Subject } from 'rxjs';
+import { Subject, debounceTime } from 'rxjs';
 import {
   Chat,
   ChatCursor,
@@ -24,6 +24,7 @@ import { MessagesStore } from '../state/messages.store';
 import { DraftsStore } from '../state/drafts.store';
 import { OutboxStore } from '../state/outbox.store';
 import { CustomSocketService } from './custom-socket.service';
+import { PresenceWatches } from './presence-watches';
 
 export type ConnectionState = 'connecting' | 'online' | 'offline';
 
@@ -31,6 +32,17 @@ export type ConnectionState = 'connecting' | 'online' | 'offline';
 const RETRY_MS = 3000;
 /** Delivered receipts go out at most this often, one per chat (architecture.md §6). */
 const DELIVERED_BATCH_MS = 300;
+/** Rows come and go in bursts (scrolling, opening a chat): watch who is left once it settles. */
+const WATCH_BATCH_MS = 50;
+/** As many people as the server lets one connection watch. */
+const MAX_WATCHED = 500;
+
+interface Presence {
+  userId: number;
+  online: boolean;
+  /** Missing when it isn't shared, null when it isn't known. */
+  lastSeenAt?: string | null;
+}
 
 /**
  * The client half of realtime protocol v1 (docs/huginn/architecture.md §4–6).
@@ -51,14 +63,13 @@ export class ChatService {
   private readonly outbox = inject(OutboxStore);
   private readonly drafts = inject(DraftsStore);
   private readonly prefs = inject(DevicePrefs);
+  private readonly watches = inject(PresenceWatches);
 
   readonly connection = signal<ConnectionState>('connecting');
+  /** Who is online, of the people on screen (see `PresenceWatches`). */
   readonly onlineIds = signal(new Set<number>());
-  /**
-   * When people who aren't online were last here; null when they (or you) don't share it. Only
-   * for people you looked at: missing means not asked yet, see `keepPresence`.
-   */
-  readonly lastSeen = signal(new Map<number, string | null>());
+  /** When the others on screen were last here, as far as they (and you) share it. */
+  readonly lastSeen = signal(new Map<number, string>());
   /** Everyone you blocked, newest first; null until the server has answered. */
   readonly blocked = signal<IUser[] | null>(null);
   readonly blockedIds = computed(() => new Set((this.blocked() ?? []).map((user) => user.Id)));
@@ -96,6 +107,8 @@ export class ChatService {
   /** Newest message received per chat, waiting to be reported as delivered. */
   private deliveredQueue = new Map<number, number>();
   private deliveredTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The people the server is telling this connection about. */
+  private readonly watched = new Set<number>();
 
   constructor() {
     const socket = this.socket;
@@ -110,21 +123,13 @@ export class ChatService {
     socket.on('userUpdated', (user: IUser) => this.onUserUpdated(user));
     socket.on('settings', (settings: Settings) => this.applySettings(settings));
     socket.on('notify', (notice: Notice) => this.notify.next(notice));
-    // On connecting, and when you hide or show your own last seen: what you may see starts over.
-    socket.on('onlineUsers', (ids: number[]) => {
-      this.onlineIds.set(new Set(ids));
-      this.lastSeen.set(new Map());
+    socket.on('presence.changed', () => this.rewatch());
+    socket.on('presence', (presence: Presence) => {
+      if (this.watched.has(presence.userId)) {
+        this.setPresence([presence.userId], [presence]);
+      }
     });
-    // New contacts (a new chat or group): who of them is online right now.
-    socket.on('presenceBatch', (ids: number[]) => {
-      this.onlineIds.update((set) => new Set([...set, ...ids]));
-      this.lastSeen.set(new Map());
-    });
-    socket.on(
-      'presence',
-      ({ userId, online, lastSeenAt }: { userId: number; online: boolean; lastSeenAt?: string }) =>
-        this.setPresence(userId, online, lastSeenAt),
-    );
+    this.watches.changed.pipe(debounceTime(WATCH_BATCH_MS)).subscribe(() => void this.syncWatches());
   }
 
   /** Shows the device's copy at once, then connects and catches up. */
@@ -364,45 +369,61 @@ export class ChatService {
         : result.error;
     }
     await this.loadBlocked();
-    if (!on) {
-      await this.loadPresence(userId);
-    }
     return null;
   }
 
   // ---- Presence ------------------------------------------------------------------------------
 
-  /** Asks for someone's online status or last seen (`presence.get`), as far as you may see it. */
-  async loadPresence(userId: number) {
-    const result = await this.socket.request<{ online?: boolean; lastSeenAt?: string | null }>(
-      'presence.get',
-      { userId },
-    );
-    if (result.ok) {
-      this.setPresence(userId, !!result.online, result.lastSeenAt ?? null);
+  /** Tells the server who is on screen now, and learns how the new ones are. */
+  private async syncWatches() {
+    if (this.connection() !== 'online') {
+      return; // `onHello` does it
+    }
+    // The newest are what was opened last, so they matter most.
+    const wanted = new Set(this.watches.ids().slice(-MAX_WATCHED));
+    const gone = [...this.watched].filter((id) => !wanted.has(id));
+    const added = [...wanted].filter((id) => !this.watched.has(id));
+    if (gone.length > 0) {
+      gone.forEach((id) => this.watched.delete(id));
+      // What we knew goes out of date from here on.
+      this.setPresence(gone, []);
+      void this.socket.request('presence.unwatch', { userIds: gone });
+    }
+    if (added.length > 0) {
+      added.forEach((id) => this.watched.add(id));
+      const result = await this.socket.request<{ presence: Presence[] }>('presence.watch', { userIds: added });
+      const still = added.filter((id) => this.watched.has(id));
+      if (result.ok) {
+        this.setPresence(still, result.presence);
+      } else {
+        still.forEach((id) => this.watched.delete(id)); // asked again with the next change
+      }
     }
   }
 
-  /** Without a `lastSeenAt`, someone who isn't online is asked about again if you look at them. */
-  private setPresence(userId: number, online: boolean, lastSeenAt?: string | null) {
-    this.onlineIds.update((set) => {
-      const copy = new Set(set);
-      if (online) {
-        copy.add(userId);
-      } else {
-        copy.delete(userId);
+  /** Whose presence you may see changed: asks about everyone on screen again. */
+  private rewatch() {
+    this.watched.clear();
+    void this.syncWatches();
+  }
+
+  /** What is known about these people now; those missing from `presence` don't share it. */
+  private setPresence(userIds: number[], presence: Presence[]) {
+    const known = new Map(presence.map((p) => [p.userId, p]));
+    const online = new Set(this.onlineIds());
+    const lastSeen = new Map(this.lastSeen());
+    for (const id of userIds) {
+      const now = known.get(id);
+      online.delete(id);
+      lastSeen.delete(id);
+      if (now?.online) {
+        online.add(id);
+      } else if (now?.lastSeenAt) {
+        lastSeen.set(id, now.lastSeenAt);
       }
-      return copy;
-    });
-    this.lastSeen.update((map) => {
-      const copy = new Map(map);
-      if (online || lastSeenAt === undefined) {
-        copy.delete(userId);
-      } else {
-        copy.set(userId, lastSeenAt);
-      }
-      return copy;
-    });
+    }
+    this.onlineIds.set(online);
+    this.lastSeen.set(lastSeen);
   }
 
   /** The Archived folder: its first page when opened, then older pages on request. */
@@ -566,6 +587,7 @@ export class ChatService {
     }
     await this.catchUp(hello.seq);
     this.connection.set('online');
+    this.rewatch(); // the server starts every connection with nobody
     this.reportUndelivered();
     void this.loadSettings();
     void this.loadFolders();

@@ -533,6 +533,7 @@ Quiet, solid and compact.
 - **Folder row:** like Archived, above it: the inbox icon, "Message requests", "n waiting", and the 10px indigo dot while something is new. It shows only when a request waits.
 - **Request card (rail):** Slate Rail Raised, 10px radius and padding: the 40px avatar with name, @handle and "Not in your contacts", then a hairline "Show message" button, then Accept (primary), Delete and Block (outlined on slate, Block in light rose #fca5a5), 36px tall and 44px on touch. The open request's card takes an indigo border.
 - **Request in the room:** a centred 360px surface card (lg avatar, 18px name, handle, one line on what the sender can't see) opens the stream, and Accept, Delete and Block replace the composer. Messages have no actions until it's accepted.
+- **Request not accepted yet (the sender's room):** a 13px secondary-ink line above the composer, "Sam hasn't accepted your message request yet." The composer still works, and the line goes when they accept.
 - **Blocked chat:** the status line reads "Blocked", no presence shows, and the composer gives way to "You blocked Sam Rivera." with a secondary Unblock.
 - **Block @sam… / Unblock @sam** sits in the row menu after Clear chat and under the facts in the profile drawer, with the ban icon; Block is danger ink and asks first, Unblock is plain and doesn't.
 - **Blocked people:** the last part of Settings, Privacy: hairline rows with avatar, name, @handle and Unblock, or "You haven't blocked anyone."
@@ -583,6 +584,7 @@ Quiet, solid and compact.
 - On a phone the list is the first screen (52px rows with a chevron) and each section is its own, titled in the header. The tab bar stays; You returns to the list. Focus follows the screen.
 - **Rows:** hairline, 10px radius, 12px 14px padding: an 18-20px muted icon, a 600 name over a 14px muted explanation, and the control at the end (switch, select or button).
 - **Choice:** the same row with the name and explanation above native radio buttons (18px, indigo) in a line that wraps; 44px targets on a phone.
+- **Text size:** Small, Default or Large sets the message text, the composer and the message details to 13, 15 or 18px, and sender names and quotes to 12, 13 or 15px (`--msg-text`, `--msg-text-2`). Times, ticks and the rest of the app keep their size; browser zoom enlarges everything.
 - **Saved:** changes save at once. A 13px success "Saved" with a check shows beside the control for 2 seconds. A refused change puts the control back and a toast says why. Offline, a raised strip says settings can be changed when the connection is back; before the settings have loaded, the section says so instead of showing defaults.
 - **Keyboard shortcuts:** a hairline list with 13px 600 keys in Surface Raised boxes at 6px radius, hidden on phones.
 

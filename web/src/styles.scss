@@ -60,6 +60,10 @@
   --success: #15803d;
   --warning: #b45309;
 
+  /* Messages and the composer, and what is smaller beside them. Settings, Chats, Text size. */
+  --msg-text: 15px;
+  --msg-text-2: 13px;
+
   --radius-s: 6px;
   --radius-m: 10px;
   --radius-l: 16px;
@@ -122,6 +126,9 @@
   :root:not([data-theme="light"]) { @include dark-tokens; }
 }
 :root[data-theme="dark"] { @include dark-tokens; }
+
+:root[data-text-size="small"] { --msg-text: 13px; --msg-text-2: 12px; }
+:root[data-text-size="large"] { --msg-text: 18px; --msg-text-2: 15px; }
 
 /* Base */
 

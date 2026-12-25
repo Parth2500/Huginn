@@ -36,6 +36,7 @@ import { BlockDialogComponent } from '../block-dialog/block-dialog.component';
 import { ChatMenuComponent } from '../chat-menu/chat-menu.component';
 import { RequestListComponent } from '../request-list/request-list.component';
 import { SelectionBarComponent } from '../selection-bar/selection-bar.component';
+import { WatchPresenceDirective } from '../../helpers/watch-presence.directive';
 
 /** Past this many pixels sideways, a touch is a swipe rather than a tap or a scroll. */
 const SWIPE_SLOP = 10;
@@ -72,6 +73,7 @@ const FILTERS: { value: ChatFilter; label: string }[] = [
     CdkDrag,
     AvatarComponent,
     IconComponent,
+    WatchPresenceDirective,
     ChatMenuComponent,
     ConfirmDialogComponent,
     BlockDialogComponent,

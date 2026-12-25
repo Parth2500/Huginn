@@ -1,5 +1,5 @@
 import { Page, expect, test } from '@playwright/test';
-import { DESKTOP, bubble, chatRow, join, openApp, openChatWith, openSettings, requestsRow, sendTo } from './helpers';
+import { DESKTOP, bubble, chatRow, join, openApp, openChatWith, openSettings, requestsRow, say, sendTo } from './helpers';
 
 /** Message requests and blocking (product-spec.md §2.3 and §5.2), between real browsers. */
 
@@ -66,6 +66,48 @@ test('accepting from the folder opens the chat', async ({ browser }) => {
   await button(me.page, 'Accept').click();
   await expect(me.page.getByLabel(`Message ${stranger.username}`)).toBeVisible();
   await expect(chatRow(me.page, stranger)).toHaveCount(1);
+});
+
+const waitingNote = (page: Page, name: string) =>
+  page.getByText(`${name} hasn't accepted your message request yet.`);
+
+test('the sender is told their request waits, on every device, until it is accepted', async ({ browser }) => {
+  const sender = await join(browser, 'sol');
+  const me = await join(browser, 'mia', DESKTOP);
+  await openChatWith(sender.page, me);
+  await expect(waitingNote(sender.page, me.username)).toHaveCount(0);
+  await say(sender.page, me.username, 'hello mia');
+  await expect(waitingNote(sender.page, me.username)).toBeVisible();
+  // They can keep writing.
+  await say(sender.page, me.username, 'one more thing');
+  const other = await openApp(browser, sender.username);
+  await openChatWith(other, me);
+  await expect(waitingNote(other, me.username)).toBeVisible();
+
+  await requestsRow(me.page).click();
+  await button(me.page, 'Accept').click();
+  await expect(me.page.getByLabel(`Message ${sender.username}`)).toBeVisible();
+  await expect(waitingNote(me.page, sender.username)).toHaveCount(0);
+  await expect(waitingNote(sender.page, me.username)).toHaveCount(0);
+  await expect(waitingNote(other, me.username)).toHaveCount(0);
+});
+
+test('with message requests off, a stranger goes straight to the chat list', async ({ browser }) => {
+  const me = await join(browser, 'noa');
+  const stranger = await join(browser, 'pax', DESKTOP);
+  await openSettings(me.page, 'Privacy');
+  const toggle = me.page.getByRole('switch', { name: 'Message requests' });
+  await expect(toggle).toBeChecked();
+  await toggle.click();
+  await expect(toggle).not.toBeChecked();
+  await expect(me.page.getByText('Saved')).toBeVisible();
+
+  await sendTo(stranger, me, 'hello noa');
+  await expect(waitingNote(stranger.page, me.username)).toHaveCount(0);
+  await expect(stranger.page.locator('.room-head .sub')).toContainText('online');
+  const fresh = await openApp(browser, me.username);
+  await expect(chatRow(fresh, stranger)).toBeVisible();
+  await expect(requestsRow(fresh)).toHaveCount(0);
 });
 
 test('a deleted request goes quietly, and a new message brings it back closed', async ({ browser }) => {

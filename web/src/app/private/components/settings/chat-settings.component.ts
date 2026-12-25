@@ -1,12 +1,12 @@
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { IS_MAC, SHORTCUTS } from '../../helpers/shortcuts';
-import { SettingSwitchComponent } from './setting-controls';
+import { SettingChoiceComponent, SettingSwitchComponent } from './setting-controls';
 
 /** How chats behave, and the keyboard shortcuts (product-spec.md §7, ux-design.md §1.3). */
 @Component({
   selector: 'app-chat-settings',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [SettingSwitchComponent],
+  imports: [SettingChoiceComponent, SettingSwitchComponent],
   styleUrls: ['./settings-rows.scss'],
   styles: `
     .shortcuts { margin: 0; border-top: 1px solid var(--line); }
@@ -30,6 +30,8 @@ import { SettingSwitchComponent } from './setting-controls';
         <app-setting-switch key="enterToSend" icon="send" label="Enter to send" [help]="enterHelp" />
         <app-setting-switch key="keepArchived" icon="archive" label="Keep chats archived"
           help="Archived chats stay archived when a new message arrives." />
+        <app-setting-choice key="textSize" label="Text size" [options]="textSizes"
+          help="For messages and the box you write them in." />
       </div>
     </section>
     <section class="keyboard" aria-labelledby="keys-title">
@@ -46,6 +48,11 @@ import { SettingSwitchComponent } from './setting-controls';
   `,
 })
 export class ChatSettingsComponent {
+  readonly textSizes = [
+    { value: 'small', label: 'Small' },
+    { value: 'default', label: 'Default' },
+    { value: 'large', label: 'Large' },
+  ];
   readonly shortcuts = SHORTCUTS;
   readonly enterHelp = `When this is off, Enter starts a new line and ${IS_MAC ? '⌘' : 'Ctrl'}+Enter sends.`;
 }
