@@ -1,5 +1,5 @@
 import { Browser, Page, expect, test } from '@playwright/test';
-import { DESKTOP, Person, backToList, bubble, befriend, join, reload, say } from './helpers';
+import { DESKTOP, PASSWORD, Person, ask, backToList, bubble, befriend, join, newUsername, reload, say } from './helpers';
 
 /** Groups (product-spec.md §4): creating one, running it, and leaving, between real browsers. */
 
@@ -101,6 +101,90 @@ test('the owner renames the group, promotes and removes people, and everyone see
   await say(bob.page, 'New name', 'back again');
   await closeInfo(me.page);
   await expect(bubble(me.page, 'back again')).toBeVisible();
+});
+
+test('adding members shows who is already in, and keeps the keyboard in place', async ({ browser }) => {
+  const { me, ann, bob } = await withGroup(browser, 'una', 'Regulars');
+  const keys = me.page.keyboard;
+  await button(me.page, 'Group info for Regulars').focus();
+  await keys.press('Enter');
+  await expect(info(me.page)).toBeVisible();
+  await button(me.page, 'Add members').focus();
+  await keys.press('Enter');
+  const search = info(me.page).getByRole('combobox', { name: 'People to add' });
+  await expect(search).toBeFocused();
+  await keys.type(ann.username);
+  const row = me.page.getByRole('option', { name: new RegExp(ann.username) });
+  await expect(row).toContainText('Already in this group');
+  await expect(row).toBeDisabled();
+  await keys.press('Enter');
+  await row.click({ force: true });
+  await expect(button(me.page, 'Add 0 people')).toBeDisabled();
+  await button(me.page, 'Cancel').focus();
+  await keys.press('Enter');
+  await expect(button(me.page, 'Add members')).toBeFocused();
+
+  // Each action leaves the focus where it was, and says how it went inside the dialog.
+  const outcome = info(me.page).getByRole('status');
+  const role = button(me.page, `Make admin: ${ann.username}`);
+  await role.focus();
+  await keys.press('Enter');
+  await expect(outcome).toHaveText(`${ann.username} is now an admin.`);
+  await expect(button(me.page, `Dismiss as admin: ${ann.username}`)).toBeFocused();
+  const remove = button(me.page, `Remove ${bob.username}`);
+  await remove.focus();
+  await keys.press('Enter');
+  await expect(answer(me.page, 'Cancel')).toBeFocused();
+  await keys.press('Escape');
+  await expect(remove).toBeFocused();
+  await keys.press('Enter');
+  await answer(me.page, 'Remove').focus();
+  await keys.press('Enter');
+  await expect(outcome).toHaveText(`${bob.username} was removed.`);
+  await expect(remove).toHaveCount(0);
+  await expect(info(me.page).getByRole('heading', { name: 'Members (2)' })).toBeFocused();
+  await keys.press('Escape');
+  await expect(info(me.page)).toHaveCount(0);
+  await expect(button(me.page, 'Group info for Regulars')).toBeFocused();
+});
+
+test('a group of more than ten can be searched for a member', async ({ browser }) => {
+  // Ten sign-ups and sign-ins, whose password hashing alone can take most of the usual time in CI.
+  test.slow();
+  const me = await join(browser, 'vic');
+  const people = Array.from({ length: 10 }, (_, i) => newUsername(`crew${i}`));
+  const ids = await Promise.all(
+    people.map(async (username) => {
+      const context = await browser.newContext();
+      const email = `${username}@e2e.test`;
+      await context.request.post('/api/auth/register', { data: { email, username, password: PASSWORD } });
+      await context.request.post('/api/auth/login', { data: { email, password: PASSWORD } });
+      await ask(context.request, 'settings.update', { groupAddPolicy: 'everyone' });
+      const { Id } = await (await context.request.get('/api/users/me')).json();
+      await context.close();
+      return Id as number;
+    }),
+  );
+  const created = await ask(me.page.context().request, 'group.create', { title: 'Big crew', memberIds: ids.slice(1) });
+  expect(created).toMatchObject({ ok: true });
+  await groupRow(me.page, 'Big crew').click();
+  await openInfo(me.page, 'Big crew');
+  const search = info(me.page).getByRole('searchbox', { name: 'Search members' });
+  await expect(info(me.page).getByRole('heading', { name: 'Members (10)' })).toBeVisible();
+  await expect(search).toHaveCount(0);
+
+  const added = await ask(me.page.context().request, 'group.add', { chatId: created.chat.id, userIds: ids.slice(0, 1) });
+  expect(added).toMatchObject({ ok: true });
+  await expect(search).toBeVisible();
+  await search.fill(people[3].toUpperCase());
+  const rows = info(me.page).getByRole('list', { name: 'Members (11)' }).getByRole('listitem');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText(people[3]);
+  await expect(info(me.page).getByText('1 of 11 members')).toBeVisible();
+  await search.fill('nobody');
+  await expect(info(me.page).getByText('No members match “nobody”.')).toBeVisible();
+  await search.fill('');
+  await expect(rows).toHaveCount(11);
 });
 
 test('when only admins can send, members get a notice instead of the composer', async ({ browser }) => {

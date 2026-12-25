@@ -7,9 +7,11 @@ function worker(visibility = []) {
   const handlers = {};
   const shown = new Map();
   const opened = [];
+  const badges = [];
   const self = {
     addEventListener: (type, handler) => (handlers[type] = handler),
     skipWaiting() {},
+    navigator: { setAppBadge: async (count) => void badges.push(count) },
     clients: {
       matchAll: async () => visibility.map((visibilityState) => ({ visibilityState })),
       openWindow: async (url) => opened.push(url),
@@ -26,7 +28,7 @@ function worker(visibility = []) {
     await done;
   };
   const push = (notice) => fire('push', { data: { json: () => notice } });
-  return { shown, opened, fire, push };
+  return { shown, opened, badges, fire, push };
 }
 
 const notice = { chatId: 4, messageId: 1, title: 'Sam', body: 'hi', sound: true };
@@ -48,6 +50,13 @@ test('previews off, and a push without data, still show something', async () => 
   assert.equal(w.shown.get('chat-4').silent, true);
   await w.fire('push', { data: null });
   assert.equal(w.shown.get('chat-0').title, 'Huginn');
+});
+
+test('a push sets the app badge to your unread total; one without a total leaves it alone', async () => {
+  const w = worker();
+  await w.push({ ...notice, unread: 5 });
+  await w.push({ ...notice, messageId: 2 });
+  assert.deepEqual(w.badges, [5]);
 });
 
 test('a tab notice is dropped while a window is visible', async () => {

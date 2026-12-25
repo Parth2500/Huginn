@@ -1,10 +1,12 @@
-<dialog #dialog aria-labelledby="group-title" (cancel)="$event.preventDefault(); close.emit()">
+<dialog #dialog aria-labelledby="group-title" (cancel)="$event.preventDefault(); dismiss()">
   <header>
     <h2 id="group-title">Group info</h2>
-    <button type="button" class="icon-btn" (click)="close.emit()" aria-label="Close group info">
+    <button type="button" class="icon-btn" (click)="dismiss()" aria-label="Close group info">
       <app-icon name="x" />
     </button>
   </header>
+
+  <p class="outcome" role="status" [class.failed]="outcome()?.failed" [class.visually-hidden]="!outcome()?.failed">{{ outcome()?.text }}</p>
 
   <div class="identity">
     <img class="avatar lg" [src]="chat().avatarUrl || '/api/avatars/group/' + chat().id + '.svg'" alt="" />
@@ -35,25 +37,39 @@
 
   @if (active()) {
     <section aria-labelledby="members-title">
-      <h3 id="members-title">Members</h3>
+      <h3 id="members-title" tabindex="-1">Members ({{ chat().members.length }})</h3>
       @if (canAdd()) {
         @if (adding()) {
-          <app-select-users [me]="me()" [users]="chosen()" [onlineIds]="onlineIds()"
+          <span id="people-label">People to add</span>
+          <app-select-users [me]="me()" [users]="chosen()" [onlineIds]="onlineIds()" [memberIds]="memberIds()"
             (addUser)="choose($event)" (removeUser)="unchoose($event)" />
           <div class="row">
-            <button type="button" class="btn btn-secondary" (click)="adding.set(false)">Cancel</button>
+            <button type="button" class="btn btn-secondary" (click)="stopAdding()">Cancel</button>
             <button type="button" class="btn btn-primary" (click)="addChosen()" [disabled]="busy() || chosen().length === 0">
               Add {{ chosen().length }} {{ chosen().length === 1 ? 'person' : 'people' }}
             </button>
           </div>
         } @else {
-          <button type="button" class="btn btn-secondary" (click)="adding.set(true)">
+          <button type="button" class="btn btn-secondary add-members" (click)="startAdding()">
             <app-icon name="plus" />Add members
           </button>
         }
       }
-      <ul>
-        @for (member of members(); track member.Id) {
+      @if (searchable()) {
+        <input type="search" class="input" #search [value]="filter()" (input)="filter.set(search.value)"
+          placeholder="Search members" aria-label="Search members" autocomplete="off" autocapitalize="off" spellcheck="false" />
+        <p class="note" role="status">
+          @if (filter().trim()) {
+            @if (shown().length) {
+              {{ shown().length }} of {{ chat().members.length }} members
+            } @else {
+              No members match “{{ filter().trim() }}”.
+            }
+          }
+        </p>
+      }
+      <ul aria-labelledby="members-title">
+        @for (member of shown(); track member.Id) {
           <li>
             <button type="button" class="person" (click)="openProfile.emit(member)">
               <app-avatar [user]="member" size="sm" [appWatchPresence]="member.Id" [online]="onlineIds().has(member.Id!)" />
@@ -64,7 +80,8 @@
             </button>
             @if (isOwner() && member.Id !== me().Id) {
               <button type="button" class="btn btn-quiet" [disabled]="busy()"
-                (click)="act('role', { userId: member.Id, role: member.role === 'admin' ? 'member' : 'admin' })">
+                [attr.aria-label]="(member.role === 'admin' ? 'Dismiss as admin: ' : 'Make admin: ') + (member | displayName)"
+                (click)="setRole(member)">
                 {{ member.role === 'admin' ? 'Dismiss as admin' : 'Make admin' }}
               </button>
             }
@@ -99,11 +116,11 @@
           }
         </select>
         <div class="row">
-          <button type="button" class="btn btn-secondary" (click)="leaving.set(false)">Cancel</button>
+          <button type="button" class="btn btn-secondary" (click)="stopLeaving()">Cancel</button>
           <button type="button" class="btn btn-danger" (click)="leaveAndTransfer()" [disabled]="busy()">Leave and transfer</button>
         </div>
       } @else {
-        <button type="button" class="btn btn-secondary" (click)="askLeave()">Leave group…</button>
+        <button type="button" class="btn btn-secondary leave" (click)="askLeave()">Leave group…</button>
         @if (isOwner()) {
           <button type="button" class="btn btn-danger" (click)="askDelete()">Delete group…</button>
         }
@@ -113,5 +130,5 @@
 </dialog>
 
 @if (question(); as q) {
-  <app-confirm-dialog [title]="q.title" [body]="q.body" [action]="q.action" (confirm)="confirm()" (cancel)="question.set(null)" />
+  <app-confirm-dialog [title]="q.title" [body]="q.body" [action]="q.action" (confirm)="confirm()" (cancel)="cancelQuestion()" />
 }

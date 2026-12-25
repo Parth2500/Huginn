@@ -231,6 +231,32 @@ export class NotificationsService {
     );
   }
 
+  /**
+   * Everyone's unread total for the app badge, counted as the web app does: the main list, without
+   * muted chats and requests.
+   */
+  async unreadTotals(userIds: number[]): Promise<Map<number, number>> {
+    const rows: { userId: number; count: string }[] =
+      await this.dataSource.query(
+        `SELECT m."userId", COUNT(*) AS count
+           FROM chat_member m
+           JOIN chat c ON c.id = m."chatId"
+           JOIN message msg ON msg."chatId" = m."chatId"
+            AND msg.id > GREATEST(m."lastReadMessageId", m."clearedBeforeMessageId")
+          WHERE m."userId" = ANY($1) AND m.status = 'active' AND c."deletedAt" IS NULL
+            AND m."archivedAt" IS NULL
+            AND (m."mutedUntil" IS NULL OR m."mutedUntil" <= now())
+            AND (m."hiddenAt" IS NULL OR c."lastActivityAt" > m."hiddenAt")
+            AND msg."senderId" IS NOT NULL AND msg."senderId" <> m."userId"
+            AND msg."deletedForAllAt" IS NULL
+            AND NOT EXISTS (SELECT 1 FROM message_hidden h
+                             WHERE h."messageId" = msg.id AND h."userId" = m."userId")
+          GROUP BY m."userId"`,
+        [userIds],
+      );
+    return new Map(rows.map((row) => [row.userId, Number(row.count)]));
+  }
+
   // ---- Android devices -------------------------------------------------------------------------
 
   /** Saves a device's token. A token already known moves to the newest session. */

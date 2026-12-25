@@ -478,6 +478,9 @@ Quiet, solid and compact.
 
 ### Group Info
 - A modal dialog, 440px at most, with a sticky title and close button. Sections are separated by a line: photo and summary, name and description, members (with role as a muted label and text actions), owner settings as labelled selects, then Leave and Delete (danger).
+- Past ten members, a search input sits above the list, with a muted "3 of 24 members" line (or "No members match …") under it.
+- Adding members uses the People Search under a "People to add" label. People already in the group stay in the results, disabled.
+- Outcomes are said inside the dialog, since a modal hides toasts from screen readers: a success is a visually hidden status line, a failure a danger-wash block under the title. Focus returns to the control that was used, or to the Members title when that control has gone.
 - A settings row may end in a select instead of a switch.
 - A group with a photo shows it wherever its initials avatar would be.
 
@@ -516,6 +519,7 @@ Quiet, solid and compact.
 ### People Search (combobox)
 - **Field:** the input shape (44px, 10px radius, strong hairline) with an 18px search icon leading at 10px gap and a spinner trailing while searching; focus moves to the wrapper (indigo border, indigo-wash halo).
 - **Results:** a 4px-padded list on the surface with a hairline border, 10px radius and the Float shadow, dropping in 4px over 200ms, capped at 296px. Options are 8px 10px rows at 6px radius: an sm avatar with presence, the 600 display name, and a 13px muted sub-line reading "@username", with " · online" appended when they are online. The highlighted option (arrow keys or pointer) fills Indigo Wash and reveals a 13px 600 Indigo Ink action label with a 16px icon ("Message" in start chat, "Add" in room creation).
+- **Disabled options:** a person who can't be picked keeps their row, with the avatar at 55%, the name in muted ink, the reason after the username ("@sam · Already in this group"), and no action label. Highlighted, it fills Surface Raised instead of Indigo Wash.
 - **Status:** a 13px muted live line under the field narrates idle hint, searching, count found, no match and error in full sentences.
 
 ### Chat Search (rail)

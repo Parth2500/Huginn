@@ -1,6 +1,7 @@
 <div class="picker">
   <app-people-search labelledBy="people-label" placeholder="Search people by name or username" actionLabel="Add"
     [excludeIds]="excludeIds" [onlineIds]="onlineIds()" [invalid]="invalid()"
+    [disabledIds]="memberIds()" disabledReason="Already in this group"
     (pick)="addUser.emit($event)" (pendingChange)="pendingChange.emit($event)">
     Type any part of a name or username. Matches appear as you type.
   </app-people-search>

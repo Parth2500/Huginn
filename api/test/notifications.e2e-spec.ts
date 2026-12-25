@@ -303,6 +303,7 @@ describe('notifications', () => {
             title: 'ana.notify',
             body: 'are you there?',
             sound: true,
+            unread: expect.any(Number),
           },
         },
       ]);
@@ -317,6 +318,59 @@ describe('notifications', () => {
       await say(a, { chatId: directChat }, 'gone?');
       await settle();
       expect(push.sent).toEqual([]);
+    });
+
+    it('carries the unread total for the app badge, without muted and archived chats', async () => {
+      const other = await signIn(t.base, 'bennotify@e2e.test');
+      await api(t.base, other.cookie, '/notifications/subscription', {
+        method: 'PUT',
+        body: JSON.stringify(subscription('ben-badge')),
+      });
+      const from = await say(c, { toUserId: ben.id }, 'from cy');
+      await accept(b.socket, from.chatId);
+      await ask(b.socket, 'chat.state', {
+        chatIds: [directChat, from.chatId],
+        unread: false,
+      });
+      push.sent = [];
+      // Counted from the first push: Ben has unread messages elsewhere too.
+      const totals = () =>
+        push.sent.map(
+          ({ payload }) => payload.unread - push.sent[0].payload.unread + 1,
+        );
+
+      await say(c, { chatId: from.chatId }, 'one');
+      await settle();
+      await say(a, { chatId: directChat }, 'two');
+      await settle();
+      expect(totals()).toEqual([1, 2]);
+
+      await ask(b.socket, 'chat.state', {
+        chatIds: [from.chatId],
+        mute: 'always',
+      });
+      await say(a, { chatId: directChat }, 'three');
+      await settle();
+      await ask(b.socket, 'chat.state', {
+        chatIds: [from.chatId],
+        mute: null,
+        archive: true,
+      });
+      await say(a, { chatId: directChat }, 'four');
+      await settle();
+      expect(totals()).toEqual([1, 2, 2, 3]);
+
+      await ask(b.socket, 'chat.state', {
+        chatIds: [directChat],
+        unread: false,
+      });
+      await say(a, { chatId: directChat }, 'five');
+      await settle();
+      expect(totals().at(-1)).toBe(1);
+      await fetch(`${t.base}/api/auth/logout`, {
+        method: 'POST',
+        headers: { cookie: other.cookie },
+      });
     });
 
     it('forgets a subscription the push service says is gone', async () => {
