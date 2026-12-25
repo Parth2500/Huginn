@@ -49,8 +49,8 @@ import okhttp3.OkHttpClient
 private const val CALL_WAIT_MS = 15_000L
 private const val RING_LIMIT_MS = 60_000L
 
-/** A call a push announced. Compared by identity, so an old ring's time limit can't end a newer one. */
-class Ring(val callId: Long, val name: String)
+/** A call a push announced; no [name] with previews off. Compared by identity, so an old ring's time limit can't end a newer one. */
+class Ring(val callId: Long, val name: String?)
 
 /** Holds what outlives a screen: who is signed in, the database, and the one sync engine. */
 class HuginnApp : Application(), SingletonImageLoader.Factory {
@@ -77,6 +77,10 @@ class HuginnApp : Application(), SingletonImageLoader.Factory {
     /** A ringing call known only from its push, until the connection brings the call itself. */
     val ringing: StateFlow<Ring?> = _ringing
     private var answering: Job? = null
+
+    /** The last call whose push had no name: the lock screen doesn't say who it is either, once the connection knows. */
+    var namelessCall by mutableStateOf<Long?>(null)
+        private set
 
     /** Ringing or on a call: the call screen is up, over the lock screen too. */
     val calling get() = _ringing.value != null || engine?.calls?.value != null
@@ -135,9 +139,10 @@ class HuginnApp : Application(), SingletonImageLoader.Factory {
     fun signOut() = end(wipe = true)
 
     /** A push says a call is ringing, and this app isn't open. */
-    fun ring(callId: Long, name: String) {
+    fun ring(callId: Long, name: String?) {
         if (calling) return
         val ring = Ring(callId, name)
+        if (name == null) namelessCall = callId
         // Before the notification: the call screen it opens may only show over the lock screen once this is set.
         _ringing.value = ring
         scope.launch {
@@ -145,7 +150,8 @@ class HuginnApp : Application(), SingletonImageLoader.Factory {
             if (_ringing.compareAndSet(ring, null)) answering?.cancel()
         }
         showRinging(this, callId, name)
-        openCallScreen(this)
+        // The call screen names the caller, so with previews off it waits to be opened.
+        if (name != null) openCallScreen(this)
     }
 
     /** The server ended this call before it was answered. An older call's end leaves a newer ring alone. */

@@ -173,12 +173,10 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
     val hasOlder by engine.hasOlder.collectAsState()
 
     val online by engine.online.collectAsState()
-    // Last seen is asked for when the chat opens and again when the other person goes offline.
+    // In a group too, for "2 of 4 others online".
+    WatchPresence(engine, chat?.let { otherIds(it, meId) }.orEmpty())
     val partnerId = chat?.takeIf { it.kind == "direct" }?.members?.firstOrNull { it.id != meId }?.id
-    val presenceChanges by engine.presenceChanges.collectAsState()
-    val lastSeen by produceState<String?>(null, partnerId, partnerId in online, presenceChanges) {
-        value = partnerId?.takeIf { it !in online }?.let { engine.presence(it).getOrNull()?.lastSeenAt }
-    }
+    val lastSeen = engine.lastSeen.collectAsState().value.let { seen -> partnerId?.let(seen::get) }
     val typing by engine.typing.collectAsState()
     // Enter sends unless the setting says it starts a new line.
     val enterToSend = engine.settings.collectAsState().value?.enterToSend ?: true

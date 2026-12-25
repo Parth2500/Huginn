@@ -62,15 +62,20 @@ class CallSession(context: Context, private val engine: SyncEngine, private val 
     private val waiting = mutableListOf<IceCandidate>()
     private val early = mutableListOf<JsonObject>()
 
-    /** [initiator] is the person who rang: they offer once the other side has answered. Cancel it before [close]. */
-    suspend fun start(initiator: Boolean, relays: suspend () -> List<IceServer>) {
+    /**
+     * [initiator] is the person who rang: they offer once the other side has answered. [relays] is empty when the
+     * server has none, null when it didn't say. Cancel it before [close].
+     */
+    suspend fun start(initiator: Boolean, relays: suspend () -> List<IceServer>?) {
         // Listen first, so nothing the other phone sends while this one is setting up is missed.
         listener = scope.launch { engine.signals.collect(::onSignal) }
         timeout = scope.launch {
             delay(CONNECT_TIMEOUT_MS)
             if (_state.value == Link.Connecting) fail("Couldn't connect. Are both phones on Tailscale?")
         }
-        val servers = relays().map { PeerConnection.IceServer.builder(it.urls).setUsername(it.username).setPassword(it.credential).createIceServer() }
+        // Not the same as having none: going straight would show the other person this phone's address.
+        val known = relays() ?: return fail("Couldn't reach the server to connect the call.")
+        val servers = known.map { PeerConnection.IceServer.builder(it.urls).setUsername(it.username).setPassword(it.credential).createIceServer() }
         audio.mode = AudioManager.MODE_IN_COMMUNICATION
         PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(appContext).createInitializationOptions())
         val devices = JavaAudioDeviceModule.builder(appContext).createAudioDeviceModule().also { module = it }

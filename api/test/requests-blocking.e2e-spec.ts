@@ -67,6 +67,42 @@ describe('message requests and blocking', () => {
     ).toBe(0);
   });
 
+  it('shows the sender delivered, never read, while a request waits, and read once it is answered', async () => {
+    const [a, b] = await Promise.all(
+      ['dee.sends', 'eli.waits'].map((n) => register(t.base, n)),
+    );
+    const [sa, sb] = await Promise.all([a, b].map(open));
+    const { chatId, message } = await send(sa, b.id, 'hello eli');
+    const receipts = async () =>
+      (await ask(sa.socket, 'chat.get', { chatId })).chat.receipts;
+    expect(await receipts()).toEqual({ deliveredUpTo: 0, readUpTo: 0 });
+
+    await ask(sb.socket, 'chat.delivered', { chatId, upTo: message.id });
+    // Looking at it, or trying to mark it read, tells the sender nothing more.
+    await ask(sb.socket, 'chat.open', { chatId });
+    await ask(sb.socket, 'chat.read', { chatId, upTo: message.id });
+    await pause(150);
+    const told = () =>
+      sa.events
+        .filter((e) => e.name === 'update' && e.data.type === 'receipt')
+        .map((e) => e.data.data);
+    expect(told()).toEqual([
+      { chatId, deliveredUpTo: message.id, readUpTo: 0 },
+    ]);
+    expect(await receipts()).toEqual({
+      deliveredUpTo: message.id,
+      readUpTo: 0,
+    });
+    const info = await ask(sa.socket, 'message.info', {
+      messageId: message.id,
+    });
+    expect(info.entries).toMatchObject([{ delivered: true, read: false }]);
+
+    await send(sb, a.id, 'hi dee');
+    await pause(150);
+    expect(told().at(-1).readUpTo).toBeGreaterThanOrEqual(message.id);
+  });
+
   it('accepts a request into the main list, and replying also accepts', async () => {
     const a = await register(t.base, 'amy.stranger');
     const b = await register(t.base, 'bo.accepts');

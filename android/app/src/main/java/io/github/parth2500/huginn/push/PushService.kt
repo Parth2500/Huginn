@@ -13,8 +13,8 @@ class PushService : FirebaseMessagingService() {
         if (app.session == null) return
         val callId = message.data["callId"]?.toLongOrNull() ?: 0
         when (message.data["type"]) {
-            // An open app rings through its own connection.
-            "call" -> if (!app.foreground) app.ring(callId, message.data["name"] ?: "Someone")
+            // An open app rings through its own connection. With previews off the server sends no name.
+            "call" -> if (!app.foreground) app.ring(callId, message.data["name"])
             "call.end" -> {
                 app.ringEnded(callId)
                 ringMissed(this, callId)

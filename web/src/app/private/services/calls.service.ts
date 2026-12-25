@@ -192,7 +192,9 @@ export class CallsService {
     // Asked for now, so it is in hand before the voice has to start.
     this.relays = this.askRelays();
     this.limit = setTimeout(() => this.hangUp(), RING_LIMIT_MS);
-    if (live.incoming && this.chat.notificationSettings().notifySounds) {
+    const { notifySounds, dndUntil } = this.chat.notificationSettings();
+    const quiet = !notifySounds || (!!dndUntil && Date.parse(dndUntil) > Date.now());
+    if (live.incoming && !quiet) {
       const ring = () => this.notifications.beep(1, 0.3);
       ring();
       this.ringer = setInterval(ring, RING_EVERY_MS);

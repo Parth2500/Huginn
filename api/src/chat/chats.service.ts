@@ -496,7 +496,7 @@ export class ChatsService {
          FROM chat_member m
          JOIN chat c ON c.id = m."chatId"
          LEFT JOIN user_settings s ON s."userId" = m."userId"
-        WHERE m."chatId" = ANY($1) AND m.status = 'active'`,
+        WHERE m."chatId" = ANY($1) AND m.status IN ('active', 'request')`,
       [chatIds],
     );
   }
@@ -661,7 +661,8 @@ export class ChatsService {
 
   /**
    * A device received messages in a chat up to `upTo` (capped at the chat's newest, so a
-   * device can't mark future messages delivered). Returns the `receipt` updates for the others.
+   * device can't mark future messages delivered). A waiting message request counts too: its sender
+   * sees delivered, never read (§2.3). Returns the `receipt` updates for the others.
    */
   async markDelivered(
     manager: EntityManager,
@@ -674,7 +675,8 @@ export class ChatsService {
         `UPDATE chat_member m
             SET "lastDeliveredMessageId" = GREATEST(m."lastDeliveredMessageId", LEAST($3::int, COALESCE(c."lastMessageId", 0)))
            FROM chat c
-          WHERE c.id = m."chatId" AND m."chatId" = $1 AND m."userId" = $2 AND m.status = 'active'`,
+          WHERE c.id = m."chatId" AND m."chatId" = $1 AND m."userId" = $2
+            AND m.status IN ('active', 'request')`,
         [chatId, userId, upTo],
       );
     });

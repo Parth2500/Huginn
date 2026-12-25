@@ -30,7 +30,7 @@ test('a stranger’s first message waits in Message requests, in a synced and a 
   await button(fresh, new RegExp(`^Open the request from ${stranger.username}`)).click();
   await expect(bubble(fresh, 'we have not met')).toBeVisible();
   await expect(fresh.getByLabel(`Message ${stranger.username}`)).toHaveCount(0);
-  await expect(stranger.page.locator('.msg .state')).toHaveAttribute('title', 'Sent');
+  await expect(stranger.page.locator('.msg .state')).toHaveAttribute('title', 'Delivered');
 
   // Seen: the dot goes, and stays gone after a reload.
   await fresh.reload();
@@ -126,7 +126,7 @@ test('a deleted request goes quietly, and a new message brings it back closed', 
   await dialog(me.page).getByRole('button', { name: 'Delete request' }).click();
   await expect(room).toHaveCount(0);
   await expect(me.page.getByText('No message requests')).toBeVisible();
-  await expect(stranger.page.locator('.msg .state')).toHaveAttribute('title', 'Sent');
+  await expect(stranger.page.locator('.msg .state')).toHaveAttribute('title', 'Delivered');
 
   await stranger.page.getByLabel(`Message ${me.username}`).fill('second try');
   await stranger.page.keyboard.press('Enter');

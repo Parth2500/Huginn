@@ -1,7 +1,5 @@
 package io.github.parth2500.huginn.core
 
-import kotlinx.serialization.builtins.ListSerializer
-import kotlinx.serialization.builtins.serializer
 import io.socket.client.Ack
 import io.socket.client.IO
 import io.socket.client.Socket
@@ -27,6 +25,8 @@ private fun socketOptions(session: Session) = IO.Options().apply {
     path = "/socket.io"
     transports = arrayOf(WebSocket.NAME, Polling.NAME)
     extraHeaders = mapOf("Cookie" to listOf(session.cookie))
+    // Hear only about the people on screen (`presence.watch`), not about every contact.
+    auth = mapOf("presence" to "watch")
     forceNew = true
 }
 
@@ -55,14 +55,9 @@ class SocketTransport(private val session: Session) : Transport {
                         .onSuccess { emitEvent(ServerEvent.UserUpdated(it)) }
                 }
             }
-            fun ids(args: Array<out Any?>) = runCatching {
-                HuginnJson.decodeFromString(ListSerializer(Long.serializer()), args[0].toString())
-            }.getOrNull()
-            on("onlineUsers") { args -> ids(args)?.let { emitEvent(ServerEvent.Presence(it, online = true, replace = true)) } }
-            on("presenceBatch") { args -> ids(args)?.let { emitEvent(ServerEvent.Presence(it, online = true)) } }
             on("presence") { args ->
-                read(args)?.let {
-                    emitEvent(ServerEvent.Presence(listOf(it.getValue("userId").jsonPrimitive.long), it.getValue("online").jsonPrimitive.boolean))
+                read(args)?.let { data ->
+                    runCatching { ServerEvent.Presence(data.getValue("userId").jsonPrimitive.long, presence(data)) }.onSuccess(::emitEvent)
                 }
             }
             on("presence.changed") { emitEvent(ServerEvent.PresenceChanged) }

@@ -247,6 +247,7 @@ fun ChatsScreen(
                             }
                             items(shown, key = { it.id }) {
                                 val (archive, buttons) = swipesFor(it)
+                                WatchPresence(engine, if (it.kind == "direct") otherIds(it, meId) else emptyList())
                                 Box(Modifier.animateItem()) {
                                     SwipeRow(
                                         enabled = !selecting, open = swiped == it.id,

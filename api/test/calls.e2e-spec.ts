@@ -247,6 +247,38 @@ describe('calls', () => {
     }
   });
 
+  it('the push for a call follows previews and do not disturb', async () => {
+    const [a, b] = await Promise.all(['xena', 'yuri'].map(person));
+    const { ca, cb } = await befriend(a, b);
+    const token = `token-${randomUUID()}`;
+    await api(t.base, b.cookie, '/notifications/device', {
+      method: 'PUT',
+      body: JSON.stringify({ token }),
+    });
+    const ring = async (settings: object) => {
+      await ask(cb.socket, 'settings.update', settings);
+      devices.sent = [];
+      const { call } = await ask(ca.socket, 'call.start', { userId: b.id });
+      await pause(100);
+      const pushes = devices.sent
+        .filter((p) => p.token === token)
+        .map((p) => p.data);
+      await ask(ca.socket, 'call.end', { callId: call.id });
+      return { callId: `${call.id}`, pushes };
+    };
+
+    const plain = await ring({});
+    expect(plain.pushes).toEqual([
+      { type: 'call', callId: plain.callId, name: a.username },
+    ]);
+    const hidden = await ring({ notifyPreviews: false });
+    expect(hidden.pushes).toEqual([{ type: 'call', callId: hidden.callId }]);
+    const quiet = await ring({
+      dndUntil: new Date(Date.now() + 60_000).toISOString(),
+    });
+    expect(quiet.pushes).toEqual([]);
+  });
+
   it('a phone that lost its connection can ask how its call stands, and nobody else can', async () => {
     const [a, b, c] = await Promise.all(['una', 'vera', 'wade'].map(person));
     const { ca } = await befriend(a, b);
