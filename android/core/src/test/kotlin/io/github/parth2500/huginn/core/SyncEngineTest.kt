@@ -65,6 +65,32 @@ class SyncEngineTest {
         assertEquals(Status.ONLINE, engine.status.value)
     }
 
+    @Test fun settingsLoadOnConnectAndFollowOtherDevices() = engineTest { engine ->
+        cached(40, chat(1))
+        transport.reply = { event, data ->
+            when (event) {
+                "sync" -> syncReply(40)
+                "settings.get" -> ok("settings" to json("theme" to JsonPrimitive("dark"), "somethingNew" to JsonPrimitive(1)))
+                "settings.update" -> if ("dndUntil" in data) ok("settings" to json("notifySounds" to JsonPrimitive(false))) else Result.failure(Exception("no"))
+                else -> ok()
+            }
+        }
+        engine.start()
+        assertNull(engine.settings.value)
+        transport.emit(ServerEvent.Hello(1, 40))
+        assertEquals("dark", engine.settings.value?.theme)
+        // Not in this server's answer: unknown, rather than a default the app would act on.
+        assertNull(engine.settings.value?.textSize)
+        assertNull(engine.settings.value?.messageRequests)
+        transport.emit(ServerEvent.SettingsChanged(Privacy(theme = "light", messageRequests = false)))
+        assertEquals(false, engine.settings.value?.messageRequests)
+        assertTrue(engine.changeSetting("theme", "dark").isFailure)
+        assertEquals("light", engine.settings.value?.theme)
+        engine.changeSetting("dndUntil", null)
+        assertEquals(json("dndUntil" to JsonNull), transport.sent("settings.update").last())
+        assertEquals(false, engine.settings.value?.notifySounds)
+    }
+
     @Test fun reconnectSyncsFromLastSeq() = engineTest { engine ->
         cached(40, chat(1))
         transport.reply = { event, data ->

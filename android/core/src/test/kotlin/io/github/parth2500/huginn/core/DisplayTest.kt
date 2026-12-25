@@ -3,6 +3,7 @@ package io.github.parth2500.huginn.core
 import java.time.Instant
 import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class DisplayTest {
@@ -24,6 +25,17 @@ class DisplayTest {
         val list = listOf(sent(1, "Lunch at noon?"), sent(2, "ok"), sent(3, "lunch is on me", ), sent(4, "LUNCH", "system"), sent(5, null))
         assertEquals(listOf(3L, 1L), searchMessages(list, " Lunch "))
         assertEquals(emptyList<Long>(), searchMessages(list, "  "))
+    }
+
+    @Test fun doNotDisturbEndsWhenAsked() {
+        val zone = java.time.ZoneId.of("Asia/Kolkata")
+        val now = Instant.parse("2026-12-15T20:00:00Z") // 1:30 on the 16th there
+        assertEquals("2026-12-15T21:00:00Z", dndEnd("1h", now, zone))
+        assertEquals("2026-12-16T04:00:00Z", dndEnd("8h", now, zone))
+        assertEquals("2026-12-17T02:30:00Z", dndEnd("tomorrow", now, zone))
+        assertEquals("Until Thu 8:00 AM", dndText("2026-12-17T02:30:00.000Z", now, zone))
+        assertNull(dndText("2026-12-15T19:00:00.000Z", now, zone))
+        assertNull(dndText(null, now, zone))
     }
 
     @Test fun namesDevicesAndWhenTheyWereUsed() {

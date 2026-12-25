@@ -166,12 +166,13 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
     val online by engine.online.collectAsState()
     // Last seen is asked for when the chat opens and again when the other person goes offline.
     val partnerId = chat?.takeIf { it.kind == "direct" }?.members?.firstOrNull { it.id != meId }?.id
-    val lastSeen by produceState<String?>(null, partnerId, partnerId in online) {
+    val presenceChanges by engine.presenceChanges.collectAsState()
+    val lastSeen by produceState<String?>(null, partnerId, partnerId in online, presenceChanges) {
         value = partnerId?.takeIf { it !in online }?.let { engine.presence(it).getOrNull()?.lastSeenAt }
     }
     val typing by engine.typing.collectAsState()
     // Enter sends unless the setting says it starts a new line.
-    val enterToSend by produceState(true) { engine.privacy().onSuccess { value = it.enterToSend } }
+    val enterToSend = engine.settings.collectAsState().value?.enterToSend ?: true
     var infoFor by remember(chatId) { mutableStateOf<Message?>(null) }
     var actionsFor by remember(chatId) { mutableStateOf<Message?>(null) }
     var deleting by remember(chatId) { mutableStateOf<Message?>(null) }
@@ -291,6 +292,13 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
             } else {
                 val edited = find(editing)
                 val quoted = find(replyingTo)
+                if (current.me.awaitingAcceptance) {
+                    Text(
+                        "${chatTitle(current, meId)} hasn't accepted your message request yet.",
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+                    )
+                }
                 Composer(
                     text = if (edited != null) editText else draft,
                     onText = {

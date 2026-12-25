@@ -10,6 +10,10 @@ sealed interface ServerEvent {
     data class UserUpdated(val user: User) : ServerEvent
     /** Who is online: never replayed. [replace] is the list sent on connecting. */
     data class Presence(val ids: List<Long>, val online: Boolean, val replace: Boolean = false) : ServerEvent
+    /** Your settings changed, here or on another device. */
+    data class SettingsChanged(val settings: Privacy) : ServerEvent
+    /** Whose presence you may see changed (a new contact, a block, a setting): ask again. */
+    data object PresenceChanged : ServerEvent
     data class Typing(val chatId: Long, val user: User) : ServerEvent
     /** Someone is ringing you. */
     data class CallIncoming(val call: Call, val from: User) : ServerEvent

@@ -38,7 +38,7 @@ private const val RETRY_MS = 5_000L
 private const val DELIVERED_BATCH_MS = 500L
 
 /** Raise when a stored model changes shape or gains a field: the cache is then loaded afresh. */
-const val CACHE_VERSION = 3L
+const val CACHE_VERSION = 4L
 
 /** Drops a cache written by another version, keeping unsent messages. Returns the version now stored. */
 suspend fun upgradeCache(store: ChatStore, stored: Long?): Long {
@@ -66,6 +66,13 @@ class SyncEngine(
     private val _me = MutableStateFlow<User?>(null)
     /** Your own name and photo, once the server has said they differ or confirmed them. */
     val me: StateFlow<User?> = _me
+
+    private val _settings = MutableStateFlow<Privacy?>(null)
+    /** Your settings, kept up to date with your other devices. Null until the server has sent them. */
+    val settings: StateFlow<Privacy?> = _settings
+    private val _presenceChanges = MutableStateFlow(0)
+    /** Goes up whenever someone's last seen should be asked for again. */
+    val presenceChanges: StateFlow<Int> = _presenceChanges
 
     /** Lives from [start] to [stop]. */
     private var session: CoroutineScope? = null
@@ -282,21 +289,17 @@ class SyncEngine(
         return transport.request("call.signal", data { put("callId", id); put("data", signal) }).exceptionOrNull()?.message
     }
 
-    /** Your privacy choices. */
-    suspend fun privacy(): Result<Privacy> =
-        transport.request("settings.get", data { }).mapCatching { decode(Privacy.serializer(), it.getValue("settings")) }
+    /** Asks for your settings; the answer is also in [settings]. */
+    suspend fun loadSettings(): Result<Privacy> = settingsRequest("settings.get") { }
 
-    /** Changes one privacy choice (`lastSeenVisibility`, `photoVisibility` or `groupAddPolicy`). */
-    suspend fun setPrivacy(key: String, value: String): Result<Privacy> =
-        transport.request("settings.update", data { put(key, value) }).mapCatching { decode(Privacy.serializer(), it.getValue("settings")) }
+    /** Changes one setting, named as in [Privacy]. Your other devices follow. */
+    suspend fun changeSetting(key: String, value: String?): Result<Privacy> = settingsRequest("settings.update") { put(key, value) }
 
-    /** Turns read receipts on or off (off also hides other people's from you). */
-    suspend fun setReadReceipts(on: Boolean): Result<Privacy> =
-        transport.request("settings.update", data { put("readReceipts", on) }).mapCatching { decode(Privacy.serializer(), it.getValue("settings")) }
+    suspend fun changeSetting(key: String, value: Boolean): Result<Privacy> = settingsRequest("settings.update") { put(key, value) }
 
-    /** An on/off choice about chats: `keepArchived` (off brings an archived chat back on a new message) or `enterToSend`. */
-    suspend fun setFlag(key: String, on: Boolean): Result<Privacy> =
-        transport.request("settings.update", data { put(key, on) }).mapCatching { decode(Privacy.serializer(), it.getValue("settings")) }
+    private suspend fun settingsRequest(event: String, build: JsonObjectBuilder.() -> Unit): Result<Privacy> =
+        transport.request(event, data(build)).mapCatching { decode(Privacy.serializer(), it.getValue("settings")) }
+            .onSuccess { _settings.value = it }
 
     /** Whether they are online and when they were last seen; null when privacy hides it. */
     suspend fun presence(userId: Long): Result<Presence?> =
@@ -436,6 +439,8 @@ class SyncEngine(
                     event.online -> _online.value + event.ids
                     else -> _online.value - event.ids.toSet()
                 }
+                is ServerEvent.SettingsChanged -> _settings.value = event.settings
+                ServerEvent.PresenceChanged -> _presenceChanges.value++
                 is ServerEvent.Typing -> if (event.chatId == openChat) isTyping(event.user)
                 is ServerEvent.CallIncoming -> if (_calls.value == null) _calls.value = CallState(event.call, event.from, incoming = true)
                 is ServerEvent.CallChanged -> callChanged(event.call)
@@ -485,6 +490,8 @@ class SyncEngine(
             refreshChats()
         }
         _status.value = Status.ONLINE
+        // On its own, so a slow answer holds nothing up; without one the last known settings stay.
+        session?.launch { loadSettings() }
         checkCall()
         reportUndelivered()
         refreshOpenChat()

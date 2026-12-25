@@ -46,10 +46,12 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -71,6 +73,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import io.github.parth2500.huginn.core.Privacy
+import io.github.parth2500.huginn.core.SyncEngine
+import io.github.parth2500.huginn.core.dndEnd
+import io.github.parth2500.huginn.core.dndText
 import io.github.parth2500.huginn.R
 import io.github.parth2500.huginn.core.ChatStore
 import io.github.parth2500.huginn.core.Session
@@ -101,16 +108,16 @@ private fun Panel(content: @Composable ColumnScope.() -> Unit) = Column(
 )
 
 @Composable
-private fun SwitchRow(title: String, hint: String?, on: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(title: String, hint: String?, on: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = onChange).padding(horizontal = 16.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().toggleable(on, enabled = enabled, role = Role.Switch, onValueChange = onChange).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
             Text(title, fontWeight = FontWeight.SemiBold)
             hint?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
         }
-        Switch(on, null)
+        Switch(on, null, enabled = enabled)
     }
 }
 
@@ -257,42 +264,52 @@ internal fun StorageUsePage(server: String, onBack: () -> Unit) {
 
 /** docs/mockups/pages/Notif.html: the switches are not saved yet; the first row opens the phone's own settings. */
 @Composable
-internal fun NotificationsPage(onBack: () -> Unit, onSystem: () -> Unit, onRingtone: () -> Unit) {
+internal fun NotificationsPage(engine: SyncEngine, onBack: () -> Unit, onSystem: () -> Unit, onRingtone: () -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     BackHandler(onBack = onBack)
-    var direct by rememberSaveable { mutableStateOf(true) }
-    var groups by rememberSaveable { mutableStateOf(true) }
-    var mentions by rememberSaveable { mutableStateOf(true) }
-    var preview by rememberSaveable { mutableStateOf(true) }
-    var sounds by rememberSaveable { mutableStateOf(true) }
-    var badge by rememberSaveable { mutableStateOf(false) }
+    val settings by engine.settings.collectAsState()
+    var quiet by remember { mutableStateOf(false) }
+    var groups by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { engine.loadSettings().onFailure { toast(context, "Couldn't load your notification settings.") } }
+    val known = settings != null
+    val now = settings ?: Privacy()
+    fun save(key: String, on: Boolean) {
+        scope.launch { engine.changeSetting(key, on).onFailure { toast(context, NotSaved) } }
+    }
+    fun save(key: String, value: String?) {
+        scope.launch { engine.changeSetting(key, value).onFailure { toast(context, NotSaved) } }
+    }
+    val dnd = dndText(now.dndUntil)
     Page("Notifications", onBack) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp).padding(bottom = 12.dp)) {
+            Heading("This phone")
             Panel {
                 ValueRow("Notifications", "Change in your phone's settings", null, onSystem)
-                ValueRow("Do not disturb", value = "Off") { notYet(context) }
-            }
-            Heading("Chats")
-            Panel {
-                SwitchRow("Direct chats", "On, 2 muted", direct) { direct = it }
-                SwitchRow("Groups", "All messages, 1 muted", groups) { groups = it }
-                SwitchRow("Mentions break through mute", null, mentions) { mentions = it }
-            }
-            Heading("How they look and sound")
-            Panel {
-                SwitchRow("Show preview", null, preview) { preview = it }
-                SwitchRow("Sounds", null, sounds) { sounds = it }
                 ValueRow("Calls ringtone", "Tap to preview an incoming call", "Default", onRingtone)
             }
-            Heading("Badge")
-            Panel { SwitchRow("Count muted chats", null, badge) { badge = it } }
-            Spacer(Modifier.height(12.dp))
+            Heading("All your devices")
             Panel {
-                Text(
-                    "Reset notification settings", Modifier.fillMaxWidth().clickable(role = Role.Button) { notYet(context) }.padding(16.dp),
-                    color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold,
-                )
+                ValueRow("Do not disturb", value = if (known) dnd ?: "Off" else null) { if (known) quiet = true }
+                ValueRow(
+                    "Group notifications",
+                    value = if (!known) null else if (now.groupNotifyMode == "mentions") "Only replies to you" else "All messages",
+                ) { if (known) groups = true }
+                SwitchRow("Replies break through mute", null, now.mentionsBreakMute, known) { save("mentionsBreakMute", it) }
+                SwitchRow("Show previews", "Sender and text. Off shows “New message”.", now.notifyPreviews, known) { save("notifyPreviews", it) }
+                SwitchRow("Sounds", null, now.notifySounds, known) { save("notifySounds", it) }
             }
+        }
+    }
+    if (quiet) Tray({ quiet = false }) {
+        if (dnd != null) Entry("Turn off", null) { quiet = false; save("dndUntil", null as String?) }
+        listOf("1h" to "For 1 hour", "8h" to "For 8 hours", "tomorrow" to "Until tomorrow").forEach { (choice, label) ->
+            Entry(label, null) { quiet = false; save("dndUntil", dndEnd(choice)) }
+        }
+    }
+    if (groups) Tray({ groups = false }) {
+        listOf("all" to "All messages", "mentions" to "Only replies to you").forEach { (mode, label) ->
+            Entry(label, null, if (now.groupNotifyMode == mode) "✓" else null) { groups = false; save("groupNotifyMode", mode) }
         }
     }
 }

@@ -330,3 +330,15 @@ fun callHistory(messages: List<Message>, meId: Long): List<CallLine> = messages.
     }
     CallLine(message.chatId, callId, message.createdAt, way, event.seconds ?: 0)
 }
+
+/** When do not disturb ends (the web's notify-rules.ts). "tomorrow" is 8 in the morning, local time. */
+fun dndEnd(choice: String, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String = when (choice) {
+    "tomorrow" -> now.atZone(zone).toLocalDate().plusDays(1).atTime(8, 0).atZone(zone).toInstant()
+    else -> now.plus(if (choice == "1h") 1 else 8, ChronoUnit.HOURS)
+}.toString()
+
+/** "Until Fri 8:00 AM", or null when do not disturb is off or over. */
+fun dndText(until: String?, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String? {
+    val end = until?.let(Instant::parse)?.takeIf { it > now } ?: return null
+    return "Until ${end.atZone(zone).format(DateTimeFormatter.ofPattern("EEE", Locale.ENGLISH))} ${clockTime(until, zone)}"
+}

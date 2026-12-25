@@ -65,6 +65,13 @@ class SocketTransport(private val session: Session) : Transport {
                     emitEvent(ServerEvent.Presence(listOf(it.getValue("userId").jsonPrimitive.long), it.getValue("online").jsonPrimitive.boolean))
                 }
             }
+            on("presence.changed") { emitEvent(ServerEvent.PresenceChanged) }
+            on("settings") { args ->
+                read(args)?.let { data ->
+                    runCatching { HuginnJson.decodeFromJsonElement(Privacy.serializer(), data) }
+                        .onSuccess { emitEvent(ServerEvent.SettingsChanged(it)) }
+                }
+            }
             on("typing") { args ->
                 read(args)?.let { data ->
                     runCatching {

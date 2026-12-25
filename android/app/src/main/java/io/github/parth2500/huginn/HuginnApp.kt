@@ -24,6 +24,9 @@ import io.github.parth2500.huginn.core.personName
 import io.github.parth2500.huginn.data.HuginnDatabase
 import io.github.parth2500.huginn.data.RoomStore
 import io.github.parth2500.huginn.push.cancelAll
+import io.github.parth2500.huginn.ui.Look
+import io.github.parth2500.huginn.ui.TextSize
+import io.github.parth2500.huginn.ui.ThemeChoice
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
@@ -77,6 +80,7 @@ class HuginnApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         sessions = SessionStore(this)
+        Look.load(this)
         store = RoomStore(Room.databaseBuilder(this, HuginnDatabase::class.java, "huginn.db").build())
         // One small query, and it has to finish before a screen reads the cache.
         runBlocking { store.upgrade() }
@@ -136,6 +140,7 @@ class HuginnApp : Application(), SingletonImageLoader.Factory {
                 }
             }
         }
+        running.launch { engine.settings.filterNotNull().collect { Look.follow(this@HuginnApp, it) } }
         running.launch {
             engine.status.first { it == Status.SIGNED_OUT }
             // Signed out elsewhere: keep the cache for when the same person signs back in.
@@ -157,7 +162,11 @@ class HuginnApp : Application(), SingletonImageLoader.Factory {
         scope.launch {
             // Nothing still in flight may write after the wipe.
             running.coroutineContext.job.cancelAndJoin()
-            if (wipe) store.wipe()
+            if (wipe) {
+                store.wipe()
+                // The look was this account's; the next person starts from the defaults.
+                Look.set(this@HuginnApp, ThemeChoice.SYSTEM, TextSize.DEFAULT)
+            }
             sessions.clear()
             session = null
             if (wipe) auth.signOut(old)

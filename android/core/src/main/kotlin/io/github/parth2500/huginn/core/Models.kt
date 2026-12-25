@@ -118,6 +118,8 @@ data class ChatState(
     val hiddenAt: String? = null,
     /** Direct chats: you blocked the other person. */
     val blocked: Boolean = false,
+    /** Direct chats: your first message is still a request they haven't accepted. */
+    val awaitingAcceptance: Boolean = false,
 )
 
 @Serializable
@@ -169,7 +171,7 @@ data class Chat(
 @Serializable
 data class Update(val seq: Long, val type: String, val data: JsonObject)
 
-/** Who may see your last seen and photo, and who may add you to groups (product-spec §5.4). */
+/** Your settings, the same on every device (product-spec §5.4, §6.2 and §7). Null: this server doesn't have it. */
 @Serializable
 data class Privacy(
     val lastSeenVisibility: String = "contacts",
@@ -180,6 +182,18 @@ data class Privacy(
     val readReceipts: Boolean = true,
     val keepArchived: Boolean = true,
     val enterToSend: Boolean = true,
+    /** Off lets first messages from strangers straight into your chats. */
+    val messageRequests: Boolean? = null,
+    /** `system`, `light` or `dark`. */
+    val theme: String? = null,
+    /** `small`, `default` or `large`. */
+    val textSize: String? = null,
+    val notifyPreviews: Boolean = true,
+    val notifySounds: Boolean = true,
+    /** `all`, or `mentions` for only replies to you. */
+    val groupNotifyMode: String = "all",
+    val mentionsBreakMute: Boolean = true,
+    val dndUntil: String? = null,
 )
 
 /** One signed-in device: a session on the server. */

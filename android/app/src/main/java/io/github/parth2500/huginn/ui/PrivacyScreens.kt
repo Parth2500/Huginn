@@ -10,15 +10,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,7 +27,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -36,7 +34,6 @@ import androidx.compose.ui.unit.dp
 import io.github.parth2500.huginn.core.AccountInfo
 import io.github.parth2500.huginn.core.AuthClient
 import io.github.parth2500.huginn.core.Device
-import io.github.parth2500.huginn.core.Privacy
 import io.github.parth2500.huginn.core.deviceName
 import io.github.parth2500.huginn.core.lastActive
 import io.github.parth2500.huginn.core.Session
@@ -51,6 +48,8 @@ private val WhoCanAdd = Who.take(2)
 // Not "Everyone": only someone you share a chat with can ring you, so it would mean the same as Contacts.
 private val WhoCanCall = Who.drop(1)
 
+internal const val NotSaved = "Couldn't save that. Try again."
+
 /** docs/mockups/pages/Privacy.html. */
 @Composable
 internal fun PrivacyPage(engine: SyncEngine, onBack: () -> Unit, onBlocked: () -> Unit, onDevices: () -> Unit) {
@@ -58,18 +57,17 @@ internal fun PrivacyPage(engine: SyncEngine, onBack: () -> Unit, onBlocked: () -
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     BackHandler(onBack = onBack)
-    var privacy by remember { mutableStateOf<Privacy?>(null) }
+    val now by engine.settings.collectAsState()
     var blockedCount by remember { mutableStateOf<Int?>(null) }
     var choosing by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
-        engine.privacy().onSuccess { privacy = it }.onFailure { toast(context, "Couldn't load your privacy settings.") }
+        engine.loadSettings().onFailure { toast(context, "Couldn't load your privacy settings.") }
         engine.blocked().onSuccess { blockedCount = it.size }
     }
-    val now = privacy
     /** Saves one choice; the page shows what the server kept. */
     fun change(key: String, value: String) {
         choosing = null
-        scope.launch { engine.setPrivacy(key, value).onSuccess { privacy = it }.onFailure { toast(context, "Couldn't save that. Try again.") } }
+        scope.launch { engine.changeSetting(key, value).onFailure { toast(context, NotSaved) } }
     }
     Page("Privacy and security", onBack) {
         Column(
@@ -88,19 +86,19 @@ internal fun PrivacyPage(engine: SyncEngine, onBack: () -> Unit, onBlocked: () -
                 Row2("Who can call me", now?.let { label(Who, it.callPolicy) }) { choosing = "callPolicy" }
             }
             Section("Messages") {
-                Row(
-                    Modifier.fillMaxWidth().toggleable(now?.readReceipts ?: true, enabled = now != null, role = Role.Switch) { on ->
-                        scope.launch { engine.setReadReceipts(on).onSuccess { privacy = it }.onFailure { toast(context, "Couldn't save that. Try again.") } }
-                    }.padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Read receipts", fontWeight = FontWeight.SemiBold)
-                        Text("Off also hides other people's", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                    }
-                    Switch(now?.readReceipts ?: true, null, enabled = now != null)
+                fun save(key: String, on: Boolean) {
+                    scope.launch { engine.changeSetting(key, on).onFailure { toast(context, NotSaved) } }
                 }
-                Row2("Message requests", "later") { notYet(context) }
+                SwitchRow("Read receipts", "Off also hides other people's", now?.readReceipts ?: true, now != null) { save("readReceipts", it) }
+                // Hidden on a server that doesn't have the switch.
+                now?.messageRequests?.let { on ->
+                    SwitchRow(
+                        "Message requests",
+                        "First messages from people you share no chat with wait until you accept them. " +
+                            "If you turn this off, they go straight to your chats, and those people become contacts.",
+                        on,
+                    ) { save("messageRequests", it) }
+                }
             }
             Text(
                 "If you hide your last seen from someone, you can't see theirs either.",
