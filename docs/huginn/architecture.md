@@ -480,7 +480,8 @@ Built for 1.9 ([#9](https://github.com/Parth2500/Huginn/issues/9)) in `api/src/n
      it decides between nothing, a sound, and a system notification.
    - A browser with no open tab (no socket in its session) gets a **Web Push**: VAPID (RFC 8292),
      an encrypted payload (RFC 8291), a 24-hour TTL, and `Topic: chat-<id>`, so the push service
-     keeps only the latest push for each chat.
+     keeps only the latest push for each chat. It also carries `unread`, the person's total for
+     the app badge (`NotificationsService.unreadTotals`), since no tab is open to count.
 4. **Subscriptions** (`push_subscription`): `PUT /api/notifications/subscription` saves the
    browser's subscription for the current session, and `DELETE` removes it. Signing out deletes the
    session, and the subscription goes with it. Only endpoints at the browsers' push services are
@@ -497,7 +498,8 @@ Built for 1.9 ([#9](https://github.com/Parth2500/Huginn/issues/9)) in `api/src/n
    - shows the notification with `tag = chatId`, so each chat replaces its own notification
    - opens or focuses the chat when clicked
    - a tab showing Huginn but another chat only plays the sound, once across tabs (Web Locks)
-7. **Badges:** the app badge (PWA) and tab title count unread messages in unmuted chats.
+7. **Badges:** the app badge (PWA) and tab title count unread messages in unmuted chats. An open
+   tab sets both; with every tab closed, the service worker sets the badge from the push.
 8. **Not yet:** pushes go out from the API process right after the send. A queue and a separate
    push worker come with scaling (Phase 5).
 

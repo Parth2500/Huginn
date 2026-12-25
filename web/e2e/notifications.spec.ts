@@ -2,9 +2,10 @@ import { Page, expect, test } from '@playwright/test';
 import { DESKTOP, Person, chatRow, befriend, join, openApp, openSettings, register, reload, say, sendTo } from './helpers';
 
 /**
- * Notifications (product-spec.md §6). Headless browsers can't show them or hide a tab, so these
- * tests fake the permission and the hidden tab, and read what the page hands to its service
- * worker; what the worker does with it is covered by sw.test.mjs.
+ * Notifications (product-spec.md §6). Headless browsers can't hide a tab, so most of these tests
+ * fake the permission and the hidden tab, and read what the page hands to its service worker; what
+ * the worker does with it is covered by sw.test.mjs. The last ones use the real worker and count
+ * real sounds.
  */
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
@@ -122,4 +123,95 @@ test('do not disturb silences everything until it is turned off', async ({ brows
   await expect(me.page.locator('.detail', { hasText: /^Until / })).toHaveCount(0);
   await say(friend.page, me.username, 'loud one');
   await expect.poll(() => handed(me.page)).toEqual([expect.objectContaining({ body: 'loud one' })]);
+});
+
+test('a push with every tab closed shows a notification', async ({ playwright }) => {
+  // The headless shell the other tests run in refuses every notification; full Chromium shows them.
+  const browser = await playwright.chromium.launch({ channel: 'chromium' });
+  const me = await join(browser, 'dora');
+  const context = me.page.context();
+  await context.grantPermissions(['notifications']);
+  await reload(me.page);
+  await me.page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+
+  // Chromium's own "deliver a push" stands in for the push service, from a page outside Huginn.
+  const outside = await context.newPage();
+  const cdp = await context.newCDPSession(outside);
+  const registered = new Promise<string>((found) =>
+    cdp.on('ServiceWorker.workerRegistrationUpdated', ({ registrations }) => {
+      const huginn = registrations.find((r) => r.scopeURL === 'http://localhost:4200/' && !r.isDeleted);
+      if (huginn) {
+        found(huginn.registrationId);
+      }
+    }),
+  );
+  await cdp.send('ServiceWorker.enable');
+  const registrationId = await registered;
+  await me.page.close();
+  const push = (messageId: number, body: string) =>
+    cdp.send('ServiceWorker.deliverPushMessage', {
+      origin: 'http://localhost:4200',
+      registrationId,
+      data: JSON.stringify({ chatId: 7, messageId, title: 'Sam', body, sound: true, unread: messageId }),
+    });
+  await push(1, 'are you there?');
+
+  // An image of Huginn's: it can ask the worker what's on screen, without being the app.
+  await outside.goto('/icon-192.png');
+  const shown = () =>
+    outside.evaluate(async () =>
+      (await (await navigator.serviceWorker.getRegistration())!.getNotifications()).map(({ title, body, tag }) => ({ title, body, tag })),
+    );
+  await expect.poll(shown).toEqual([{ title: 'Sam', body: 'are you there?', tag: 'chat-7' }]);
+  await push(2, 'hello?');
+  await expect.poll(shown).toEqual([{ title: 'Sam', body: '2 new messages', tag: 'chat-7' }]);
+  await browser.close();
+});
+
+test('one sound per message, except in the chat you are reading or with sounds off', async ({ browser }) => {
+  const me = await join(browser, 'emil');
+  const friend = await join(browser, 'faye', DESKTOP);
+  await befriend(friend, me);
+  const context = me.page.context();
+  await context.addInitScript(() => {
+    const start = OscillatorNode.prototype.start;
+    Object.assign(window, { beeps: 0 });
+    OscillatorNode.prototype.start = function (...args) {
+      (window as unknown as { beeps: number }).beeps++;
+      return start.apply(this, args);
+    };
+  });
+  await reload(me.page);
+  const second = await context.newPage();
+  await second.goto('/private/dashboard');
+  await expect(chatRow(second, friend)).toBeVisible();
+  // A page stays silent until it has been clicked.
+  await second.locator('.side-head').click();
+  await me.page.locator('.side-head').click();
+  const beeps = async () => {
+    const counts = await Promise.all(
+      [me.page, second].map((page) => page.evaluate(() => (window as unknown as { beeps: number }).beeps)),
+    );
+    return counts[0] + counts[1];
+  };
+  await say(friend.page, me.username, 'ding');
+  await expect.poll(beeps).toBe(1);
+
+  await second.close();
+  const heard = async () => me.page.evaluate(() => (window as unknown as { beeps: number }).beeps);
+  const before = await heard();
+  await chatRow(me.page, friend).click();
+  await say(friend.page, me.username, 'you can see this');
+  await expect(me.page.locator('.bubble', { hasText: 'you can see this' })).toBeVisible();
+  await openSettings(me.page, 'Notifications');
+  const sounds = me.page.getByRole('switch', { name: 'Sounds' });
+  await sounds.click();
+  await expect(sounds).not.toBeChecked();
+  await say(friend.page, me.username, 'hush');
+  await expect(me.page).toHaveTitle('(1) Huginn');
+  expect(await heard()).toBe(before);
+  await sounds.click();
+  await expect(sounds).toBeChecked();
+  await say(friend.page, me.username, 'dong');
+  await expect.poll(heard).toBe(before + 1);
 });

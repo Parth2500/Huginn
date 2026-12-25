@@ -53,6 +53,13 @@
   border-radius: var(--radius-s);
   cursor: pointer;
   &.active { background: var(--accent-soft); }
+  /* The avatar fades and the name turns muted; the reason keeps its contrast. */
+  &.disabled {
+    cursor: default;
+    &.active { background: var(--surface-2); }
+    app-avatar { opacity: 0.55; }
+    .name { color: var(--text-2); }
+  }
 }
 
 .who { display: grid; min-width: 0; flex: 1; line-height: 1.3; }

@@ -44,6 +44,9 @@ export class PeopleSearchComponent implements OnInit, OnDestroy {
   private cdr = inject(ChangeDetectorRef);
 
   readonly excludeIds = input<(number | undefined)[]>([]);
+  /** Shown, but not to be picked: `disabledReason` says why. */
+  readonly disabledIds = input<ReadonlySet<number>>(new Set());
+  readonly disabledReason = input('');
   readonly onlineIds = input<Set<number> | null>(null);
   readonly placeholder = input('Search people by username');
   readonly actionLabel = input('Add');
@@ -81,6 +84,10 @@ export class PeopleSearchComponent implements OnInit, OnDestroy {
     return this.state === 'results' && this.visible.length > 0;
   }
 
+  isDisabled(user: IUser): boolean {
+    return this.disabledIds().has(user.Id!);
+  }
+
   ngOnInit(): void {
     this.subscription = this.query.valueChanges
       .pipe(
@@ -108,7 +115,8 @@ export class PeopleSearchComponent implements OnInit, OnDestroy {
           return;
         }
         this.results = users;
-        this.active = 0;
+        // The first person you can pick, so Enter works straight away.
+        this.active = Math.max(0, this.visible.findIndex((u) => !this.isDisabled(u)));
         this.state = !term ? 'idle' : failed ? 'error' : this.visible.length ? 'results' : 'empty';
         this.cdr.markForCheck();
       });
@@ -141,6 +149,9 @@ export class PeopleSearchComponent implements OnInit, OnDestroy {
   }
 
   choose(user: IUser) {
+    if (this.isDisabled(user)) {
+      return;
+    }
     this.pick.emit(user);
     this.query.setValue('');
     this.results = [];

@@ -126,7 +126,7 @@ the development servers first:
 ```
 docker compose up -d postgres
 cd api && pnpm run build
-cd web && pnpm exec playwright install chromium-headless-shell   # once
+cd web && pnpm exec playwright install chromium   # once
 cd web && pnpm run e2e
 ```
 

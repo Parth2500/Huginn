@@ -36,7 +36,15 @@ self.addEventListener('push', (event) => {
     notice = {};
   }
   // A push must always show something, or the browser revokes the permission.
-  event.waitUntil(enqueue(() => show(notice)));
+  event.waitUntil(
+    enqueue(async () => {
+      await show(notice);
+      // No tab is open to keep the installed app's badge up to date, so the push brings the total.
+      if (Number.isInteger(notice.unread)) {
+        await self.navigator?.setAppBadge?.(notice.unread).catch(() => undefined);
+      }
+    }),
+  );
 });
 
 // A hidden tab's `notify`. With any Huginn window visible, you can already see it (ux §5.3).

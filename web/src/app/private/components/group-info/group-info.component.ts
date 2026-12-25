@@ -5,6 +5,8 @@ import {
   ChangeDetectionStrategy,
   Component,
   ElementRef,
+  Injector,
+  afterNextRender,
   computed,
   inject,
   input,
@@ -20,11 +22,14 @@ import { AvatarComponent } from 'src/app/shared/avatar/avatar.component';
 import { IconComponent } from 'src/app/shared/icon/icon.component';
 import { DisplayNamePipe } from 'src/app/shared/pipes/display-name.pipe';
 import { InitialsPipe, TonePipe } from 'src/app/shared/pipes/avatar.pipes';
-import { ToastService } from 'src/app/shared/toast/toast.service';
 import { personName } from '../../helpers/chat-display';
+import { personMatches } from '../../helpers/local-search';
 import { ChatService } from '../../services/chat.service';
 import { squareAvatar } from '../../services/profile.service';
 import { SelectUsersComponent } from '../select-users/select-users.component';
+
+/** Longer member lists get a search field (product-spec.md §4.2). */
+const SEARCHABLE_FROM = 11;
 
 const RANK = { owner: 0, admin: 1, member: 2 };
 
@@ -58,7 +63,7 @@ interface Question {
 })
 export class GroupInfoComponent implements AfterViewInit {
   private readonly chatService = inject(ChatService);
-  private readonly toast = inject(ToastService);
+  private readonly injector = inject(Injector);
   private readonly http = inject(HttpClient);
 
   readonly chat = input.required<Chat>();
@@ -73,9 +78,18 @@ export class GroupInfoComponent implements AfterViewInit {
   readonly adding = signal(false);
   readonly chosen = signal<IUser[]>([]);
   readonly question = signal<Question | null>(null);
+  /** The button that opened the question, to go back to. */
+  private askedFrom: Element | null = null;
   /** Who takes over when the owner leaves. */
   readonly heirId = signal<number | null>(null);
   readonly leaving = signal(false);
+  /**
+   * How the last action went, said inside the dialog: while it's open, screen readers can't reach
+   * the toasts behind it.
+   */
+  readonly outcome = signal<{ text: string; failed: boolean } | null>(null);
+  /** What's typed in the member search. */
+  readonly filter = signal('');
 
   readonly active = computed(() => this.chat().me.status === 'active');
   private readonly role = computed(() => this.chat().me.role);
@@ -98,6 +112,12 @@ export class GroupInfoComponent implements AfterViewInit {
         personName(a).localeCompare(personName(b)),
     );
   });
+  readonly memberIds = computed(() => new Set(this.chat().members.map((m) => m.Id!)));
+  readonly searchable = computed(() => this.chat().members.length >= SEARCHABLE_FROM);
+  readonly shown = computed(() => {
+    const words = this.searchable() ? this.filter().trim() : '';
+    return this.members().filter((m) => personMatches(m, words));
+  });
   readonly others = computed(() => this.members().filter((m) => m.Id !== this.me().Id));
 
   readonly settings = [
@@ -114,36 +134,78 @@ export class GroupInfoComponent implements AfterViewInit {
     return member.Id !== this.me().Id && (this.isOwner() || (this.isAdmin() && member.role === 'member'));
   }
 
-  async act(event: string, data: Record<string, unknown> = {}): Promise<boolean> {
+  /** Closes the native dialog first, so focus goes back to where it was opened from. */
+  dismiss() {
+    this.dialog().nativeElement.close();
+    this.close.emit();
+  }
+
+  /** `done` is read out once it has worked. */
+  async act(event: string, data: Record<string, unknown> = {}, done = ''): Promise<boolean> {
+    const from = document.activeElement;
+    this.outcome.set(null);
     this.busy.set(true);
     const error = await this.chatService.group(event, { ...data, chatId: this.chat().id });
     this.busy.set(false);
-    if (error) {
-      this.toast.error(error);
-    }
+    this.outcome.set({ text: error ?? done, failed: !!error });
+    // The buttons were disabled meanwhile, which takes the focus off them.
+    this.keepFocus(from);
     return !error;
   }
 
+  /** Puts the focus on `target`, or on the member list's title if that has gone. */
+  private keepFocus(target: Element | string | null) {
+    afterNextRender(
+      () => {
+        const dialog = this.dialog().nativeElement;
+        const now = document.activeElement;
+        // Never away from something the person has moved to since.
+        if (!dialog.open || this.question() || (now && now !== document.body && now !== dialog)) {
+          return;
+        }
+        const found = typeof target === 'string' ? dialog.querySelector(target) : target;
+        const usable = found && found !== dialog && dialog.contains(found) ? found : null;
+        const left = dialog.querySelector('#members-title') ?? dialog.querySelector('header button');
+        ((usable ?? left) as HTMLElement).focus();
+      },
+      { injector: this.injector },
+    );
+  }
+
+  setRole(member: ChatMember) {
+    const role = member.role === 'admin' ? 'member' : 'admin';
+    const done = `${personName(member)} is ${role === 'admin' ? 'now' : 'no longer'} an admin.`;
+    void this.act('role', { userId: member.Id, role }, done);
+  }
+
   saveInfo(title: string, description: string) {
-    void this.act('update', { title, description });
+    void this.act('update', { title, description }, 'Group info saved.');
   }
 
   saveSetting(key: string, value: string) {
-    void this.act('settings', { [key]: value as GroupPolicy });
+    void this.act('settings', { [key]: value as GroupPolicy }, 'Setting saved.');
   }
 
   async addChosen() {
-    if (await this.act('add', { userIds: this.chosen().map((u) => u.Id) })) {
-      this.adding.set(false);
+    const people = this.chosen();
+    const done = people.length === 1 ? `${personName(people[0])} was added.` : `${people.length} people were added.`;
+    if (await this.act('add', { userIds: people.map((u) => u.Id) }, done)) {
       this.chosen.set([]);
+      this.stopAdding();
     }
   }
 
+  startAdding() {
+    this.adding.set(true);
+    this.keepFocus('[role=combobox]');
+  }
+
+  stopAdding() {
+    this.adding.set(false);
+    this.keepFocus('.add-members');
+  }
+
   choose(user: IUser) {
-    if (this.chat().members.some((m) => m.Id === user.Id)) {
-      this.toast.show(`${personName(user)} is already in this group.`);
-      return;
-    }
     this.chosen.update((list) => [...list, user]);
   }
 
@@ -152,11 +214,11 @@ export class GroupInfoComponent implements AfterViewInit {
   }
 
   askRemove(member: ChatMember) {
-    this.question.set({
+    this.ask({
       title: `Remove ${personName(member)}?`,
       body: 'They keep the messages they have, and see nothing new.',
       action: 'Remove',
-      run: () => this.act('remove', { userId: member.Id }),
+      run: () => this.act('remove', { userId: member.Id }, `${personName(member)} was removed.`),
     });
   }
 
@@ -165,29 +227,40 @@ export class GroupInfoComponent implements AfterViewInit {
       // Preselect the longest-listed admin.
       this.heirId.set((this.others().find((m) => m.role === 'admin') ?? this.others()[0]).Id!);
       this.leaving.set(true);
+      this.keepFocus('#heir');
       return;
     }
-    this.question.set({
+    this.ask({
       title: `Leave ${this.chat().title}?`,
       body: "You keep the messages you have. You won't get new ones.",
       action: 'Leave group',
-      run: () => this.act('leave'),
+      run: () => this.act('leave', {}, 'You have left the group.'),
     });
   }
 
   async leaveAndTransfer() {
-    if (await this.act('leave', { newOwnerId: this.heirId() })) {
-      this.leaving.set(false);
+    if (await this.act('leave', { newOwnerId: this.heirId() }, 'You have left the group.')) {
+      this.stopLeaving();
     }
   }
 
+  stopLeaving() {
+    this.leaving.set(false);
+    this.keepFocus('.leave');
+  }
+
   askDelete() {
-    this.question.set({
+    this.ask({
       title: `Delete ${this.chat().title} for everyone?`,
       body: 'Every member loses the group and its messages. This cannot be undone.',
       action: 'Delete group',
       run: () => this.act('delete'),
     });
+  }
+
+  ask(question: Question) {
+    this.askedFrom = document.activeElement;
+    this.question.set(question);
   }
 
   async confirm() {
@@ -196,22 +269,30 @@ export class GroupInfoComponent implements AfterViewInit {
     await question?.run();
   }
 
+  cancelQuestion() {
+    this.question.set(null);
+    this.keepFocus(this.askedFrom);
+  }
+
   async choosePhoto(input: HTMLInputElement) {
     const file = input.files?.[0];
     input.value = '';
     if (!file) {
       return;
     }
+    this.outcome.set(null);
     this.busy.set(true);
     try {
       const body = new FormData();
       body.append('avatar', await squareAvatar(file));
       await firstValueFrom(this.http.post(`api/chats/${this.chat().id}/photo`, body));
+      this.outcome.set({ text: 'Photo changed.', failed: false });
     } catch (error) {
       const message = (error as HttpErrorResponse).error?.message;
-      this.toast.error(typeof message === 'string' ? message : "That photo couldn't be uploaded.");
+      this.outcome.set({ text: typeof message === 'string' ? message : "That photo couldn't be uploaded.", failed: true });
     } finally {
       this.busy.set(false);
+      this.keepFocus(input);
     }
   }
 }

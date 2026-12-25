@@ -905,6 +905,12 @@ export class ChatGateway
       userIds,
       openSessions,
     );
+    if (targets.length === 0) {
+      return;
+    }
+    const unread = await this.notifications.unreadTotals(
+      targets.map((target) => target.userId),
+    );
     await Promise.all(
       targets.map(async (target) => {
         const notice = byUser.get(target.userId);
@@ -914,6 +920,7 @@ export class ChatGateway
           title: notice.title,
           body: notice.body,
           sound: notice.sound,
+          unread: unread.get(target.userId) ?? 0,
         });
         if (outcome === 'gone') {
           await this.notifications.forget(target.endpoint);
