@@ -34,6 +34,7 @@ import { IS_MAC } from '../../helpers/shortcuts';
 import { chatPartner, chatTitle, composerNotice, draftTarget, isRequest, personName, systemText } from '../../helpers/chat-display';
 import { RequestActionsComponent } from '../request-actions/request-actions.component';
 import { GroupInfoComponent } from '../group-info/group-info.component';
+import { CallsService } from '../../services/calls.service';
 import { ChatService, ConnectionState } from '../../services/chat.service';
 import { MessagesStore } from '../../state/messages.store';
 import { DraftsStore } from '../../state/drafts.store';
@@ -103,6 +104,7 @@ export type StreamRow =
 })
 export class ChatRoomComponent implements AfterViewInit {
   private chatService = inject(ChatService);
+  readonly calls = inject(CallsService);
   private messagesStore = inject(MessagesStore);
   private outbox = inject(OutboxStore);
   private drafts = inject(DraftsStore);
@@ -220,6 +222,7 @@ export class ChatRoomComponent implements AfterViewInit {
 
   /** Search in this chat (ux-design.md §3.8): the bar replaces the header. */
   readonly search = inject(MessageSearch);
+  readonly canCall = computed(() => !!this.partner() && !this.isDraft() && !this.request() && !this.blocked());
   readonly canSearch = computed(() => !this.isDraft() && !this.request());
   /** The results list: beside the messages on a wide screen, over them on a narrow one. */
   readonly listing = signal(false);
@@ -800,6 +803,13 @@ export class ChatRoomComponent implements AfterViewInit {
     this.selecting.set(false);
     this.picked.set(new Set());
     this.confirmingDelete.set(false);
+  }
+
+  async call() {
+    const error = await this.calls.start(this.partner()!);
+    if (error) {
+      this.toast.error(error);
+    }
   }
 
   /** One message copies as its text; several as "Name, 14:05: text" lines. */

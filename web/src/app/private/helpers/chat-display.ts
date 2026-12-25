@@ -125,7 +125,7 @@ function callText(reason: CallEnd, seconds: number): string {
 }
 
 /** "0:07", "4:05", "1:02:05". */
-function callLength(total: number): string {
+export function callLength(total: number): string {
   const two = (n: number) => String(n).padStart(2, '0');
   const hours = Math.floor(total / 3600);
   const minutes = Math.floor(total / 60) % 60;

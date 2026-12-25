@@ -68,6 +68,12 @@
           </span>
         </div>
       }
+      @if (canCall()) {
+        <button type="button" class="icon-btn" (click)="call()" [disabled]="!!calls.live() || calls.busy()"
+          aria-label="Voice call" title="Voice call">
+          <app-icon name="phone"></app-icon>
+        </button>
+      }
       @if (canSearch()) {
         <button #searchButton type="button" class="icon-btn search-messages" (click)="openSearch()" aria-label="Search in this chat"
           title="Search in this chat">

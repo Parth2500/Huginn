@@ -26,6 +26,7 @@ import { DisplayNamePipe } from '../../../shared/pipes/display-name.pipe';
 import { ChatListComponent } from '../../components/chat-list/chat-list.component';
 import { ChatRoomComponent } from '../../components/chat-room/chat-room.component';
 import { ChatSearchComponent } from '../../components/chat-search/chat-search.component';
+import { CallPanelComponent } from '../../components/call-panel/call-panel.component';
 import { ContactsComponent } from '../../components/contacts/contacts.component';
 import { backStack } from '../../helpers/back-stack';
 import { contacts } from '../../helpers/chat-display';
@@ -34,8 +35,9 @@ import { SettingsComponent, SettingsSection } from '../../components/settings/se
 import { ProfilePanelComponent } from '../../components/profile-panel/profile-panel.component';
 import { NotifyBannerComponent } from '../../components/notify-banner/notify-banner.component';
 import { StartChatComponent } from '../../components/start-chat/start-chat.component';
-import { chatPartner, isHidden, isMuted } from '../../helpers/chat-display';
+import { chatPartner, isHidden, isMuted, personName } from '../../helpers/chat-display';
 import { shortcutOf } from '../../helpers/shortcuts';
+import { CallsService } from '../../services/calls.service';
 import { ChatService } from '../../services/chat.service';
 import { NotificationsService } from '../../services/notifications.service';
 import { ChatsStore } from '../../state/chats.store';
@@ -65,10 +67,12 @@ type Selection = { chatId: number } | { draft: IUser } | null;
     DisplayNamePipe,
     NotifyBannerComponent,
     ContactsComponent,
+    CallPanelComponent,
   ],
 })
 export class DashboardComponent {
   private chatService = inject(ChatService);
+  private calls = inject(CallsService);
   private notifications = inject(NotificationsService);
   private store = inject(ChatsStore);
   private auth = inject(AuthService);
@@ -210,7 +214,10 @@ export class DashboardComponent {
     // Unread total in the tab title.
     effect(() => {
       const total = this.store.totalUnread();
-      this.title.setTitle(total > 0 ? `(${total}) ${APP_TITLE}` : APP_TITLE);
+      const caller = this.calls.phase() === 'incoming' ? this.calls.live()?.peer : undefined;
+      this.title.setTitle(
+        caller ? `${personName(caller)} is calling` : total > 0 ? `(${total}) ${APP_TITLE}` : APP_TITLE,
+      );
       // The installed app's icon badge, where there is one.
       void navigator.setAppBadge?.(total).catch(() => undefined);
     });
@@ -450,6 +457,7 @@ export class DashboardComponent {
   }
 
   async logout() {
+    this.calls.leave();
     const { provider, redirectTo } = await this.auth.logout();
     await this.notifications.stop().catch(() => undefined);
     if (redirectTo) {
@@ -463,6 +471,7 @@ export class DashboardComponent {
 
   /** Signed out here or elsewhere: this account's data leaves the device. */
   private async leave(queryParams: Record<string, string> = {}) {
+    this.calls.leave();
     await this.notifications.stop().catch(() => undefined);
     await this.chatService.signOut();
     void this.router.navigate(['/public/login'], { queryParams });

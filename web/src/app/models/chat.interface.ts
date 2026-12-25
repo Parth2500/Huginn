@@ -49,6 +49,15 @@ export interface ChatMessage {
   deletedById: number | null;
 }
 
+/** A one-to-one audio call, as the server keeps it. */
+export interface Call {
+  id: number;
+  chatId: number;
+  callerId: number;
+  calleeId: number;
+  state: 'ringing' | 'active' | 'ended';
+}
+
 /** The tick on your own message (product-spec.md §3.1). */
 export type MessageStatus = 'pending' | 'stalled' | 'failed' | 'sent' | 'delivered' | 'read' | null;
 

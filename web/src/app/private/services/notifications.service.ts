@@ -205,7 +205,7 @@ export class NotificationsService {
   }
 
   /** A short, quiet blip. Silent until the page has had a gesture, as browsers require. */
-  private beep() {
+  beep(seconds = 0.15, loudness = 0.08) {
     if (typeof AudioContext === 'undefined') {
       return;
     }
@@ -217,11 +217,11 @@ export class NotificationsService {
     const tone = audio.createOscillator();
     const volume = audio.createGain();
     tone.frequency.value = 880;
-    volume.gain.setValueAtTime(0.08, audio.currentTime);
-    volume.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.15);
+    volume.gain.setValueAtTime(loudness, audio.currentTime);
+    volume.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + seconds);
     tone.connect(volume).connect(audio.destination);
     tone.start();
-    tone.stop(audio.currentTime + 0.15);
+    tone.stop(audio.currentTime + seconds);
   }
 
   /** Closes this chat's notification, or all of them. */
