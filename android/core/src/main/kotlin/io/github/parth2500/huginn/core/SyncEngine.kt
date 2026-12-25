@@ -79,6 +79,7 @@ class SyncEngine(
     private val _calls = MutableStateFlow<CallState?>(null)
     /** The call this phone is ringing for or in, if any. Ending clears it; the chat keeps the history line. */
     val calls: StateFlow<CallState?> = _calls
+    private var accepting: Long? = null
     private val _signals = MutableSharedFlow<JsonObject>(extraBufferCapacity = 64)
     /** WebRTC offers, answers and candidates from the other person in [calls]. */
     val signals: SharedFlow<JsonObject> = _signals
@@ -227,7 +228,18 @@ class SyncEngine(
             .mapCatching { decode(Call.serializer(), it.getValue("call")) }
             .fold({ _calls.value = CallState(it, peer, incoming = false); null }, { it.message })
 
-    suspend fun acceptCall(): String? = callRequest("call.accept")
+    /** Answers the ringing call. Only the server's yes to this phone makes it active here: see [callChanged]. */
+    suspend fun acceptCall(): String? {
+        val id = _calls.value?.takeIf { it.incoming }?.call?.id ?: return null
+        accepting = id
+        val reply = transport.request("call.accept", data { put("callId", id) }).mapCatching { decode(Call.serializer(), it.getValue("call")) }
+        accepting = null
+        val current = _calls.value?.takeIf { it.call.id == id } ?: return reply.exceptionOrNull()?.message
+        reply.onSuccess { _calls.value = if (it.state == "ended") null else current.copy(call = it) }
+            // Another phone may have been first, or the call may be over.
+            .onFailure { checkCall() }
+        return reply.exceptionOrNull()?.message
+    }
 
     suspend fun declineCall(): String? = callRequest("call.decline", clear = true)
 
@@ -250,6 +262,12 @@ class SyncEngine(
 
     private fun callChanged(call: Call) {
         val current = _calls.value?.takeIf { it.call.id == call.id } ?: return
+        if (call.state == "active" && current.incoming && current.call.state == "ringing") {
+            // Answered. If this phone is asking to, its reply decides; otherwise another of your phones did,
+            // and this one must stop ringing and never open its microphone.
+            if (accepting != call.id) _calls.value = null
+            return
+        }
         _calls.value = if (call.state == "ended") null else current.copy(call = call)
     }
 

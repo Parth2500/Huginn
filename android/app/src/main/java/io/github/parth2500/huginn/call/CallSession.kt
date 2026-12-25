@@ -12,7 +12,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -136,7 +138,8 @@ class CallSession(context: Context, private val engine: SyncEngine, private val 
 
     private fun onSignal(signal: JsonObject) {
         val peer = connection ?: run { early += signal; return }
-        when (val type = signal["type"]?.jsonPrimitive?.content) {
+        // Not a string: malformed, and dropped like any other type we do not know.
+        when (val type = (signal["type"] as? JsonPrimitive)?.contentOrNull) {
             "offer", "answer" -> {
                 val description = runCatching {
                     SessionDescription(SessionDescription.Type.fromCanonicalForm(type), signal.getValue("sdp").jsonPrimitive.content)

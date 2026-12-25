@@ -1,11 +1,17 @@
 package io.github.parth2500.huginn
 
+import android.app.KeyguardManager
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -27,6 +33,9 @@ import io.github.parth2500.huginn.ui.SignInViewModel
 class MainActivity : ComponentActivity() {
     private val signIn: SignInViewModel by viewModels()
 
+    /** Showing over the lock screen: then only the call is drawn, never the chats behind it. */
+    private var locked by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -41,6 +50,9 @@ class MainActivity : ComponentActivity() {
                 .flatMapLatest { it?.calls ?: flowOf(null) }
                 .distinctUntilChanged { a, b -> (a == null) == (b == null) }
                 .collect { call ->
+                    // Before showing over the lock screen, so the chats are gone by then. It stays set when the
+                    // call ends there, until the phone is unlocked.
+                    if (call != null || !keyguardLocked()) checkLock()
                     setShowWhenLocked(call != null)
                     if (call != null) setTurnScreenOn(true)
                 }
@@ -50,16 +62,40 @@ class MainActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     val session = app.session
                     val engine = app.engine
+                    val pages = rememberSaveableStateHolder()
                     when {
                         session == null -> SignInScreen(signIn)
                         engine != null -> {
-                            Navigation(app, session, engine)
-                            app.callController?.let { CallOverlay(engine, it, session) }
+                            if (!locked) pages.SaveableStateProvider("pages") { Navigation(app, session, engine) }
+                            // A Surface, so touches stop here instead of reaching the chats behind.
+                            app.callController?.let { calls -> if (engine.calls.collectAsState().value != null) Surface(Modifier.fillMaxSize()) { CallOverlay(engine, calls, session) } }
                         }
                     }
                 }
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        checkLock()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        checkLock()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Unlocking over a call only moves the focus; a call that ended on the lock screen keeps the chats hidden.
+        if (!keyguardLocked()) checkLock()
+    }
+
+    private fun keyguardLocked() = getSystemService(KeyguardManager::class.java).isKeyguardLocked
+
+    private fun checkLock() {
+        locked = keyguardLocked() && (application as HuginnApp).engine?.calls?.value != null
     }
 
     override fun onNewIntent(intent: Intent) {

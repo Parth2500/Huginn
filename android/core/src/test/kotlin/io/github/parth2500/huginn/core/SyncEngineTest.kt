@@ -547,15 +547,41 @@ class SyncEngineTest {
         engine.start()
         transport.emit(ServerEvent.CallIncoming(call(), from = maya))
         assertEquals(CallState(call(), maya, incoming = true), engine.calls.value)
-        transport.emit(ServerEvent.CallChanged(call("active")))
-        assertEquals("active", engine.calls.value?.call?.state)
         transport.emit(ServerEvent.CallChanged(call("ended")))
         assertNull(engine.calls.value)
     }
 
+    @Test fun aCallAnsweredOnAnotherPhoneNeverBecomesActiveHere() = engineTest { engine ->
+        val states = mutableListOf<String?>()
+        backgroundScope.launch { engine.calls.collect { states += it?.call?.state } }
+        engine.start()
+        transport.emit(ServerEvent.CallIncoming(call(), from = maya))
+        transport.emit(ServerEvent.CallChanged(call("active")))
+        assertEquals(listOf(null, "ringing", null), states)
+    }
+
+    @Test fun losingTheRaceToAnswerNeverBecomesActiveHere() = engineTest { engine ->
+        val states = mutableListOf<String?>()
+        backgroundScope.launch { engine.calls.collect { states += it?.call?.state } }
+        transport.reply = { event, _ ->
+            when (event) {
+                "call.accept" -> {
+                    transport.emit(ServerEvent.CallChanged(call("active")))
+                    Result.failure(Exception("This call is no longer ringing."))
+                }
+                "call.get" -> ok("call" to call("active").element())
+                else -> ok()
+            }
+        }
+        engine.start()
+        transport.emit(ServerEvent.CallIncoming(call(), from = maya))
+        assertEquals("This call is no longer ringing.", engine.acceptCall())
+        assertEquals(listOf(null, "ringing", null), states)
+    }
+
     @Test fun aCallThatEndedWhileDisconnectedIsGoneAfterReconnecting() = engineTest { engine ->
         cached(0)
-        var state = "active"
+        var state = "ringing"
         transport.reply = { event, _ ->
             when (event) {
                 "sync" -> syncReply(0)
@@ -567,7 +593,7 @@ class SyncEngineTest {
         engine.start()
         transport.emit(ServerEvent.CallIncoming(call(), from = maya))
         transport.emit(ServerEvent.Hello(1, 0))
-        assertEquals("active", engine.calls.value?.call?.state)
+        assertEquals("ringing", engine.calls.value?.call?.state)
         state = "ended"
         transport.emit(ServerEvent.Hello(1, 0))
         assertNull(engine.calls.value)
@@ -613,9 +639,11 @@ class SyncEngineTest {
     @Test fun acceptingAnswersTheCallAndSignalsOfOtherCallsAreIgnored() = engineTest { engine ->
         val signals = mutableListOf<JsonObject>()
         backgroundScope.launch { engine.signals.collect { signals += it } }
+        transport.reply = { event, _ -> if (event == "call.accept") ok("call" to call("active").element()) else ok() }
         engine.start()
         transport.emit(ServerEvent.CallIncoming(call(), from = maya))
         assertNull(engine.acceptCall())
+        assertEquals("active", engine.calls.value?.call?.state)
         assertEquals("5", transport.sent("call.accept").single()["callId"]?.jsonPrimitive?.content)
         transport.emit(ServerEvent.CallSignal(5, json("sdp" to JsonPrimitive("a"))))
         transport.emit(ServerEvent.CallSignal(99, json("sdp" to JsonPrimitive("b"))))

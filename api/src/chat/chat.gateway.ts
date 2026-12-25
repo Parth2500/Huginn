@@ -356,9 +356,17 @@ export class ChatGateway
 
   @SubscribeMessage('call.accept')
   onCallAccept(socket: Socket, request: { callId?: unknown }) {
-    return this.handle(socket, async (user) => ({
-      call: (await this.calls.accept(user.Id, this.callId(request))).call,
-    }));
+    return this.handle(socket, async (user) => {
+      const { call, changed } = await this.calls.accept(
+        user.Id,
+        this.callId(request),
+      );
+      // The phone opens its microphone on this reply, so only the one that answered may get it.
+      if (!changed) {
+        throw new ChatRuleError('This call is no longer ringing.');
+      }
+      return { call };
+    });
   }
 
   @SubscribeMessage('call.decline')

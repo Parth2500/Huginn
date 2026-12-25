@@ -263,6 +263,22 @@ describe('calls', () => {
     });
   });
 
+  it('of two phones that answer, only the first is told it did', async () => {
+    const [a, b] = await Promise.all(['abbot', 'bertha'].map(person));
+    const { cb } = await befriend(a, b);
+    const second = await open(b);
+    const call = await calls.start(a.id, b.id);
+    const answers = await Promise.all(
+      [cb, second].map(({ socket }) =>
+        ask(socket, 'call.accept', { callId: call.id }),
+      ),
+    );
+    expect(answers.filter((r) => r.call?.state === 'active')).toHaveLength(1);
+    expect(
+      answers.filter((r) => r.error === 'This call is no longer ringing.'),
+    ).toHaveLength(1);
+  });
+
   it('a signal reaches the other side only, and only for a live call', async () => {
     const [a, b, c] = await Promise.all(['xan', 'yul', 'zed'].map(person));
     const { ca, cb } = await befriend(a, b);
