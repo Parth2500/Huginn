@@ -38,6 +38,8 @@ class FakeStore : ChatStore {
     val messageMap = MutableStateFlow(mapOf<Long, Message>())
     val pendingMap = MutableStateFlow(mapOf<String, Pending>())
 
+    val plainMap = MutableStateFlow(mapOf<String, Plain>())
+
     override suspend fun <T> transaction(block: suspend () -> T): T = mutex.withLock { block() }
     override suspend fun lastSeq() = seq
     override suspend fun setLastSeq(seq: Long) { this.seq = seq }
@@ -46,6 +48,7 @@ class FakeStore : ChatStore {
     override suspend fun putChats(chats: List<Chat>) { chatMap.value += chats.associateBy { it.id } }
     override suspend fun removeChat(id: Long) {
         chatMap.value -= id
+        plainMap.update { all -> all.filterValues { it.chatId != id } }
         messageMap.value = messageMap.value.filterValues { it.chatId != id }
     }
     override fun messages(chatId: Long): Flow<List<Stored>> = messageMap.map { all -> stored(chatId, all.values) }
@@ -59,9 +62,18 @@ class FakeStore : ChatStore {
         messageMap.value += messages.associateBy { it.id }
         pendingMap.value -= messages.mapNotNull { it.clientMessageId }.toSet()
     }
-    override suspend fun removeMessages(ids: List<Long>) { messageMap.value -= ids.toSet() }
+    override suspend fun removeMessages(ids: List<Long>) {
+        messageMap.value -= ids.toSet()
+        removePlain(ids)
+    }
+    override suspend fun plain(hash: String) = plainMap.value[hash]
+    override suspend fun putPlain(plain: Plain) = plainMap.update { all ->
+        all.filterValues { plain.messageId == null || it.messageId != null || it.clientMessageId != plain.clientMessageId } + (plain.hash to plain)
+    }
+    override suspend fun removePlain(messageIds: List<Long>) = plainMap.update { all -> all.filterValues { it.messageId !in messageIds } }
     override suspend fun clearUpTo(chatId: Long, messageId: Long) {
         messageMap.value = messageMap.value.filterValues { it.chatId != chatId || it.id > messageId }
+        plainMap.update { all -> all.filterValues { it.chatId != chatId || (it.messageId ?: Long.MAX_VALUE) > messageId } }
     }
     override suspend fun removePending(clientMessageId: String) { pendingMap.update { it - clientMessageId } }
     override suspend fun putPending(pending: Pending) { pendingMap.value += pending.clientMessageId to pending }
@@ -75,6 +87,7 @@ class FakeStore : ChatStore {
     override suspend fun wipe() {
         clearSynced()
         pendingMap.value = emptyMap()
+        plainMap.value = emptyMap()
     }
 }
 

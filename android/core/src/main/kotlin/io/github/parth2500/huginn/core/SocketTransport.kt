@@ -13,6 +13,8 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
@@ -40,7 +42,11 @@ class SocketTransport(private val session: Session) : Transport {
         socket = IO.socket(session.server, socketOptions(session)).apply {
             on("hello") { args ->
                 read(args)?.let {
-                    emitEvent(ServerEvent.Hello(it.getValue("protocol").jsonPrimitive.long.toInt(), it.getValue("seq").jsonPrimitive.long))
+                    emitEvent(ServerEvent.Hello(
+                        it.getValue("protocol").jsonPrimitive.long.toInt(),
+                        it.getValue("seq").jsonPrimitive.long,
+                        it["encryption"]?.jsonPrimitive?.booleanOrNull == true,
+                    ))
                 }
             }
             on("update") { args ->
@@ -126,7 +132,7 @@ class SocketTransport(private val session: Session) : Transport {
                         when {
                             reply == null -> failure("Bad reply")
                             reply["ok"]?.jsonPrimitive?.boolean == true -> Result.success(reply)
-                            else -> failure(reply["error"]?.jsonPrimitive?.content ?: "Refused")
+                            else -> Result.failure(Refused(reply["error"]?.jsonPrimitive?.content ?: "Refused", reply["code"]?.jsonPrimitive?.contentOrNull))
                         },
                     )
                 })

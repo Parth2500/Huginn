@@ -6,6 +6,7 @@ import com.wire.crypto.CommitBundle
 import com.wire.crypto.ConversationId
 import com.wire.crypto.CoreCrypto
 import com.wire.crypto.CoreCryptoContext
+import com.wire.crypto.CoreCryptoException
 import com.wire.crypto.Credential
 import com.wire.crypto.CredentialRef
 import com.wire.crypto.Database
@@ -35,7 +36,7 @@ class Encrypted(val ciphertext: ByteArray, val epoch: Long)
 class CommitRefused : Exception("The commit was refused")
 
 /** The keys the server handed out aren't those of the devices it named. Never send to them. */
-class WrongDevices : Exception("The keys don't belong to the expected devices")
+class WrongDevices : Exception("Couldn't confirm this person's keys, so nothing was sent.")
 
 /**
  * This device's MLS state (docs/superpowers/specs/2026-12-15-e2ee-android-design.md), on Wire's
@@ -121,9 +122,9 @@ class MlsClient private constructor(
         }
     }
 
-    /** Joins the group of a welcome. Returns its id. */
-    suspend fun join(welcome: ByteArray): String = transaction { context ->
-        groupIdOf(context.processWelcomeMessage(Welcome(welcome)))
+    /** Joins [groupId] with its welcome. False if the welcome can't be used, or is for another group. */
+    suspend fun join(groupId: String, welcome: ByteArray): Boolean = readable { context ->
+        if (groupIdOf(context.processWelcomeMessage(Welcome(welcome))) != groupId) throw Undo()
     }
 
     /** Joins, or joins again, without being invited: after falling too far behind. */
@@ -154,19 +155,52 @@ class MlsClient private constructor(
 
     /**
      * Decrypts a message and gives it to [save] with the device that really sent it. It can be
-     * decrypted only once, so [save] runs before MLS moves on: if it fails, this can be repeated.
+     * decrypted only once, so [save] runs before MLS moves on: if it fails, its error comes out
+     * and this can be repeated. False if this device can't read the message.
      */
-    suspend fun decrypt(groupId: String, ciphertext: ByteArray, save: suspend (DeviceRef, ByteArray) -> Unit) =
-        transaction { context ->
-            val message = context.decryptMessage(conversation(groupId), ciphertext)
-            check(message is DecryptedMessage.ApplicationMessage) { "Not a message" }
-            save(message.senderClientId.toRef(), message.plaintext)
+    suspend fun decrypt(groupId: String, ciphertext: ByteArray, save: suspend (DeviceRef, ByteArray) -> Unit): Boolean {
+        var failure: Throwable? = null
+        return try {
+            readable { context ->
+                val message = context.decryptMessage(conversation(groupId), ciphertext)
+                if (message !is DecryptedMessage.ApplicationMessage) throw Undo()
+                try {
+                    save(message.senderClientId.toRef(), message.plaintext)
+                } catch (e: Throwable) {
+                    failure = e
+                    throw e
+                }
+            }
+        } catch (e: Exception) {
+            throw failure ?: e
         }
+    }
 
-    /** Applies someone else's commit. */
-    suspend fun apply(groupId: String, commit: ByteArray) = transaction { context ->
-        val message = context.decryptMessage(conversation(groupId), commit)
-        check(message is DecryptedMessage.Commit) { "Not a commit" }
+    /** Applies someone else's commit. False if this device can't follow it. */
+    suspend fun apply(groupId: String, commit: ByteArray): Boolean = readable { context ->
+        if (context.decryptMessage(conversation(groupId), commit) !is DecryptedMessage.Commit) throw Undo()
+    }
+
+    /** False when MLS itself says no. Anything else, like a full disk, is thrown: it may pass. */
+    private suspend fun readable(block: suspend (CoreCryptoContext) -> Unit): Boolean {
+        var refused = false
+        return try {
+            transaction { context ->
+                try {
+                    block(context)
+                } catch (e: CoreCryptoException.Mls) {
+                    refused = true
+                    throw e
+                } catch (e: Undo) {
+                    refused = true
+                    throw e
+                }
+            }
+            true
+        } catch (e: Exception) {
+            if (!refused) throw e
+            false
+        }
     }
 
     /**
@@ -204,15 +238,24 @@ class MlsClient private constructor(
 
     private fun Throwable.causedByUndo() = generateSequence(this) { it.cause }.any { it is Undo }
 
+    /** An error of [send] comes out as it was, instead of wrapped by the library. */
     private suspend fun commit(send: suspend (Handshake) -> Boolean, block: suspend (CoreCryptoContext) -> Unit) {
         var refused = false
+        var failure: Throwable? = null
         lock.withLock {
-            deliver = { handshake -> send(handshake).also { refused = !it } }
+            deliver = { handshake ->
+                try {
+                    send(handshake).also { refused = !it }
+                } catch (e: Throwable) {
+                    failure = e
+                    throw e
+                }
+            }
             try {
                 crypto.transaction(block)
             } catch (e: Exception) {
                 if (refused) throw CommitRefused()
-                throw e
+                throw failure ?: e
             } finally {
                 deliver = null
             }

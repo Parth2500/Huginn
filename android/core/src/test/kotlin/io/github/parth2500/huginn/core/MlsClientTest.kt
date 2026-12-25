@@ -27,7 +27,7 @@ class MlsClientTest {
 
     private suspend fun MlsClient.read(ciphertext: ByteArray): Pair<DeviceRef, String> {
         var got: Pair<DeviceRef, String>? = null
-        decrypt(group, ciphertext) { from, text -> got = from to text.decodeToString() }
+        assertTrue(decrypt(group, ciphertext) { from, text -> got = from to text.decodeToString() })
         return got!!
     }
 
@@ -37,7 +37,7 @@ class MlsClientTest {
         val b = open(bo)
         lateinit var made: Handshake
         a.create(group, mapOf(bo to b.keyPackages(1).single())) { made = it; true }
-        assertEquals(group, b.join(made.welcome!!))
+        assertTrue(b.join(group, made.welcome!!))
         return Triple(a, b, made)
     }
 
@@ -92,17 +92,18 @@ class MlsClientTest {
     @Test fun aMessageThatWasNotSavedCanBeReadAgain() = runBlocking {
         val (a, b) = chat()
         val sent = a.encrypt(group, "once".encodeToByteArray()).ciphertext
-        assertThrows(Exception::class.java) { runBlocking { b.decrypt(group, sent) { _, _ -> error("disk full") } } }
+        val full = assertThrows(IllegalStateException::class.java) { runBlocking { b.decrypt(group, sent) { _, _ -> error("disk full") } } }
+        assertEquals("disk full", full.message)
         assertEquals(ann to "once", b.read(sent))
-        assertThrows(Exception::class.java) { runBlocking { b.read(sent) } }
-        Unit
+        assertEquals(false, b.decrypt(group, sent) { _, _ -> })
     }
 
     @Test fun aDeviceThatFellBehindJoinsAgain() = runBlocking {
         val (a, b) = chat()
         // The server took this commit, but Bo's phone never heard back and forgot it.
         lateinit var latest: Handshake
-        runCatching { b.refresh(group) { latest = it; error("the app was closed") } }
+        val lost = assertThrows(IllegalStateException::class.java) { runBlocking { b.refresh(group) { latest = it; error("the app was closed") } } }
+        assertEquals("the app was closed", lost.message)
         a.apply(group, latest.commit)
         lateinit var again: Handshake
         b.rejoin(group, latest.groupInfo) { again = it; true }
