@@ -80,6 +80,15 @@ export class MlsService {
     const welcome = deviceIds.length
       ? bytesOf(input?.welcome, MAX_HANDSHAKE_BYTES, 'welcome')
       : null;
+    // Before the transaction: it uses a connection of its own.
+    if (
+      Number.isInteger(otherId) &&
+      (await this.chats.hasBlocked(userId, otherId))
+    ) {
+      throw new ChatRuleError(
+        'You blocked this person. Unblock them to send a message.',
+      );
+    }
     return this.dataSource.transaction(async (manager) => {
       const deviceId = await this.deviceOf(sessionId, manager);
       if (
@@ -88,11 +97,7 @@ export class MlsService {
       ) {
         throw new ChatRuleError("That person couldn't be found.");
       }
-      if (await this.chats.hasBlocked(userId, otherId)) {
-        throw new ChatRuleError(
-          'You blocked this person. Unblock them to send a message.',
-        );
-      }
+      const contacts = await this.chats.sharesChat(manager, userId, otherId);
       const { chat, created } =
         otherId === userId
           ? await this.chats.findOrCreateSelf(manager, userId)
@@ -132,7 +137,8 @@ export class MlsService {
         await manager.update(
           ChatMember,
           { chatId: chat.id, userId: otherId },
-          { hiddenAt: () => 'now()' },
+          // Making the chat alone must not turn a stranger into a contact.
+          { hiddenAt: () => 'now()', ...(!contacts && { status: 'request' }) },
         );
       }
       const people = [...new Set(added.map((d) => d.userId))];

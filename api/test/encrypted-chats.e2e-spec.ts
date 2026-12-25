@@ -195,6 +195,43 @@ describe('encrypted chats', () => {
     });
   });
 
+  it('sends an edit once, also to someone who has not accepted yet', async () => {
+    const [sue, tom] = [await person('mls.sue'), await person('mls.tom')];
+    const { chat } = await create(sue, tom);
+    const { message } = await send(sue, chat.id, {
+      ciphertext: bytes(),
+      epoch: 1,
+    });
+    const edit = {
+      messageId: message.id,
+      ciphertext: bytes(),
+      epoch: 1,
+    };
+    expect((await ask(sue.socket, 'message.edit', edit)).ok).toBe(true);
+    // The answer got lost, the keys changed, and the phone asks again.
+    await commit(sue, chat.id, 1);
+    expect((await ask(sue.socket, 'message.edit', edit)).ok).toBe(true);
+    const edits = (await synced(tom)).filter(
+      (u) => u.type === 'message.edited',
+    );
+    expect(edits.map((u) => u.data.message.ciphertext)).toEqual([
+      edit.ciphertext,
+    ]);
+  });
+
+  it('makes nobody a contact before the first message, even with requests off', async () => {
+    const [uma, viv] = [await person('mls.uma'), await person('mls.viv')];
+    await ask(viv.socket, 'settings.update', { messageRequests: false });
+    const { chat } = await create(uma, viv);
+    expect(chat.me.awaitingAcceptance).toBe(true);
+    const status = async () =>
+      (await ask(viv.socket, 'chat.get', { chatId: chat.id })).chat.me.status;
+    expect(await status()).toBe('request');
+    await send(uma, chat.id, { ciphertext: bytes(), epoch: 1 });
+    expect(await status()).toBe('active');
+    expect(await chatIds(viv, 'main')).toEqual([chat.id]);
+  });
+
   it('accepts one commit per epoch, and tells everyone in order', async () => {
     const [fay, gus] = [await person('mls.fay'), await person('mls.gus')];
     const { chat } = await create(fay, gus);
@@ -273,6 +310,7 @@ describe('encrypted chats', () => {
   it('looks the same to someone who was blocked as a person without keys', async () => {
     const [lee, mia] = [await person('mls.lee'), await person('mls.mia')];
     await ask(mia.socket, 'user.block', { userId: lee.id });
+    expect((await create(mia, lee)).error).toContain('You blocked this person');
     expect((await create(lee, mia)).ok).toBe(false);
     expect(
       (
@@ -321,6 +359,7 @@ describe('encrypted chats', () => {
     const push = await pushed(small);
     expect(push).toMatchObject({ title: 'mls.ola', ciphertext: small });
     expect(push.body).toBeUndefined();
+    expect(Number(push.seq)).toBeGreaterThan(0);
     expect((await pushed(bytes(4000))).ciphertext).toBeUndefined();
   });
 

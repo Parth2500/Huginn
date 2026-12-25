@@ -990,6 +990,16 @@ export class ChatsService {
     };
   }
 
+  /** A first message: people who turned message requests off get the chat straight away. */
+  async skipRequests(manager: EntityManager, chatId: number, senderId: number) {
+    await manager.query(
+      `UPDATE chat_member m SET status = 'active' FROM user_settings s
+        WHERE m."chatId" = $1 AND m."userId" <> $2 AND m.status = 'request'
+          AND s."userId" = m."userId" AND s."messageRequests" = false`,
+      [chatId, senderId],
+    );
+  }
+
   /** Creates a group with its creator as owner, and tells every member (`chat.new`). */
   async createGroup(
     creatorId: number,
@@ -1360,7 +1370,7 @@ export class ChatsService {
   }
 
   /** Whether two people are in an active chat together (they are contacts). */
-  private async sharesChat(manager: EntityManager, a: number, b: number) {
+  async sharesChat(manager: EntityManager, a: number, b: number) {
     const rows: unknown[] = await manager.query(
       `SELECT 1 FROM chat_member x JOIN chat_member y ON y."chatId" = x."chatId"
         WHERE x."userId" = $1 AND y."userId" = $2 AND x.status = 'active' AND y.status = 'active' LIMIT 1`,

@@ -697,7 +697,7 @@ export class ChatGateway
           }
         }
         if (!result.duplicate) {
-          void this.notify(result.message);
+          void this.notify(result.message, result.updates);
         }
         return { message: result.message, chatId: result.chatId };
       }),
@@ -1245,7 +1245,7 @@ export class ChatGateway
    * no Huginn tab open gets a Web Push instead, so each device hears once. Runs after the send is
    * acknowledged; a failure here never fails the send.
    */
-  private async notify(message: MessageDto) {
+  private async notify(message: MessageDto, updates: Addressed[]) {
     try {
       const notices = await this.notifications.noticesFor(message);
       if (notices.length === 0) {
@@ -1269,7 +1269,16 @@ export class ChatGateway
       // Each channel is optional on its own.
       await Promise.all([
         this.webPush(userIds, openSessions, byUser),
-        this.devicePush(userIds, openSessions, byUser),
+        this.devicePush(
+          userIds,
+          openSessions,
+          byUser,
+          new Map(
+            updates
+              .filter((u) => u.update.type === 'message.new')
+              .map((u) => [u.userId, u.update.seq]),
+          ),
+        ),
       ]);
     } catch (error) {
       this.logger.error(
@@ -1318,6 +1327,7 @@ export class ChatGateway
     userIds: number[],
     openSessions: string[],
     byUser: Map<number, Notice>,
+    seqs: Map<number, number>,
   ) {
     if (!this.devices.enabled) {
       return;
@@ -1335,7 +1345,12 @@ export class ChatGateway
           ...(notice.body !== null ? { body: notice.body } : {}),
         };
         // The phone decrypts the preview itself. Too long for a push: it says "New message".
-        const withPreview = { ...data, ciphertext: notice.ciphertext };
+        // `seq` tells it whether earlier updates are missing, which it has to decrypt first.
+        const withPreview = {
+          ...data,
+          ciphertext: notice.ciphertext,
+          seq: `${seqs.get(userId)}`,
+        };
         const outcome = await this.devices.send(
           token,
           notice.ciphertext &&

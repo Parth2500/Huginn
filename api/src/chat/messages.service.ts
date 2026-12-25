@@ -141,6 +141,9 @@ export class MessagesService {
       createdChat ||=
         encrypted &&
         !(await manager.exists(Message, { where: { chatId, kind: 'text' } }));
+      if (encrypted && createdChat) {
+        await this.chatsService.skipRequests(manager, chatId, input.senderId);
+      }
       // In a direct chat, people who blocked the sender get nothing: the message is stored (the
       // sender keeps their copy, with one tick) but hidden for them and never delivered.
       const blockers = direct
@@ -317,6 +320,20 @@ export class MessagesService {
         'encrypt',
       );
     }
+  }
+
+  /**
+   * Everyone an encrypted message goes to, also while the chat is still a request: they have to
+   * decrypt each one in turn, and can't load a missed one later.
+   */
+  private async receiverIds(
+    manager: EntityManager,
+    chatId: number,
+    senderId: number,
+  ) {
+    const ids = await this.chatsService.recipientIds(chatId, manager);
+    const blockers = await this.chatsService.blockersOf(manager, senderId, ids);
+    return ids.filter((id) => !blockers.has(id));
   }
 
   /** An encrypted chat takes only ciphertext, from its current epoch; any other chat only text. */
@@ -506,8 +523,16 @@ export class MessagesService {
       }
       // The same lock as sending and commits, so the epoch can't change underneath.
       await this.chatsService.lockChats(manager, [message.chatId]);
-      await this.checkContent(manager, message.chatId, content);
-      const changed = !!content.ciphertext || content.text !== message.body;
+      const [current] = await manager.find(Message, {
+        where: { id: messageId },
+        select: { id: true, body: true, ciphertext: true },
+      });
+      // Announced twice, an encrypted edit couldn't be decrypted the second time.
+      const changed = content.ciphertext
+        ? !current.ciphertext?.equals(content.ciphertext)
+        : content.text !== current.body;
+      const encrypted =
+        changed && (await this.checkContent(manager, message.chatId, content));
       if (changed) {
         await manager.update(
           Message,
@@ -525,10 +550,9 @@ export class MessagesService {
           relations: { sender: true, replyTo: true },
         }),
       ]);
-      const memberIds = await this.chatsService.activeMemberIds(
-        message.chatId,
-        manager,
-      );
+      const memberIds = encrypted
+        ? await this.receiverIds(manager, message.chatId, userId)
+        : await this.chatsService.activeMemberIds(message.chatId, manager);
       const updates = !changed
         ? []
         : await this.updatesService.append(
