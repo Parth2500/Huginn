@@ -27,6 +27,7 @@ import { ChatListComponent } from '../../components/chat-list/chat-list.componen
 import { ChatRoomComponent } from '../../components/chat-room/chat-room.component';
 import { ChatSearchComponent } from '../../components/chat-search/chat-search.component';
 import { CallPanelComponent } from '../../components/call-panel/call-panel.component';
+import { CallsComponent } from '../../components/calls/calls.component';
 import { ContactsComponent } from '../../components/contacts/contacts.component';
 import { backStack } from '../../helpers/back-stack';
 import { contacts } from '../../helpers/chat-display';
@@ -68,6 +69,7 @@ type Selection = { chatId: number } | { draft: IUser } | null;
     NotifyBannerComponent,
     ContactsComponent,
     CallPanelComponent,
+    CallsComponent,
   ],
 })
 export class DashboardComponent {
@@ -90,8 +92,8 @@ export class DashboardComponent {
   readonly creating = signal(false);
   /** The phone's "New message" screen. */
   readonly composing = signal(false);
-  /** Which list the sidebar holds; only the phone's tab bar changes it. */
-  readonly tab = signal<'chats' | 'people'>('chats');
+  /** Which list the sidebar holds. */
+  readonly tab = signal<'chats' | 'calls' | 'people'>('chats');
   readonly unread = this.store.totalUnread;
   readonly people = computed(() => contacts(this.chats(), this.user()));
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -158,7 +160,7 @@ export class DashboardComponent {
 
   /** How many screens the phone's back button has to close before it leaves the app. */
   private readonly backDepth = computed(() => {
-    const people = this.tab() === 'people' ? 1 : 0;
+    const people = this.tab() !== 'chats' ? 1 : 0;
     const screen = (this.detailOpen() ? 1 : 0) + (this.settingsOpen() && this.settingsSection() ? 1 : 0);
     const group = this.creating() ? this.createRoom() : undefined;
     // The name step, and a spare for a group with picks, which asks before it closes.
@@ -275,7 +277,8 @@ export class DashboardComponent {
     }
     event.preventDefault();
     if (shortcut === 'search') {
-      this.chatSearch()?.focus();
+      this.tab.set('chats');
+      afterNextRender(() => this.chatSearch()?.focus(), { injector: this.injector });
     } else if (shortcut === 'new') {
       this.openCompose();
     } else if (shortcut === 'mute') {
@@ -336,10 +339,12 @@ export class DashboardComponent {
     this.selection.set(null);
   }
 
-  showTab(tab: 'chats' | 'people') {
+  showTab(tab: 'chats' | 'calls' | 'people') {
     this.closePanels();
-    // The tab bar only shows over a list or your profile, so nothing should stay open behind it.
-    this.selection.set(null);
+    if (this.phone.matches) {
+      // There the tab bar only shows over a list or your profile, so nothing should stay open behind it.
+      this.selection.set(null);
+    }
     this.chatSearch()?.clear();
     this.tab.set(tab);
     if (this.router.url.includes('profile')) {

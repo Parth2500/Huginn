@@ -396,6 +396,14 @@ export class ChatGateway
     });
   }
 
+  /** Your call history, newest first. */
+  @SubscribeMessage('calls.list')
+  onCallsList(socket: Socket) {
+    return this.handle(socket, async (user) => ({
+      calls: await this.calls.history(user.Id),
+    }));
+  }
+
   /** Where to relay the voice: only for someone in a call, so the relay isn't open to everyone. */
   @SubscribeMessage('call.ice')
   onCallIce(socket: Socket) {

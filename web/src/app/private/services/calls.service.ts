@@ -1,5 +1,5 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
-import { Call } from 'src/app/models/chat.interface';
+import { Call, PastCall } from 'src/app/models/chat.interface';
 import { IUser } from 'src/app/models/user.interface';
 import { ChatsStore } from '../state/chats.store';
 import { ChatService } from './chat.service';
@@ -86,6 +86,12 @@ export class CallsService {
     window.addEventListener('pagehide', () => this.leave());
   }
 
+  /** The calls you made and got, newest first; null when they couldn't load. */
+  async history(): Promise<PastCall[] | null> {
+    const result = await this.socket.request<{ calls: PastCall[] }>('calls.list');
+    return result.ok ? result.calls : null;
+  }
+
   /** Rings someone. Returns why not, or null once it is ringing. */
   async start(peer: IUser): Promise<string | null> {
     if (this.live() || this.busy()) {
@@ -120,8 +126,12 @@ export class CallsService {
         return result.ok ? null : result.error;
       }
       if (!result.ok) {
-        void this.check(); // answered elsewhere, or over
-        return result.error === 'offline' ? OFFLINE : result.error;
+        if (result.error === 'offline') {
+          void this.check();
+          return OFFLINE;
+        }
+        this.clear(); // answered elsewhere, or over
+        return result.error;
       }
       this.microphone = microphone;
       this.move(live!, result.call);

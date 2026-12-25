@@ -1,5 +1,5 @@
 import { Page, expect, test } from '@playwright/test';
-import { DESKTOP, Person, befriend, join, openApp, reload } from './helpers';
+import { DESKTOP, Person, befriend, join, openApp, openSettings, reload } from './helpers';
 
 /** One-to-one audio calls between real browsers, with Chromium's beeping fake microphone. */
 
@@ -139,4 +139,48 @@ test('when the relay can’t be asked for, the call fails instead of connecting 
   await expect(panel(a.page)).toContainText("Couldn't reach the server");
   expect(await a.page.evaluate(() => (window as unknown as { seen: { peers: unknown[] } }).seen.peers.length)).toBe(0);
   await expect(panel(b.page)).toHaveCount(0, { timeout: 10_000 });
+});
+
+test('the Calls tab lists calls, filters missed ones and calls back; New call lists your contacts', async ({ browser }) => {
+  const [a, b] = await friends(browser);
+  await b.page.locator('.room-list .room').first().click();
+  await button(b.page, 'Voice call').click();
+  await expect(panel(a.page)).toBeVisible();
+  await button(b.page, 'Cancel').click();
+  await expect(panel(a.page)).toHaveCount(0);
+
+  const sections = (page: Page) => page.getByRole('navigation', { name: 'Sections' });
+  const recent = (page: Page) => page.getByRole('list', { name: 'Recent calls' }).getByRole('listitem');
+  // On a phone the bar hides behind an open chat; on a desktop there is no such arrow.
+  const back = button(a.page, 'Back to chats');
+  if (await back.isVisible()) {
+    await back.click();
+  }
+  await sections(a.page).getByRole('button', { name: 'Calls' }).click();
+  await expect(recent(a.page)).toHaveCount(1);
+  await expect(recent(a.page)).toContainText('Missed · today at');
+  await button(a.page, `Call ${b.username}`).click();
+  await button(b.page, 'Decline').click();
+  await expect(recent(a.page)).toHaveCount(2);
+  await expect(recent(a.page).first()).toContainText('Outgoing');
+  await button(a.page, 'Missed').click();
+  await expect(recent(a.page)).toHaveCount(1);
+
+  await button(a.page, 'New call').click();
+  await a.page.getByRole('list', { name: 'People you can call' }).getByRole('button', { name: b.username }).click();
+  await expect(panel(b.page)).toContainText('Incoming voice call');
+  await button(a.page, 'Cancel').click();
+  await expect(panel(b.page)).toHaveCount(0);
+});
+
+test('Who can call me set to Nobody refuses the call', async ({ browser }) => {
+  const [a, b] = await friends(browser);
+  await openSettings(b.page, 'Privacy');
+  await b.page.getByRole('group', { name: 'Who can call me' }).getByRole('radio', { name: 'Nobody' }).click();
+  await reload(b.page);
+  await openSettings(b.page, 'Privacy');
+  await expect(b.page.getByRole('group', { name: 'Who can call me' }).getByRole('radio', { name: 'Nobody' })).toBeChecked();
+  await button(a.page, 'Voice call').click();
+  await expect(a.page.getByText("Can't call this person.")).toBeVisible();
+  await expect(panel(b.page)).toHaveCount(0);
 });

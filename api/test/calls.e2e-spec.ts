@@ -364,6 +364,36 @@ describe('calls', () => {
     });
   });
 
+  it('lists your calls from your side, until you clear the chat', async () => {
+    const [a, b, c] = await Promise.all(['ivo', 'jud', 'kip'].map(person));
+    const { ca, cb, chatId } = await befriend(a, b);
+    const first = await ask(ca.socket, 'call.start', { userId: b.id });
+    const during = await ask(ca.socket, 'calls.list', {});
+    expect(during.calls).toEqual([]);
+    await ask(cb.socket, 'call.accept', { callId: first.call.id });
+    await ask(ca.socket, 'call.end', { callId: first.call.id });
+    const second = await ask(ca.socket, 'call.start', { userId: b.id });
+    await ask(ca.socket, 'call.end', { callId: second.call.id });
+
+    const mine = await ask(ca.socket, 'calls.list', {});
+    expect(mine.calls).toMatchObject([
+      { id: second.call.id, chatId, way: 'out', person: { Id: b.id } },
+      { id: first.call.id, chatId, way: 'out', person: { Id: b.id } },
+    ]);
+    const theirs = await ask(cb.socket, 'calls.list', {});
+    expect(theirs.calls).toMatchObject([
+      { id: second.call.id, way: 'missed', person: { Id: a.id } },
+      { id: first.call.id, way: 'in', person: { Id: a.id } },
+    ]);
+    expect(theirs.calls[0].person).not.toHaveProperty('email');
+    const cc = await open(c);
+    expect((await ask(cc.socket, 'calls.list', {})).calls).toEqual([]);
+
+    await ask(cb.socket, 'chat.state', { chatIds: [chatId], clear: true });
+    expect((await ask(cb.socket, 'calls.list', {})).calls).toEqual([]);
+    expect((await ask(ca.socket, 'calls.list', {})).calls).toHaveLength(2);
+  });
+
   it('a call both phones walk away from ends as failed', async () => {
     const [a, b] = await Promise.all(['gil', 'hub'].map(person));
     const { ca, cb } = await befriend(a, b);

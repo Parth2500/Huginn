@@ -1,6 +1,9 @@
 import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Subject } from 'rxjs';
 import { DataSource, EntityManager, In, Not } from 'typeorm';
+import { IPublicUser, toPublicUser } from 'src/user/entities/user.interface';
+import { User } from 'src/user/entities/user.entity';
+import { withPhotoPrivacy } from 'src/user/photo-privacy';
 import { toMessageDtos } from './chat.mappers';
 import { SystemEvent, UpdatePayload } from './chat.types';
 import { ChatRuleError, ChatsService } from './chats.service';
@@ -20,6 +23,16 @@ export interface CallDto {
   startedAt: string;
   answeredAt: string | null;
   endedAt: string | null;
+}
+
+/** One line of someone's call history, from their side. */
+export interface PastCallDto {
+  id: number;
+  chatId: number;
+  person: IPublicUser;
+  way: 'out' | 'in' | 'missed';
+  at: string;
+  seconds: number;
 }
 
 /** What the gateway publishes when a call moves on: the call, and the history line if it ended. */
@@ -77,6 +90,54 @@ export class CallsService implements OnModuleInit, OnModuleDestroy {
   async get(callId: number): Promise<CallDto | null> {
     const call = await this.dataSource.manager.findOneBy(Call, { id: callId });
     return call ? toCallDto(call) : null;
+  }
+
+  /** The newest calls someone made and got, without those in history they cleared or deleted. */
+  async history(userId: number): Promise<PastCallDto[]> {
+    // shortcut: the newest 100, add paging when someone needs older ones.
+    const ids: { id: number }[] = await this.dataSource.query(
+      `SELECT c.id FROM call c
+         JOIN chat_member m ON m."chatId" = c."chatId" AND m."userId" = $1
+         LEFT JOIN message cleared ON cleared.id = m."clearedBeforeMessageId"
+        WHERE (c."callerId" = $1 OR c."calleeId" = $1) AND c.state = 'ended'
+          AND c."endedAt" > COALESCE(cleared."createdAt", '-infinity')
+        ORDER BY c.id DESC LIMIT 100`,
+      [userId],
+    );
+    const { manager } = this.dataSource;
+    const calls = await manager.find(Call, {
+      where: { id: In(ids.map((row) => row.id)) },
+      order: { id: 'DESC' },
+    });
+    const other = (call: Call) =>
+      call.callerId === userId ? call.calleeId : call.callerId;
+    const users = await withPhotoPrivacy(
+      this.dataSource,
+      await manager.findBy(User, { Id: In(calls.map(other)) }),
+      userId,
+    );
+    return calls.flatMap((call) => {
+      const person = users.find((u) => u.Id === other(call));
+      if (!person) {
+        return [];
+      }
+      const way =
+        call.callerId === userId
+          ? ('out' as const)
+          : call.reason === 'missed'
+            ? ('missed' as const)
+            : ('in' as const);
+      return {
+        id: call.id,
+        chatId: call.chatId,
+        person: toPublicUser(person),
+        way,
+        at: call.startedAt.toISOString(),
+        seconds: call.answeredAt
+          ? Math.floor((+call.endedAt - +call.answeredAt) / 1000)
+          : 0,
+      };
+    });
   }
 
   /** Rings someone. Every refusal reads the same, so the caller can't tell which rule applied. */

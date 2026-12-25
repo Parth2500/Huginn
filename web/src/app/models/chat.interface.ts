@@ -58,6 +58,16 @@ export interface Call {
   state: 'ringing' | 'active' | 'ended';
 }
 
+/** One line of your call history. */
+export interface PastCall {
+  id: number;
+  chatId: number;
+  person: IUser;
+  way: 'out' | 'in' | 'missed';
+  at: string;
+  seconds: number;
+}
+
 /** The tick on your own message (product-spec.md §3.1). */
 export type MessageStatus = 'pending' | 'stalled' | 'failed' | 'sent' | 'delivered' | 'read' | null;
 
@@ -200,6 +210,7 @@ export interface Settings extends NotificationSettings {
   lastSeenVisibility: Visibility;
   photoVisibility: Visibility;
   groupAddPolicy: 'everyone' | 'contacts';
+  callPolicy: 'everyone' | 'contacts' | 'nobody';
   /** Archived chats stay archived when a new message arrives. */
   keepArchived: boolean;
   enterToSend: boolean;

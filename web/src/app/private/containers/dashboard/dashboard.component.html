@@ -1,6 +1,6 @@
 <app-call-panel />
 <div class="shell" [class.detail-open]="detailOpen()" [class.on-you]="settingsOpen()"
-    [class.tab-people]="tab() === 'people'"
+    [class.tab-other]="tab() !== 'chats'"
     [class.empty-start]="emptyStart()"
     [class.searching]="searching()">
     <aside class="sidebar" aria-label="Chats">
@@ -26,6 +26,11 @@
           </button>
           <app-contacts [chats]="chats()" [me]="user()" [onlineIds]="onlineIds()" [byPresence]="true"
             (pick)="openPerson($event)" />
+        </section>
+      }
+      @if (tab() === 'calls') {
+        <section class="people" aria-label="Calls">
+          <app-calls [chats]="chats()" [me]="user()" (openChat)="openGroup($event)" />
         </section>
       }
       <app-notify-banner [hasChats]="chats().length > 0" />
@@ -106,11 +111,15 @@
           <span class="dot tabular" [attr.aria-label]="unread() + ' unread'">{{ unread() > 99 ? '99+' : unread() }}</span>
         }
       </button>
+      <button type="button" (click)="showTab('calls')" [attr.aria-current]="!settingsOpen() && tab() === 'calls' ? 'page' : null">
+        <app-icon name="phone" />
+        <span>Calls</span>
+      </button>
       <button type="button" (click)="showTab('people')" [attr.aria-current]="!settingsOpen() && tab() === 'people' ? 'page' : null">
         <app-icon name="users" />
         <span>People</span>
       </button>
-      <button type="button" (click)="openSettings()" [attr.aria-current]="settingsOpen() ? 'page' : null">
+      <button type="button" class="you" (click)="openSettings()" [attr.aria-current]="settingsOpen() ? 'page' : null">
         <app-avatar [user]="user()" size="xs" />
         <span>You</span>
       </button>
