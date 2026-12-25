@@ -8,8 +8,8 @@ sealed interface ServerEvent {
     data class Live(val update: Update) : ServerEvent
     /** Someone's name or photo changed; not numbered, so never replayed. */
     data class UserUpdated(val user: User) : ServerEvent
-    /** Who is online: never replayed. [replace] is the list sent on connecting. */
-    data class Presence(val ids: List<Long>, val online: Boolean, val replace: Boolean = false) : ServerEvent
+    /** Someone you watch came or went; never replayed. */
+    data class Presence(val userId: Long, val presence: io.github.parth2500.huginn.core.Presence) : ServerEvent
     /** Your settings changed, here or on another device. */
     data class SettingsChanged(val settings: Privacy) : ServerEvent
     /** Whose presence you may see changed (a new contact, a block, a setting): ask again. */

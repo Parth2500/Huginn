@@ -6,6 +6,7 @@ import android.os.SystemClock
 import io.github.parth2500.huginn.core.CallState
 import androidx.core.content.ContextCompat
 import io.github.parth2500.huginn.core.IceServer
+import io.github.parth2500.huginn.core.isQuiet
 import io.github.parth2500.huginn.core.personName
 import io.github.parth2500.huginn.core.SyncEngine
 import kotlinx.coroutines.CoroutineScope
@@ -49,10 +50,12 @@ class CallController(
     private var follow: Job? = null
     private var ringLimit: Job? = null
     // Asked for as soon as a call rings, so it is in hand before the voice has to start.
-    private var relays: Deferred<List<IceServer>>? = null
+    private var relays: Deferred<List<IceServer>?>? = null
 
     init {
         scope.launch { engine.calls.collect(::onCall) }
+        // Do not disturb may only be known, or change, once it already rings.
+        scope.launch { engine.settings.collect { ringHere(engine.calls.value) } }
     }
 
     fun setMuted(on: Boolean) {
@@ -69,19 +72,21 @@ class CallController(
     fun foregroundChanged() {
         val call = engine.calls.value ?: return
         ringHere(call)
-        if (!foreground() && rings(call)) showRinging(context, call.call.id, personName(call.peer), fullScreen = false)
+        if (!foreground() && rings(call) && !isQuiet(engine.settings.value)) {
+            showRinging(context, call.call.id, shownName(call), fullScreen = false)
+        }
     }
+
+    /** What a notification may call them: null with previews off, or while that isn't known. */
+    private fun shownName(call: CallState) = personName(call.peer).takeIf { engine.settings.value?.notifyPreviews == true }
 
     private fun rings(call: CallState?) = call != null && call.incoming && call.call.state == "ringing"
 
-    /** In the background a notification rings instead; this is for the app being open. */
+    /** In the background a notification rings instead; this is for the app being open. Silent in do not disturb. */
     private fun ringHere(call: CallState?) {
-        if (rings(call) && foreground()) {
-            ringer.start()
-            cancelRinging(context)
-        } else {
-            ringer.stop()
-        }
+        val here = rings(call) && foreground()
+        if (here && !isQuiet(engine.settings.value)) ringer.start() else ringer.stop()
+        if (here) cancelRinging(context)
     }
 
     private fun onCall(call: CallState?) {
@@ -112,7 +117,7 @@ class CallController(
         runCatching {
             ContextCompat.startForegroundService(
                 context,
-                Intent(context, CallService::class.java).putExtra(EXTRA_NAME, personName(call.peer)),
+                Intent(context, CallService::class.java).putExtra(EXTRA_NAME, shownName(call)),
             )
         }
         val voice = CallSession(context, engine, scope).also { session = it }
@@ -128,7 +133,7 @@ class CallController(
             }
         }
         starting = scope.launch {
-            voice.start(initiator = !call.incoming) { relays?.await().orEmpty() }
+            voice.start(initiator = !call.incoming) { relays?.await() ?: engine.relays() }
             // Muted while it was still connecting.
             voice.setMuted(_muted.value)
         }

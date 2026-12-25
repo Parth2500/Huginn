@@ -410,6 +410,9 @@ Each of your messages shows one state:
   - muted and archived chats (except mentions, if allowed)
   - message requests
   - your own messages sent from another device
+- **Incoming calls** follow the same settings. With previews off, the notification and the lock
+  screen don't say who is calling; opening the unlocked app does. In *Do not disturb* nothing rings
+  or notifies: the call shows silently if Huginn is open, and stays in the chat as missed.
 - **Sounds:** a short, quiet sound on new messages, on by default, with an off switch. No
   sound for the chat you're looking at.
 - The tab title count (built) and the app badge (installed PWA) show total unread, not counting

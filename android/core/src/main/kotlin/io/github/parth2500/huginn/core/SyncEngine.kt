@@ -23,7 +23,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
-import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonArray
@@ -36,6 +35,10 @@ enum class Status { CONNECTING, ONLINE, OFFLINE, SIGNED_OUT, UPDATE_NEEDED }
 private const val PROTOCOL = 1
 private const val RETRY_MS = 5_000L
 private const val DELIVERED_BATCH_MS = 500L
+/** Rows come and go in bursts (scrolling, opening a chat): watch who is left once it settles. */
+private const val WATCH_BATCH_MS = 50L
+/** As many people as the server lets one connection watch. */
+private const val MAX_WATCHED = 500
 
 /** Raise when a stored model changes shape or gains a field: the cache is then loaded afresh. */
 const val CACHE_VERSION = 4L
@@ -70,16 +73,24 @@ class SyncEngine(
     private val _settings = MutableStateFlow<Privacy?>(null)
     /** Your settings, kept up to date with your other devices. Null until the server has sent them. */
     val settings: StateFlow<Privacy?> = _settings
-    private val _presenceChanges = MutableStateFlow(0)
-    /** Goes up whenever someone's last seen should be asked for again. */
-    val presenceChanges: StateFlow<Int> = _presenceChanges
 
     /** Lives from [start] to [stop]. */
     private var session: CoroutineScope? = null
     private var retry: Job? = null
     private var openChat: Long? = null
     private val _online = MutableStateFlow(emptySet<Long>())
+    /** Who is online, of the people on screen: see [watch]. */
     val online: StateFlow<Set<Long>> = _online
+    private val _lastSeen = MutableStateFlow(emptyMap<Long, String>())
+    /** When the others on screen were last here, as far as they (and you) share it. */
+    val lastSeen: StateFlow<Map<Long, String>> = _lastSeen
+    /** How many places on screen show each person's presence; whoever came last is last. */
+    private val onScreen = linkedMapOf<Long, Int>()
+    /** The people the server is telling this connection about. */
+    private val watched = mutableSetOf<Long>()
+    private var watchPause: Job? = null
+    /** Goes up when [watched] starts over, so an answer from before then changes nothing. */
+    private var watchRound = 0
     /** Who is typing in the open chat, id to name. */
     private val _typing = MutableStateFlow(emptyMap<Long, String>())
     val typing: StateFlow<Map<Long, String>> = _typing
@@ -191,7 +202,6 @@ class SyncEngine(
     /** Your direct chat with someone, or null when the first message is still to be sent. */
     suspend fun openDirect(userId: Long): Result<Long?> =
         transport.request("direct.open", data { put("userId", userId) }).mapCatching { reply ->
-            if (reply["partner"]?.jsonObject?.get("online")?.jsonPrimitive?.boolean == true) _online.value += userId
             val chat = reply["chat"]?.takeUnless { it is JsonNull }?.let { decode(Chat.serializer(), it) }
             chat?.also { store.transaction { store.putChats(listOf(it)) } }?.id
         }
@@ -278,10 +288,13 @@ class SyncEngine(
         _calls.value = if (call.state == "ended") null else current.copy(call = call)
     }
 
-    /** The voice relay for the call this phone is in; empty when there is none. */
-    suspend fun relays(): List<IceServer> =
+    /**
+     * The voice relay for the call this phone is in: empty when the server has none, null when it
+     * didn't say. Those differ: going straight shows the other person this phone's address.
+     */
+    suspend fun relays(): List<IceServer>? =
         transport.request("call.ice", data { }).mapCatching { decode(ListSerializer(IceServer.serializer()), it.getValue("servers")) }
-            .getOrDefault(emptyList())
+            .getOrNull()
 
     /** Sends a WebRTC offer, answer or candidate to the other person. */
     suspend fun sendSignal(signal: JsonObject): String? {
@@ -301,12 +314,72 @@ class SyncEngine(
         transport.request(event, data(build)).mapCatching { decode(Privacy.serializer(), it.getValue("settings")) }
             .onSuccess { _settings.value = it }
 
-    /** Whether they are online and when they were last seen; null when privacy hides it. */
-    suspend fun presence(userId: Long): Result<Presence?> =
-        transport.request("presence.get", data { put("userId", userId) }).mapCatching { reply ->
-            val online = reply["online"]?.jsonPrimitive?.booleanOrNull ?: return@mapCatching null
-            Presence(online, reply["lastSeenAt"]?.takeUnless { it is JsonNull }?.jsonPrimitive?.content)
+    /** These people's presence is on screen: [online] and [lastSeen] follow them until [unwatch]. */
+    fun watch(userIds: List<Long>) {
+        userIds.forEach { onScreen[it] = (onScreen[it] ?: 0) + 1 }
+        watchSoon()
+    }
+
+    /** Undoes one [watch] of the same people. */
+    fun unwatch(userIds: List<Long>) {
+        userIds.forEach { id ->
+            val left = (onScreen[id] ?: return@forEach) - 1
+            if (left > 0) onScreen[id] = left else onScreen.remove(id)
         }
+        watchSoon()
+    }
+
+    private fun watchSoon() {
+        if (watchPause?.isActive == true) return
+        watchPause = scope.launch {
+            delay(WATCH_BATCH_MS)
+            // On its own, so a change while the server answers isn't lost.
+            scope.launch { syncWatches() }
+        }
+    }
+
+    /** Tells the server who is on screen now, and learns how the new ones are. */
+    private suspend fun syncWatches() {
+        if (_status.value != Status.ONLINE) return // connecting does it
+        // The newest are what was opened last, so they matter most.
+        val wanted = onScreen.keys.toList().takeLast(MAX_WATCHED).toSet()
+        val gone = watched - wanted
+        val added = wanted - watched
+        val round = watchRound
+        watched -= gone
+        watched += added
+        if (gone.isNotEmpty()) {
+            // What we knew goes out of date from here on.
+            setPresence(gone, emptyMap())
+            transport.request("presence.unwatch", userIds(gone))
+        }
+        if (added.isEmpty() || round != watchRound) return
+        val known = transport.request("presence.watch", userIds(added)).mapCatching { reply ->
+            reply.getValue("presence").jsonArray.map { it.jsonObject }.associate { it.getValue("userId").jsonPrimitive.long to presence(it) }
+        }
+        if (round != watchRound) return
+        val still = added.filter { it in watched }.toSet()
+        // After a failure they are asked about again with the next change.
+        known.onSuccess { setPresence(still, it) }.onFailure { watched -= still }
+    }
+
+    private fun userIds(ids: Set<Long>) = data { put("userIds", JsonArray(ids.map(::JsonPrimitive))) }
+
+    /** Asks about everyone on screen again: a new connection, or whose presence you may see changed. */
+    private suspend fun rewatch() {
+        watchRound++
+        watched.clear()
+        val away = (_online.value + _lastSeen.value.keys) - onScreen.keys
+        setPresence(away, emptyMap())
+        syncWatches()
+    }
+
+    /** What is known about these people now; those missing from [known] don't share it. */
+    private fun setPresence(ids: Set<Long>, known: Map<Long, Presence>) {
+        _online.value = _online.value - ids + ids.filter { known[it]?.online == true }
+        _lastSeen.value = _lastSeen.value - ids +
+            ids.mapNotNull { id -> known[id]?.takeIf { !it.online }?.lastSeenAt?.let { id to it } }
+    }
 
     /** Everyone you blocked, newest first. */
     suspend fun blocked(): Result<List<User>> =
@@ -434,20 +507,21 @@ class SyncEngine(
                 is ServerEvent.Hello -> onHello(event)
                 is ServerEvent.Live -> onLive(event.update)
                 is ServerEvent.UserUpdated -> rename(event.user)
-                is ServerEvent.Presence -> _online.value = when {
-                    event.replace -> event.ids.toSet()
-                    event.online -> _online.value + event.ids
-                    else -> _online.value - event.ids.toSet()
-                }
+                is ServerEvent.Presence ->
+                    if (event.userId in watched) setPresence(setOf(event.userId), mapOf(event.userId to event.presence))
                 is ServerEvent.SettingsChanged -> _settings.value = event.settings
-                ServerEvent.PresenceChanged -> _presenceChanges.value++
+                // On its own, so a slow answer holds no messages up.
+                ServerEvent.PresenceChanged -> session?.launch { rewatch() }
                 is ServerEvent.Typing -> if (event.chatId == openChat) isTyping(event.user)
                 is ServerEvent.CallIncoming -> if (_calls.value == null) _calls.value = CallState(event.call, event.from, incoming = true)
                 is ServerEvent.CallChanged -> callChanged(event.call)
                 is ServerEvent.CallSignal -> if (event.callId == _calls.value?.call?.id) _signals.emit(event.data)
                 ServerEvent.Unauthorized -> end(Status.SIGNED_OUT)
                 ServerEvent.Disconnected -> {
+                    watchRound++
+                    watched.clear()
                     _online.value = emptySet()
+                    _lastSeen.value = emptyMap()
                     clearTyping()
                     retry?.cancel()
                     _status.value = Status.OFFLINE
@@ -492,6 +566,8 @@ class SyncEngine(
         _status.value = Status.ONLINE
         // On its own, so a slow answer holds nothing up; without one the last known settings stay.
         session?.launch { loadSettings() }
+        // The server starts every connection watching nobody.
+        session?.launch { rewatch() }
         checkCall()
         reportUndelivered()
         refreshOpenChat()

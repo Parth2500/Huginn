@@ -20,6 +20,7 @@ import org.junit.Test
 /** Speaks just enough Engine.IO 4 / Socket.IO 4 to prove the client works on our OkHttp. */
 class SocketTransportTest {
     private val server = MockWebServer()
+    @Volatile private var opening = ""
 
     @Test fun connectsWithTheCookieAndAnswersRequests() = runBlocking {
         server.enqueue(MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
@@ -29,6 +30,7 @@ class SocketTransportTest {
 
             override fun onMessage(webSocket: WebSocket, text: String) {
                 if (text.startsWith("40")) {
+                    opening = text
                     webSocket.send("""40{"sid":"b"}""")
                     webSocket.send("""42["hello",{"protocol":1,"seq":5}]""")
                 }
@@ -45,6 +47,7 @@ class SocketTransportTest {
         assertTrue(transport.request("sync", buildJsonObject {}).isFailure)
         transport.connect()
         assertEquals(ServerEvent.Hello(1, 5), withTimeout(5_000) { transport.events.first() })
+        assertEquals("""40{"presence":"watch"}""", opening)
         val reply = transport.request("sync", buildJsonObject { put("sinceSeq", 1) })
         assertEquals("7", reply.getOrThrow().getValue("seq").jsonPrimitive.content)
         assertEquals("Nope.", transport.request("sync", buildJsonObject {}).exceptionOrNull()?.message)

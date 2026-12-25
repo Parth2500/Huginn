@@ -54,15 +54,21 @@ private const val MIC_NEEDED = "Microphone access is needed for calls."
 private fun hasMic(context: Context) =
     ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
-/** The call screen, over everything, whenever this phone is ringing or on a call. */
+/**
+ * The call screen, over everything, whenever this phone is ringing or on a call. Over the lock screen ([locked])
+ * with previews off, it doesn't say who it is.
+ */
 @Composable
-fun CallOverlay(app: HuginnApp, engine: SyncEngine, controller: CallController, session: Session) {
+fun CallOverlay(app: HuginnApp, engine: SyncEngine, controller: CallController, session: Session, locked: Boolean) {
     val state by engine.calls.collectAsState()
     val ring by app.ringing.collectAsState()
     // Null while only the push has announced it: the screen is up before the connection is.
     val call = state
-    val name = call?.let { personName(it.peer) } ?: ring?.name ?: return
     val callId = call?.call?.id ?: ring?.callId ?: return
+    val settings by engine.settings.collectAsState()
+    val nameless = locked && (callId == app.namelessCall || settings?.notifyPreviews == false)
+    val peer = call?.peer?.takeUnless { nameless }
+    val name = if (nameless) "Huginn call" else peer?.let(::personName) ?: ring?.name ?: "Someone"
     val link by controller.link.collectAsState()
     val muted by controller.muted.collectAsState()
     val speaker by controller.speaker.collectAsState()
@@ -84,7 +90,7 @@ fun CallOverlay(app: HuginnApp, engine: SyncEngine, controller: CallController, 
         }
     }
     CallScreen(
-        name, call?.peer?.id ?: 0, call?.let { pictureUrl(session.server, it.peer.id, it.peer.avatarUrl) }, phase,
+        name, peer?.id ?: 0, peer?.let { pictureUrl(session.server, it.id, it.avatarUrl) }, phase,
         detail = (link as? Link.Failed)?.reason, connectedAt = connectedAt, muted = muted, speaker = speaker,
         onAccept = {
             withMic { app.answerRinging(callId) { Toast.makeText(context, it, Toast.LENGTH_LONG).show() } }

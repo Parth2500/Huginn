@@ -258,6 +258,7 @@ fun GroupInfoScreen(
     if (chat == null) return
 
     val meId = session.userId
+    WatchPresence(engine, otherIds(chat, meId))
     val active = chat.me.status == "active"
     val role = chat.me.role
     fun may(action: GroupAction, target: String? = null) = active && can(action, role, chat.policies, target)
@@ -520,12 +521,10 @@ fun ProfileScreen(
     val direct = all.find { chat -> chat.kind == "direct" && chat.members.any { it.id == person.id } }
     val common = all.filter { chat -> chat.kind == "group" && chat.me.status == "active" && chat.members.any { it.id == person.id } }
     val name = profile?.let { it.displayName?.takeIf(String::isNotBlank) ?: it.username } ?: personName(person)
+    WatchPresence(engine, listOf(person.id))
     val here = person.id in online
-    val presenceChanges by engine.presenceChanges.collectAsState()
     // Null when their privacy, or yours, hides it.
-    val lastSeen by androidx.compose.runtime.produceState<String?>(null, person.id, here, presenceChanges) {
-        value = if (here) null else engine.presence(person.id).getOrNull()?.lastSeenAt
-    }
+    val lastSeen = engine.lastSeen.collectAsState().value[person.id]
     fun state(change: ChatChange) = direct?.let {
         scope.launch { report(context, engine.changeState(listOf(it.id), change)) }
     }

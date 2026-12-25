@@ -20,6 +20,7 @@ import io.github.parth2500.huginn.R
 
 private const val ACTION_DECLINE = "io.github.parth2500.huginn.DECLINE_CALL"
 private const val EXTRA_CALL = "call"
+private const val EXTRA_CALLER = "caller"
 private const val RINGING = "calls"
 private const val ONGOING = "calls-ongoing"
 private const val MISSED = "calls-missed"
@@ -73,8 +74,9 @@ fun openCallScreen(context: Context) {
 /**
  * Rings: sound and vibration from the channel, repeating until the call ends. [fullScreen] opens the call
  * screen over the lock screen; not for a ring whose screen was just left, which would come straight back.
+ * [name] is null with previews off.
  */
-fun showRinging(context: Context, callId: Long, name: String, fullScreen: Boolean = true) {
+fun showRinging(context: Context, callId: Long, name: String?, fullScreen: Boolean = true) {
     channels(context)
     val open = openApp(context, ringing = true)
     val decline = PendingIntent.getBroadcast(
@@ -84,9 +86,9 @@ fun showRinging(context: Context, callId: Long, name: String, fullScreen: Boolea
     // "Open", not "Answer": it leads to the call screen, where answering can ask for the microphone.
     val notification = Notification.Builder(context, RINGING)
         .setSmallIcon(R.drawable.ic_call)
-        .setContentTitle(name)
+        .setContentTitle(name ?: "Huginn")
         .setContentText("Incoming voice call")
-        .addExtras(Bundle().apply { putLong(EXTRA_CALL, callId) })
+        .addExtras(Bundle().apply { putLong(EXTRA_CALL, callId); putString(EXTRA_CALLER, name) })
         .setCategory(Notification.CATEGORY_CALL)
         .setVisibility(Notification.VISIBILITY_PUBLIC)
         .setOngoing(true)
@@ -107,7 +109,7 @@ fun cancelRinging(context: Context) = manager(context).cancel(RING_ID)
 fun ringMissed(context: Context, callId: Long) {
     val shown = manager(context).activeNotifications.firstOrNull { it.id == RING_ID } ?: return
     if (shown.notification.extras.getLong(EXTRA_CALL) != callId) return
-    val name = shown.notification.extras.getCharSequence(Notification.EXTRA_TITLE) ?: "Someone"
+    val name = shown.notification.extras.getString(EXTRA_CALLER) ?: "Open Huginn to see who called"
     cancelRinging(context)
     channels(context)
     manager(context).notify(
@@ -123,12 +125,12 @@ fun ringMissed(context: Context, callId: Long) {
     )
 }
 
-/** What the foreground service shows while a call is on, and where tapping it goes. */
-fun ongoingCall(context: Context, name: String): Notification {
+/** What the foreground service shows while a call is on, and where tapping it goes. [name] is null with previews off. */
+fun ongoingCall(context: Context, name: String?): Notification {
     channels(context)
     return Notification.Builder(context, ONGOING)
         .setSmallIcon(R.drawable.ic_call)
-        .setContentTitle("Call with $name")
+        .setContentTitle(name?.let { "Call with $it" } ?: "Call in progress")
         .setContentText("Tap to return to the call")
         .setCategory(Notification.CATEGORY_CALL)
         .setOngoing(true)

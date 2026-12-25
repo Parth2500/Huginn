@@ -3,7 +3,9 @@ package io.github.parth2500.huginn.core
 import java.time.Instant
 import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DisplayTest {
@@ -58,6 +60,10 @@ class DisplayTest {
         assertEquals("Until Thu 8:00 AM", dndText("2026-12-17T02:30:00.000Z", now, zone))
         assertNull(dndText("2026-12-15T19:00:00.000Z", now, zone))
         assertNull(dndText(null, now, zone))
+        assertTrue(isQuiet(Privacy(dndUntil = "2026-12-17T02:30:00.000Z"), now))
+        assertFalse(isQuiet(Privacy(dndUntil = "2026-12-15T19:00:00.000Z"), now))
+        assertFalse(isQuiet(Privacy(), now))
+        assertFalse(isQuiet(null, now))
     }
 
     @Test fun namesDevicesAndWhenTheyWereUsed() {

@@ -365,9 +365,10 @@ to everyone.
   - `presence.changed` says that whose presence you may see has changed (a new contact, a block,
     your own setting): the client asks again about everyone on screen.
   - Nobody receives presence for people they aren't looking at.
-  - **Older clients:** a connection says it works this way with `auth: { presence: 'watch' }`.
-    One that doesn't (Android, for now) still gets `onlineUsers`, `presenceBatch` and `presence`
-    for all its contacts, and `presence.get` for one person's last seen.
+  - **Older clients:** a connection says it works this way with `auth: { presence: 'watch' }`, as
+    the web and Android do. One that doesn't (an Android app from before 2026-12-25) still gets
+    `onlineUsers`, `presenceBatch` and `presence` for all its contacts, and `presence.get` for one
+    person's last seen. That can go once no phone runs such an app.
 - **Privacy:** the server answers `presence.get` and `presence.watch` only for contacts, and only
   if the person's *last seen* setting allows it (and, reciprocally, the asker's own setting
   does). Otherwise it returns nothing, and the UI shows no status line.
@@ -506,6 +507,8 @@ Built for 1.9 ([#9](https://github.com/Parth2500/Huginn/issues/9)) in `api/src/n
    - An Android app with no open connection gets an **FCM** push: data only, high priority, with
      the same notice. Its token is saved per session (`PUT /api/notifications/device`, table
      `device_token`), so signing out removes it. Google can read the preview until Phase 2.
+   - A **call** also pushes to the callee's Android devices, connected or not: nothing in do not
+     disturb, and no caller's name with previews off.
 5. **Settings** travel with `settings.get` and `settings.update`, next to read receipts:
    `notifyPreviews`, `notifySounds`, `groupNotifyMode` (`all` or `mentions`), `mentionsBreakMute`,
    and `dndUntil`. Every tab of the person gets the new `settings`.
@@ -531,7 +534,8 @@ Built for 1.9 ([#9](https://github.com/Parth2500/Huginn/issues/9)) in `api/src/n
   - **search:** blocked people are hidden from the blocker's results.
 - **Message requests:** a new direct chat from a stranger creates the recipient's `chat_member`
   with `status = request`, or `active` if the recipient turned `message_requests` off (someone they
-  blocked always gets `request`, which stays out of sight). Requests don't produce push notifications or read receipts. Accepting
+  blocked always gets `request`, which stays out of sight). Requests don't produce push
+  notifications or read receipts, but they do move the delivered watermark (✓✓). Accepting
   sets the status to `active`. Until then the sender's own state has `awaitingAcceptance: true`; a
   `chat.state` update to the sender clears it.
 

@@ -161,6 +161,7 @@ private fun Results(
         if (contacts.isNotEmpty()) item("contacts") { Section("Contacts") }
         items(few("contacts", contacts), key = { "chat ${it.id}" }) { chat ->
             val who = partner(chat)
+            WatchPresence(engine, listOfNotNull(who?.id))
             Result(
                 chatTitle(chat, meId), who?.username?.let { "@$it" }, who?.id ?: chat.id,
                 who?.let { pictureUrl(session.server, it.id, it.avatarUrl) }, who != null && who.id in online,
