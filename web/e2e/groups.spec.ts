@@ -1,5 +1,5 @@
 import { Browser, Page, expect, test } from '@playwright/test';
-import { DESKTOP, PASSWORD, Person, ask, backToList, bubble, befriend, join, register, reload, say } from './helpers';
+import { DESKTOP, PASSWORD, Person, ask, backToList, bubble, befriend, join, newUsername, reload, say } from './helpers';
 
 /** Groups (product-spec.md §4): creating one, running it, and leaving, between real browsers. */
 
@@ -149,12 +149,16 @@ test('adding members shows who is already in, and keeps the keyboard in place', 
 });
 
 test('a group of more than ten can be searched for a member', async ({ browser }) => {
+  // Ten sign-ups and sign-ins, whose password hashing alone can take most of the usual time in CI.
+  test.slow();
   const me = await join(browser, 'vic');
-  const people = await Promise.all(Array.from({ length: 10 }, (_, i) => register(browser, `crew${i}`)));
+  const people = Array.from({ length: 10 }, (_, i) => newUsername(`crew${i}`));
   const ids = await Promise.all(
-    people.map(async ({ username }) => {
+    people.map(async (username) => {
       const context = await browser.newContext();
-      await context.request.post('/api/auth/login', { data: { email: `${username}@e2e.test`, password: PASSWORD } });
+      const email = `${username}@e2e.test`;
+      await context.request.post('/api/auth/register', { data: { email, username, password: PASSWORD } });
+      await context.request.post('/api/auth/login', { data: { email, password: PASSWORD } });
       await ask(context.request, 'settings.update', { groupAddPolicy: 'everyone' });
       const { Id } = await (await context.request.get('/api/users/me')).json();
       await context.close();
@@ -169,11 +173,13 @@ test('a group of more than ten can be searched for a member', async ({ browser }
   await expect(info(me.page).getByRole('heading', { name: 'Members (10)' })).toBeVisible();
   await expect(search).toHaveCount(0);
 
-  await ask(me.page.context().request, 'group.add', { chatId: created.chat.id, userIds: ids.slice(0, 1) });
-  await search.fill(people[3].username.toUpperCase());
+  const added = await ask(me.page.context().request, 'group.add', { chatId: created.chat.id, userIds: ids.slice(0, 1) });
+  expect(added).toMatchObject({ ok: true });
+  await expect(search).toBeVisible();
+  await search.fill(people[3].toUpperCase());
   const rows = info(me.page).getByRole('list', { name: 'Members (11)' }).getByRole('listitem');
   await expect(rows).toHaveCount(1);
-  await expect(rows).toContainText(people[3].username);
+  await expect(rows).toContainText(people[3]);
   await expect(info(me.page).getByText('1 of 11 members')).toBeVisible();
   await search.fill('nobody');
   await expect(info(me.page).getByText('No members match “nobody”.')).toBeVisible();
