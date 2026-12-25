@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import { HeimdallOidcProvider } from '../src/auth/heimdall-oidc.provider';
 import { ExternalIdentity, SignInError } from '../src/auth/auth-provider';
 import { api, register, startApp, TestApp } from './helpers';
@@ -92,7 +93,11 @@ describe('Heimdall sign-in', () => {
 
   it('offers Heimdall on the sign-in page', async () => {
     const res = await fetch(`${t.base}/api/auth/providers`);
-    expect(await res.json()).toEqual({ password: true, heimdall: true });
+    expect(await res.json()).toEqual({
+      password: true,
+      heimdall: true,
+      heimdallApp: true,
+    });
   });
 
   it('sends a new person to choose a username, then signs them in', async () => {
@@ -201,6 +206,91 @@ describe('Heimdall sign-in', () => {
       (await b.go('/auth/heimdall/link', { method: 'DELETE' })).status,
     ).toBe(204);
     expect(await new Browser().heimdall('sub-cy')).toBe('/public/welcome');
+  });
+
+  describe('in the Android app', () => {
+    const verifier = 'only-the-app-knows-this';
+    const challenge = createHash('sha256').update(verifier).digest('base64url');
+    const scheme = 'io.github.parth2500.huginn://heimdall';
+    /** The browser's half, which must never end up with a session or a sign-up of its own. */
+    const code = async (subject: string) => {
+      const browser = new Browser();
+      const to = new URL(await browser.heimdall(subject, `?app=${challenge}`));
+      expect(`${to.protocol}//${to.host}`).toBe(scheme);
+      expect(browser.jar.size).toBe(0);
+      return to.searchParams.get('code');
+    };
+    const finish = (app: Browser, body: object) =>
+      app.go('/auth/heimdall/app', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      });
+
+    it('signs a new person up and a known one in', async () => {
+      const app = new Browser();
+      const fresh = await finish(app, {
+        code: await code('sub-app|app@acme.test'),
+        verifier,
+      });
+      expect(await fresh.json()).toEqual({
+        signup: { email: 'app@acme.test' },
+      });
+      const done = await app.go('/auth/signup', {
+        method: 'POST',
+        body: JSON.stringify({ username: 'app.person' }),
+      });
+      expect(done.status).toBe(201);
+
+      const again = new Browser();
+      const known = await finish(again, {
+        code: await code('sub-app'),
+        verifier,
+      });
+      expect((await known.json()).profile.username).toBe('app.person');
+      const me = await (await again.go('/auth/session')).json();
+      expect(me.username).toBe('app.person');
+    });
+
+    it('refuses a wrong verifier, a used code and a missing one', async () => {
+      const app = new Browser();
+      const caught = await code('sub-app');
+      const statuses = [
+        await finish(app, { code: caught, verifier: 'a guess' }),
+        await finish(app, { code: caught, verifier }),
+        await finish(app, {}),
+      ].map((response) => response.status);
+      expect(statuses).toEqual([400, 400, 400]);
+      expect(app.jar.size).toBe(0);
+    });
+
+    it('links to the account the app is signed in to', async () => {
+      const di = await register(t.base, 'di.app');
+      const app = new Browser();
+      app.jar.set('huginn_session', di.cookie.split('=')[1]);
+      const link = async (subject: string) =>
+        (
+          await finish(app, { code: await code(subject), verifier, link: true })
+        ).json();
+      expect(await link('sub-di')).toEqual({ linked: 'linked' });
+      expect(await link('sub-app')).toEqual({ linked: 'taken' });
+      expect(
+        (
+          await finish(new Browser(), {
+            code: await code('sub-di'),
+            verifier,
+            link: true,
+          })
+        ).status,
+      ).toBe(401);
+    });
+
+    it('tells the app about a cancelled sign-in, and refuses a bad challenge', async () => {
+      const b = new Browser();
+      await b.go(`/auth/heimdall/start?app=${challenge}`);
+      const back = await b.go('/auth/heimdall/callback?error=access_denied');
+      expect(back.headers.get('location')).toBe(`${scheme}?error=cancelled`);
+      expect((await b.go('/auth/heimdall/start?app=x')).status).toBe(400);
+    });
   });
 
   it('linking needs a session, and refused or cancelled sign-ins say so', async () => {
