@@ -512,8 +512,10 @@ Built for 1.9 ([#9](https://github.com/Parth2500/Huginn/issues/9)) in `api/src/n
   - **group adds:** refused.
   - **search:** blocked people are hidden from the blocker's results.
 - **Message requests:** a new direct chat from a stranger creates the recipient's `chat_member`
-  with `status = request`. Requests don't produce push notifications or read receipts. Accepting
-  sets the status to `active`.
+  with `status = request`, or `active` if the recipient turned `message_requests` off (someone they
+  blocked always gets `request`, which stays out of sight). Requests don't produce push notifications or read receipts. Accepting
+  sets the status to `active`. Until then the sender's own state has `awaitingAcceptance: true`; a
+  `chat.state` update to the sender clears it.
 
 ---
 

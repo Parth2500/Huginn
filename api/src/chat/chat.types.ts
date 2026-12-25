@@ -72,6 +72,8 @@ export interface MyChatState {
   hiddenAt: Date | null;
   /** Direct chats: you blocked the other person. */
   blocked: boolean;
+  /** Direct chats: the other person hasn't accepted your message request yet. */
+  awaitingAcceptance: boolean;
 }
 
 export interface ChatSummary {

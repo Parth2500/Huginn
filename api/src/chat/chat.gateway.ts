@@ -470,7 +470,14 @@ export class ChatGateway
           await this.openChannel(socket, result.chatId);
         }
         this.publish(result.updates);
-        // Presence is shared once the recipient accepts (a stranger's first message is a request).
+        // Presence is shared once the recipient accepts (a stranger's first message is a request),
+        // or straight away when they have message requests off.
+        if (result.createdChat) {
+          const active = await this.chats.activeMemberIds(result.chatId);
+          if (active.length > 1) {
+            await this.sharePresence(active);
+          }
+        }
         if (!result.duplicate) {
           void this.notify(result.message);
         }
@@ -495,6 +502,7 @@ export class ChatGateway
         readReceipts,
         keepArchived,
         enterToSend,
+        messageRequests,
         theme,
         lastSeenVisibility,
         photoVisibility,
@@ -511,9 +519,14 @@ export class ChatGateway
       if (readReceipts !== undefined && typeof readReceipts !== 'boolean') {
         throw new ChatRuleError('Say whether read receipts are on or off.');
       }
-      const flags = Object.entries({ keepArchived, enterToSend }).filter(
-        ([, v]) => v !== undefined,
-      ) as ['keepArchived' | 'enterToSend', unknown][];
+      const flags = Object.entries({
+        keepArchived,
+        enterToSend,
+        messageRequests,
+      }).filter(([, v]) => v !== undefined) as [
+        'keepArchived' | 'enterToSend' | 'messageRequests',
+        unknown,
+      ][];
       if (flags.some(([, v]) => typeof v !== 'boolean')) {
         throw new ChatRuleError('Say whether that setting is on or off.');
       }
