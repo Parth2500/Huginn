@@ -143,6 +143,11 @@ export class ChatRoomComponent implements AfterViewInit {
     const chat = this.chat();
     return chat.id !== undefined && isRequest(chat) ? chat : null;
   });
+  /** You wrote first, and they haven't accepted yet (ux-design.md §3.4). */
+  readonly awaiting = computed(() => {
+    const chat = this.chat();
+    return chat.id !== undefined && !!chat.me.awaitingAcceptance;
+  });
   /** You blocked the other person: Unblock takes the composer's place. */
   readonly blocked = computed(() => {
     const chat = this.chat();

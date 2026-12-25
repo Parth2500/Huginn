@@ -240,6 +240,9 @@
           {{ connection() === 'connecting' ? 'Connecting to the chat server…' : "You're offline. Messages you send will go out when the connection is back." }}
         </p>
       }
+      @if (awaiting()) {
+        <p class="awaiting" role="status">{{ title() }} hasn't accepted your message request yet.</p>
+      }
       @if (replying(); as quoted) {
         <div class="compose-strip">
           <app-icon name="reply"></app-icon>

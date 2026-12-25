@@ -91,6 +91,87 @@ describe('message requests and blocking', () => {
     ).toEqual([]);
   });
 
+  it('tells the sender their request waits, until it is accepted or answered', async () => {
+    const [a, b, c] = await Promise.all(
+      ['ada.waits', 'ben.accepts', 'cat.answers'].map((n) =>
+        register(t.base, n),
+      ),
+    );
+    const [sa, sb, sc] = await Promise.all([a, b, c].map(open));
+    const waiting = async (client: typeof sa, chatId: number) =>
+      (await ask(client.socket, 'chat.get', { chatId })).chat.me
+        .awaitingAcceptance;
+    const told = (chatId: number) =>
+      sa.events
+        .filter(
+          (e) =>
+            e.name === 'update' &&
+            e.data.type === 'chat.state' &&
+            e.data.data.chatId === chatId,
+        )
+        .map((e) => e.data.data.me.awaitingAcceptance);
+
+    const first = (await send(sa, b.id, 'hello ben')).chatId;
+    const second = (await send(sa, c.id, 'hello cat')).chatId;
+    expect(await waiting(sa, first)).toBe(true);
+    expect(await waiting(sb, first)).toBe(false);
+    // Deleting it says nothing to the sender.
+    await ask(sb.socket, 'chat.state', { chatIds: [first], delete: true });
+    await pause(150);
+    expect(told(first)).toEqual([]);
+    expect(await waiting(sa, first)).toBe(true);
+
+    await ask(sb.socket, 'chat.state', { chatIds: [first], accept: true });
+    await send(sc, a.id, 'hi ada');
+    await pause(150);
+    expect(told(first)).toEqual([false]);
+    expect(told(second)).toEqual([false]);
+    expect(await waiting(sa, second)).toBe(false);
+  });
+
+  it('with message requests off, strangers go straight to the main list, but not people you blocked', async () => {
+    const me = await register(t.base, 'ora.open');
+    const stranger = await register(t.base, 'sid.stranger');
+    const early = await register(t.base, 'eli.early');
+    const pest = await register(t.base, 'pip.blocked');
+    const [ms, ss, es, ps] = await Promise.all(
+      [me, stranger, early, pest].map(open),
+    );
+    const settings = (await ask(ms.socket, 'settings.get', {})).settings;
+    expect(settings.messageRequests).toBe(true);
+    const before = await send(es, me.id, 'before');
+    const refused = await ask(ms.socket, 'settings.update', {
+      messageRequests: 'off',
+    });
+    expect(refused.ok).toBe(false);
+    const changed = await ask(ms.socket, 'settings.update', {
+      messageRequests: false,
+    });
+    expect(changed.settings.messageRequests).toBe(false);
+
+    await ask(ms.socket, 'user.block', { userId: pest.id });
+    const sent = await send(ss, me.id, 'hello ora');
+    await send(ps, me.id, 'let me in');
+    const main = await ask(ms.socket, 'chats.list', {});
+    expect(ids(main)).toEqual([sent.chatId]);
+    expect(main.chats[0].unreadCount).toBe(1);
+    const theirs = await ask(ss.socket, 'chat.get', { chatId: sent.chatId });
+    expect(theirs.chat.me.awaitingAcceptance).toBe(false);
+    // Contacts at once: a notice, and each other's presence.
+    await pause(150);
+    expect(ms.events.filter((e) => e.name === 'notify')).toHaveLength(1);
+    const online = (c: typeof ms) =>
+      c.events
+        .filter((e) => e.name === 'presenceBatch')
+        .flatMap((e) => e.data as number[]);
+    expect(online(ms)).toEqual([stranger.id]);
+    expect(online(ss)).toEqual([me.id]);
+    // What was already waiting still waits.
+    expect(
+      ids(await ask(ms.socket, 'chats.list', { folder: 'requests' })),
+    ).toEqual([before.chatId]);
+  });
+
   it('deletes a request quietly, and a new message brings it back', async () => {
     const s = await register(t.base, 'dex.stranger');
     const me = await register(t.base, 'eve.deletes');

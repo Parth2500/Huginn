@@ -21,8 +21,12 @@ import { SettingChoiceComponent, SettingSwitchComponent } from './setting-contro
     </section>
     <section aria-labelledby="receipts-title">
       <h3 id="receipts-title">Messages</h3>
-      <app-setting-switch key="readReceipts" icon="check-check" label="Read receipts"
-        help="Turn off to stop sharing when you've read direct messages. You won't see other people's either. Groups always show reads." />
+      <div class="rows">
+        <app-setting-switch key="readReceipts" icon="check-check" label="Read receipts"
+          help="Turn off to stop sharing when you've read direct messages. You won't see other people's either. Groups always show reads." />
+        <app-setting-switch key="messageRequests" icon="inbox" label="Message requests"
+          help="First messages from people you share no chat with wait until you accept them. If you turn this off, they go straight to your chats, and those people become contacts." />
+      </div>
     </section>
     <section aria-label="Blocked people">
       <app-blocked-people />

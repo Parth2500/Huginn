@@ -267,7 +267,7 @@ Delete message?
 - **Removed or left:** "You're no longer a member of this group."
 - **Announcements group, as a member:** "Only admins can send messages."
 - **Request not yet accepted (the sender's side):** the composer still works, with a quiet note
-  "Sam hasn't accepted your message request yet."
+  "Sam hasn't accepted your message request yet." above it (built on the web 2026-12-25).
 
 ### 3.5 Unread divider and jumping
 
