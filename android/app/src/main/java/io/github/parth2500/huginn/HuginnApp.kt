@@ -15,6 +15,8 @@ import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.svg.SvgDecoder
 import io.github.parth2500.huginn.call.CallController
+import io.github.parth2500.huginn.call.openCallScreen
+import io.github.parth2500.huginn.call.showRinging
 import io.github.parth2500.huginn.core.AuthClient
 import io.github.parth2500.huginn.core.Session
 import io.github.parth2500.huginn.core.SocketTransport
@@ -31,7 +33,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
@@ -40,7 +46,11 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 
-private const val DECLINE_WAIT_MS = 15_000L
+private const val CALL_WAIT_MS = 15_000L
+private const val RING_LIMIT_MS = 60_000L
+
+/** A call a push announced. Compared by identity, so an old ring's time limit can't end a newer one. */
+class Ring(val name: String)
 
 /** Holds what outlives a screen: who is signed in, the database, and the one sync engine. */
 class HuginnApp : Application(), SingletonImageLoader.Factory {
@@ -61,6 +71,15 @@ class HuginnApp : Application(), SingletonImageLoader.Factory {
     /** Turns an active call into voice; there is one per signed-in engine. */
     var callController by mutableStateOf<CallController?>(null)
         private set
+
+    private val _ringing = MutableStateFlow<Ring?>(null)
+
+    /** A ringing call known only from its push, until the connection brings the call itself. */
+    val ringing: StateFlow<Ring?> = _ringing
+    private var answering: Job? = null
+
+    /** Ringing or on a call: the call screen is up, over the lock screen too. */
+    val calling get() = _ringing.value != null || engine?.calls?.value != null
 
     /** A chat a notification asked for; the screens take it from here. */
     var requestedChat by mutableStateOf<Long?>(null)
@@ -91,10 +110,12 @@ class HuginnApp : Application(), SingletonImageLoader.Factory {
             override fun onStart(owner: LifecycleOwner) {
                 foreground = true
                 engine?.start()
+                callController?.foregroundChanged()
             }
 
             override fun onStop(owner: LifecycleOwner) {
                 foreground = false
+                callController?.foregroundChanged()
                 // A call needs the connection for its signals; the controller stops it when the call is over.
                 if (engine?.calls?.value == null) engine?.stop()
             }
@@ -113,14 +134,46 @@ class HuginnApp : Application(), SingletonImageLoader.Factory {
 
     fun signOut() = end(wipe = true)
 
-    /** Declines the call that is ringing, from its notification: connects just long enough to say so. */
+    /** A push says a call is ringing, and this app isn't open. */
+    fun ring(name: String) {
+        if (calling) return
+        val ring = Ring(name)
+        // Before the notification: the call screen it opens may only show over the lock screen once this is set.
+        _ringing.value = ring
+        scope.launch {
+            delay(RING_LIMIT_MS)
+            _ringing.compareAndSet(ring, null)
+        }
+        showRinging(this, name)
+        openCallScreen(this)
+    }
+
+    /** The ring is over, whether or not the connection ever brought the call. */
+    fun ringOver() {
+        _ringing.value = null
+    }
+
+    /** Answers the ringing call, once the connection has brought it. */
+    fun answerRinging(refused: (String) -> Unit) {
+        val engine = engine ?: return
+        if (answering?.isActive == true) return
+        answering = scope.launch {
+            val call = withTimeoutOrNull(CALL_WAIT_MS) { engine.calls.filterNotNull().first() }
+            val error = if (call == null) "Can't reach the server." else engine.acceptCall()
+            error?.let(refused)
+        }
+    }
+
+    /** Declines the ringing call: connects just long enough to say so. */
     fun declineRinging() {
         val engine = engine ?: return
+        answering?.cancel()
+        ringOver()
         engine.start()
         // shortcut: the process may be reclaimed before this finishes; the call then times out as missed.
         scope.launch {
             // The server announces a ringing call to a phone as it connects.
-            withTimeoutOrNull(DECLINE_WAIT_MS) { engine.calls.filterNotNull().first() }?.let { engine.declineCall() }
+            withTimeoutOrNull(CALL_WAIT_MS) { engine.calls.filterNotNull().first() }?.let { engine.declineCall() }
             if (!foreground && engine.calls.value == null) engine.stop()
         }
     }
@@ -133,6 +186,7 @@ class HuginnApp : Application(), SingletonImageLoader.Factory {
         this.engine = engine
         callController = CallController(this, engine, running, { foreground }) { if (!foreground) engine.stop() }
         if (foreground) engine.start()
+        running.launch { engine.calls.filterNotNull().collect { ringOver() } }
         if (pushAvailable) FirebaseMessaging.getInstance().token.addOnSuccessListener(::registerDevice)
         running.launch {
             engine.me.filterNotNull().collect { me ->
@@ -162,6 +216,7 @@ class HuginnApp : Application(), SingletonImageLoader.Factory {
         // Stops pushes even if the server can't be told now.
         if (pushAvailable) FirebaseMessaging.getInstance().deleteToken()
         requestedChat = null
+        ringOver()
         cancelAll(this)
         scope.launch {
             // Nothing still in flight may write after the wipe.

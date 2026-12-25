@@ -9,7 +9,10 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import android.Manifest
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -43,9 +46,11 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -102,6 +107,7 @@ fun Navigation(app: HuginnApp, session: Session, engine: SyncEngine) {
     val context = LocalContext.current
     AskForNotifications(app)
     FinishLinking(app.auth, session)
+    AskForCallScreen(app)
     LaunchedEffect(app.requestedChat) {
         app.requestedChat?.let {
             show(it)
@@ -281,4 +287,32 @@ private fun AskForNotifications(app: HuginnApp) {
             ask.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
+}
+
+/** Android opens a call screen over another app only if the person allows it in its settings. Asked once. */
+@Composable
+private fun AskForCallScreen(app: HuginnApp) {
+    val context = LocalContext.current
+    val asked = remember { context.getSharedPreferences("notifications", Context.MODE_PRIVATE) }
+    // Not in the same visit as the notification question.
+    var asking by remember {
+        mutableStateOf(app.pushAvailable && asked.getBoolean("asked", false) && !asked.getBoolean("askedCalls", false) && !Settings.canDrawOverlays(context))
+    }
+    if (!asking) return
+    val done = {
+        asked.edit().putBoolean("askedCalls", true).apply()
+        asking = false
+    }
+    AlertDialog(
+        onDismissRequest = done,
+        title = { Text("Open calls right away?") },
+        text = { Text("To show the call screen while you use other apps, allow Huginn to display over them. Otherwise calls arrive as a notification.") },
+        confirmButton = {
+            TextButton(onClick = {
+                done()
+                runCatching { context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))) }
+            }) { Text("Open settings") }
+        },
+        dismissButton = { TextButton(onClick = done) { Text("Not now") } },
+    )
 }
