@@ -157,7 +157,7 @@ export class GroupsService {
         (await ctx.manager.exists(Block, {
           where: { blockerId: In(ids), blockedId: userId },
         })) ||
-        !(await this.chats.mayAdd(userId, ids))
+        !(await this.chats.mayAdd(userId, ids, ctx.manager))
       ) {
         throw new ChatRuleError("Some of those people can't be added.");
       }
@@ -368,7 +368,7 @@ export class GroupsService {
       throw new ChatRuleError("You're not a member of that group.");
     }
     // One change to a group at a time, so two admins can't act on a stale member list.
-    await manager.query('SELECT pg_advisory_xact_lock(2, $1)', [chatId]);
+    await this.chats.lockChats(manager, [chatId]);
     const chat = await manager.findOne(Chat, { where: { id: chatId } });
     const members = await manager.find(ChatMember, {
       where: { chatId, status: 'active' },

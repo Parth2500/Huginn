@@ -54,7 +54,7 @@ async function withGroup(browser: Browser, name: string, title: string) {
 test('a new group reaches everyone, with names on messages and reads per person', async ({ browser }) => {
   const { me, ann, bob } = await withGroup(browser, 'olga', 'Launch crew');
   const from = (page: Page) => bubble(page, 'ready when you are').getByRole('button', { name: ann.username });
-  // One reads after the other: the server can miss the tick when two people read at the same moment.
+  // One reads after the other, to see that the tick waits for both.
   await reload(bob.page);
   await say(ann.page, 'Launch crew', 'ready when you are');
   await expect(from(me.page)).toBeVisible();

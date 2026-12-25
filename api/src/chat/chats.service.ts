@@ -460,14 +460,28 @@ export class ChatsService {
   }
 
   /**
+   * Makes changes to a chat's members, watermarks and newest message take turns until the
+   * transaction ends. Take it before writing to the chat's row, so two changes can't deadlock.
+   */
+  async lockChats(manager: EntityManager, chatIds: number[]) {
+    // Always in the same order, so two changes to several chats can't deadlock either.
+    await manager.query(
+      'SELECT pg_advisory_xact_lock(2, id) FROM unnest($1::int[]) AS id',
+      [[...chatIds].sort((a, b) => a - b)],
+    );
+  }
+
+  /**
    * Runs a change to watermarks (or to who has receipts on) and returns a `receipt` update for
-   * every member whose ticks moved because of it.
+   * every member whose ticks moved because of it. Locks the chats: of two people reading at the
+   * same moment, the second must see the first's read, or neither would move the ticks.
    */
   async withReceipts(
     manager: EntityManager,
     chatIds: number[],
     run: () => Promise<void>,
   ): Promise<{ userId: number; payload: UpdatePayload }[]> {
+    await this.lockChats(manager, chatIds);
     const before = await this.watermarkRows(manager, chatIds);
     await run();
     const after = await this.watermarkRows(manager, chatIds);
@@ -645,9 +659,10 @@ export class ChatsService {
     const mine = new Map(
       members.filter((m) => m.userId === userId).map((m) => [m.chatId, m]),
     );
-    const photoPrivacy = await this.privacyOf([
-      ...new Set(members.map((m) => m.userId)),
-    ]);
+    const photoPrivacy = await this.privacyOf(
+      [...new Set(members.map((m) => m.userId))],
+      manager,
+    );
 
     // Someone who left or was removed sees nothing that happened afterwards.
     for (const chat of chats) {
@@ -933,7 +948,7 @@ export class ChatsService {
       if (existing !== others.length) {
         throw new ChatRuleError("Some of those people couldn't be found.");
       }
-      if (!(await this.mayAdd(creatorId, others))) {
+      if (!(await this.mayAdd(creatorId, others, manager))) {
         throw new ChatRuleError("Some of those people can't be added.");
       }
       const chat = await manager.save(
@@ -1113,10 +1128,16 @@ export class ChatsService {
     return withPhotoPrivacy(this.dataSource, users, viewerId);
   }
 
-  /** Privacy choices of these people; anyone who never changed them has the defaults. */
-  async privacyOf(ids: number[]): Promise<Map<number, Privacy>> {
+  /**
+   * Privacy choices of these people; anyone who never changed them has the defaults. Inside a
+   * transaction, pass its manager: a second connection could wait forever for a free one.
+   */
+  async privacyOf(
+    ids: number[],
+    manager: EntityManager = this.dataSource.manager,
+  ): Promise<Map<number, Privacy>> {
     const rows: (Privacy & { userId: number })[] = ids.length
-      ? await this.dataSource.query(
+      ? await manager.query(
           `SELECT "userId", "lastSeenVisibility", "photoVisibility", "groupAddPolicy"
              FROM user_settings WHERE "userId" = ANY($1)`,
           [ids],
@@ -1164,12 +1185,16 @@ export class ChatsService {
   }
 
   /** Whether the group-add rule lets `adderId` add all of these people. */
-  async mayAdd(adderId: number, ids: number[]): Promise<boolean> {
-    const privacy = await this.privacyOf(ids);
+  async mayAdd(
+    adderId: number,
+    ids: number[],
+    manager: EntityManager,
+  ): Promise<boolean> {
+    const privacy = await this.privacyOf(ids, manager);
     for (const id of ids) {
       if (
         privacy.get(id)?.groupAddPolicy !== 'everyone' &&
-        !(await this.sharesChat(this.dataSource.manager, adderId, id))
+        !(await this.sharesChat(manager, adderId, id))
       ) {
         return false;
       }
