@@ -69,7 +69,7 @@ class CallController(
     fun foregroundChanged() {
         val call = engine.calls.value ?: return
         ringHere(call)
-        if (!foreground() && rings(call)) showRinging(context, personName(call.peer), fullScreen = false)
+        if (!foreground() && rings(call)) showRinging(context, call.call.id, personName(call.peer), fullScreen = false)
     }
 
     private fun rings(call: CallState?) = call != null && call.incoming && call.call.state == "ringing"
