@@ -67,8 +67,6 @@ const watchChannel = (userId: number) => `watch:${userId}`;
 const WATCHERS = 'presence:watchers';
 /** People one socket may watch: the largest group (256) and the rows around it. */
 const MAX_WATCHED = 500;
-/** FCM refuses more than 4,096 bytes of data. */
-const MAX_PUSH_BYTES = 4000;
 /** A person only counts as offline after this long without a connection (architecture §6.1). */
 const PRESENCE_GRACE_MS = Number(process.env.PRESENCE_GRACE_MS ?? 60_000);
 
@@ -148,6 +146,19 @@ export class ChatGateway
       socket.data.user = user;
       socket.data.sessionId = session.id;
       await socket.join(sessionChannel(session.id));
+      const hello = async () => ({
+        protocol: PROTOCOL_VERSION,
+        seq: await this.updates.currentSeq(user.Id),
+        /** Whether new chats are encrypted when everyone in them has keys. */
+        encryption: encryptionEnabled(),
+      });
+      // A phone that a push woke, to fetch what it has to decrypt for the notification. Nobody is
+      // looking at it: it doesn't count as online, gets nothing live, and pushes keep coming.
+      if (socket.handshake.auth?.mode === 'quiet') {
+        socket.data.quiet = true;
+        socket.emit('hello', await hello());
+        return;
+      }
       const wasOnline = await this.isOnline(user.Id);
       const watches = socket.handshake.auth?.presence === 'watch';
       if (watches) {
@@ -168,12 +179,7 @@ export class ChatGateway
       if (!wasOnline && !returned) {
         await this.tellPresence(audience, { userId: user.Id, online: true });
       }
-      socket.emit('hello', {
-        protocol: PROTOCOL_VERSION,
-        seq: await this.updates.currentSeq(user.Id),
-        /** Whether new chats are encrypted when everyone in them has keys. */
-        encryption: encryptionEnabled(),
-      });
+      socket.emit('hello', await hello());
       // A phone woken by the ring's push connects after the ring began: tell it who is calling.
       const ringing = await this.calls.activeFor(user.Id);
       if (ringing?.state === 'ringing' && ringing.calleeId === user.Id) {
@@ -195,6 +201,9 @@ export class ChatGateway
   async handleDisconnect(socket: Socket) {
     const user = this.userOf(socket);
     this.sendQueues.delete(socket.id);
+    if (socket.data.quiet) {
+      return;
+    }
     try {
       if (
         user &&
@@ -692,7 +701,7 @@ export class ChatGateway
           }
         }
         if (!result.duplicate) {
-          void this.notify(result.message, result.updates);
+          void this.notify(result.message);
         }
         return { message: result.message, chatId: result.chatId };
       }),
@@ -1263,7 +1272,7 @@ export class ChatGateway
    * no Huginn tab open gets a Web Push instead, so each device hears once. Runs after the send is
    * acknowledged; a failure here never fails the send.
    */
-  private async notify(message: MessageDto, updates: Addressed[]) {
+  private async notify(message: MessageDto) {
     try {
       const notices = await this.notifications.noticesFor(message);
       if (notices.length === 0) {
@@ -1287,16 +1296,7 @@ export class ChatGateway
       // Each channel is optional on its own.
       await Promise.all([
         this.webPush(userIds, openSessions, byUser),
-        this.devicePush(
-          userIds,
-          openSessions,
-          byUser,
-          new Map(
-            updates
-              .filter((u) => u.update.type === 'message.new')
-              .map((u) => [u.userId, u.update.seq]),
-          ),
-        ),
+        this.devicePush(userIds, openSessions, byUser),
       ]);
     } catch (error) {
       this.logger.error(
@@ -1345,7 +1345,6 @@ export class ChatGateway
     userIds: number[],
     openSessions: string[],
     byUser: Map<number, Notice>,
-    seqs: Map<number, number>,
   ) {
     if (!this.devices.enabled) {
       return;
@@ -1361,21 +1360,10 @@ export class ChatGateway
           sound: `${notice.sound}`,
           ...(notice.title !== null ? { title: notice.title } : {}),
           ...(notice.body !== null ? { body: notice.body } : {}),
+          // The phone fetches and decrypts it, together with anything it missed before.
+          ...(notice.encrypted ? { encrypted: 'true' } : {}),
         };
-        // The phone decrypts the preview itself. Too long for a push: it says "New message".
-        // `seq` tells it whether earlier updates are missing, which it has to decrypt first.
-        const withPreview = {
-          ...data,
-          ciphertext: notice.ciphertext,
-          seq: `${seqs.get(userId)}`,
-        };
-        const outcome = await this.devices.send(
-          token,
-          notice.ciphertext &&
-            Buffer.byteLength(JSON.stringify(withPreview)) <= MAX_PUSH_BYTES
-            ? withPreview
-            : data,
-        );
+        const outcome = await this.devices.send(token, data);
         if (outcome === 'gone') {
           await this.notifications.forgetDevice(token);
         }

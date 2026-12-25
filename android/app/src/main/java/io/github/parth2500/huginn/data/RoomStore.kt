@@ -7,22 +7,34 @@ import io.github.parth2500.huginn.core.HuginnJson
 import io.github.parth2500.huginn.core.Message
 import io.github.parth2500.huginn.core.Pending
 import io.github.parth2500.huginn.core.Plain
+import io.github.parth2500.huginn.core.Session
 import io.github.parth2500.huginn.core.Stored
 import io.github.parth2500.huginn.core.upgradeCache
+import java.nio.ByteBuffer
+import java.security.MessageDigest
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 
 private const val SEQ = "seq"
 private const val USER = "userId"
+private const val SERVER = "server"
 private const val CACHE = "cacheVersion"
 
 class RoomStore(private val db: HuginnDatabase) : ChatStore {
     private val dao = db.dao()
 
-    /** Whose messages these are, so another person's sign-in can wipe them. */
-    suspend fun userId(): Long? = dao.meta(USER)
-    suspend fun setUserId(id: Long) = dao.putMeta(MetaRow(USER, id))
+    /** Whether these are this person's messages. Ids repeat between servers, so the server counts too. */
+    suspend fun belongsTo(session: Session) =
+        dao.meta(USER) == session.userId && dao.meta(SERVER) == serverId(session)
+
+    suspend fun setOwner(session: Session) {
+        dao.putMeta(MetaRow(USER, session.userId))
+        dao.putMeta(MetaRow(SERVER, serverId(session)))
+    }
+
+    private fun serverId(session: Session) =
+        ByteBuffer.wrap(MessageDigest.getInstance("SHA-256").digest(session.server.encodeToByteArray())).long
 
     /** Before anything reads the cache: see [CACHE_VERSION]. */
     suspend fun upgrade() = transaction { dao.putMeta(MetaRow(CACHE, upgradeCache(this, dao.meta(CACHE)))) }
@@ -98,6 +110,7 @@ class RoomStore(private val db: HuginnDatabase) : ChatStore {
         dao.removeAllPending()
         dao.removeAllPlain()
         dao.removeMeta(USER)
+        dao.removeMeta(SERVER)
     }
 
     private fun ChatRow.chat() = HuginnJson.decodeFromString(Chat.serializer(), json)

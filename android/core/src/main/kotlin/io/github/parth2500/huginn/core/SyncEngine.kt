@@ -17,6 +17,7 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -116,21 +117,39 @@ class SyncEngine(
     private val _signals = MutableSharedFlow<JsonObject>(extraBufferCapacity = 64)
     /** WebRTC offers, answers and candidates from the other person in [calls]. */
     val signals: SharedFlow<JsonObject> = _signals
-    private val quiet = mutableMapOf<Long, Job>()
+    private val typingEnds = mutableMapOf<Long, Job>()
     private var typed: Job? = null
     private val delivered = mutableMapOf<Long, Long>()
     private var deliveredJob: Job? = null
 
-    fun start() {
-        if (session != null) return
+    private var quiet = false
+
+    /** [quiet]: see [Transport.connect]. A normal start takes over from a quiet one, never the other way. */
+    fun start(quiet: Boolean = false) {
+        if (session != null) {
+            if (quiet || !this.quiet) return
+            stop()
+        }
+        this.quiet = quiet
         val running = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext.job))
         session = running
         _status.value = Status.CONNECTING
         running.launch {
             store.failSending()
             launch { transport.events.collect { handle(it) } }
-            transport.connect()
+            transport.connect(quiet)
         }
+    }
+
+    /** The words of a message a push announced, fetched and decrypted. Null if that takes longer than [within]. */
+    suspend fun fetch(messageId: Long, within: Long): String? {
+        start(quiet = true)
+        val text = withTimeoutOrNull(within) {
+            _status.first { it == Status.ONLINE }
+            store.message(messageId)?.takeIf { !it.deleted }?.text
+        }
+        if (quiet) stop()
+        return text
     }
 
     fun stop() {
@@ -491,22 +510,22 @@ class SyncEngine(
     suspend fun discard(clientMessageId: String) = store.transaction { store.removePending(clientMessageId) }
 
     private fun isTyping(user: User) {
-        quiet.remove(user.id)?.cancel()
+        typingEnds.remove(user.id)?.cancel()
         _typing.value += user.id to personName(user)
-        quiet[user.id] = scope.launch {
+        typingEnds[user.id] = scope.launch {
             delay(3_500)
             _typing.value -= user.id
         }
     }
 
     private fun stoppedTyping(userId: Long) {
-        quiet.remove(userId)?.cancel()
+        typingEnds.remove(userId)?.cancel()
         _typing.value -= userId
     }
 
     private fun clearTyping() {
-        quiet.values.forEach { it.cancel() }
-        quiet.clear()
+        typingEnds.values.forEach { it.cancel() }
+        typingEnds.clear()
         _typing.value = emptyMap()
         typed?.cancel()
     }
@@ -626,7 +645,7 @@ class SyncEngine(
         retry = session?.launch {
             delay(RETRY_MS)
             transport.disconnect()
-            transport.connect()
+            transport.connect(quiet)
         }
     }
 
@@ -839,6 +858,9 @@ class SyncEngine(
         return true
     }
 
+    /** Whatever words the server put with it aren't the sender's. */
+    private fun unreadable(message: Message) = message.copy(text = null, replyTo = message.replyTo?.copy(excerpt = null))
+
     private suspend fun fetchChat(chatId: Long): Chat {
         val reply = request("chat.get") { put("chatId", chatId) }
         return decode<Chat>(reply.getValue("chat")).also { saveChats(listOf(it)) }
@@ -860,7 +882,7 @@ class SyncEngine(
         if (message.ciphertext == null) {
             // Plain words in an encrypted chat are the server's, not the sender's.
             val forged = message.text != null && (encrypted ?: (store.chat(message.chatId)?.mls != null))
-            return if (forged) message.copy(text = null, replyTo = null, ciphertext = "") else message
+            return if (forged) unreadable(message.copy(ciphertext = "")) else message
         }
         val hash = hashOf(message.ciphertext)
         // The same ciphertext under another message, chat or name is a trick of the server's.
@@ -869,7 +891,7 @@ class SyncEngine(
         }
         if (plain == null) {
             val old = if (keepOld) store.message(message.id) ?: store.chat(message.chatId)?.lastMessage?.takeIf { it.id == message.id } else null
-            return if (old?.text == null) message else message.copy(text = old.text, replyTo = old.replyTo, ciphertext = null)
+            return if (old?.text == null) unreadable(message) else message.copy(text = old.text, replyTo = old.replyTo, ciphertext = null)
         }
         if (plain.messageId == null) store.putPlain(plain.copy(messageId = message.id))
         val reply = message.replyTo?.let { quoted ->

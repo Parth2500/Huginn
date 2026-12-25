@@ -20,7 +20,8 @@ class FakeTransport : Transport {
     var disconnects = 0
     var reply: (String, JsonObject) -> Result<JsonObject> = { _, _ -> Result.success(JsonObject(emptyMap())) }
 
-    override fun connect() { connects++ }
+    var quiet = false
+    override fun connect(quiet: Boolean) { connects++; this.quiet = quiet }
     override fun disconnect() { disconnects++ }
     override suspend fun request(event: String, data: JsonObject): Result<JsonObject> {
         requests += event to data

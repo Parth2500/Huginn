@@ -23,12 +23,12 @@ import org.json.JSONObject
 private const val ACK_TIMEOUT_MS = 10_000L
 
 /** The app sends the session cookie and no Origin, which the server accepts from non-browsers. */
-private fun socketOptions(session: Session) = IO.Options().apply {
+private fun socketOptions(session: Session, quiet: Boolean) = IO.Options().apply {
     path = "/socket.io"
     transports = arrayOf(WebSocket.NAME, Polling.NAME)
     extraHeaders = mapOf("Cookie" to listOf(session.cookie))
     // Hear only about the people on screen (`presence.watch`), not about every contact.
-    auth = mapOf("presence" to "watch")
+    auth = if (quiet) mapOf("mode" to "quiet") else mapOf("presence" to "watch")
     forceNew = true
 }
 
@@ -37,9 +37,9 @@ class SocketTransport(private val session: Session) : Transport {
     override val events: Flow<ServerEvent> = channel.receiveAsFlow()
     private var socket: Socket? = null
 
-    override fun connect() {
+    override fun connect(quiet: Boolean) {
         disconnect()
-        socket = IO.socket(session.server, socketOptions(session)).apply {
+        socket = IO.socket(session.server, socketOptions(session, quiet)).apply {
             on("hello") { args ->
                 read(args)?.let {
                     emitEvent(ServerEvent.Hello(

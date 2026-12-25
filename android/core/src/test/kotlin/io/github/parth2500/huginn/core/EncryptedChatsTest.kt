@@ -186,8 +186,9 @@ private class Phone(private val server: Server, val user: Long, val device: Long
         launch()
     }
 
-    fun push(event: ServerEvent) { if (connected) channel.trySend(event) }
-    override fun connect() { connected = true; push(ServerEvent.Hello(1, server.seq(user), encryption = true)) }
+    fun push(event: ServerEvent) { if (connected && (!quiet || event is ServerEvent.Hello)) channel.trySend(event) }
+    var quiet = false
+    override fun connect(quiet: Boolean) { this.quiet = quiet; connected = true; push(ServerEvent.Hello(1, server.seq(user), encryption = true)) }
     override fun disconnect() { connected = false; while (channel.tryReceive().isSuccess) Unit }
     override suspend fun request(event: String, data: JsonObject): Result<JsonObject> {
         if (!connected) return Result.failure(IOException("Not connected"))
@@ -314,6 +315,27 @@ class EncryptedChatsTest {
         assertEquals(listOf("secret one", "secret two", "secret new"), bo.texts())
     }
 
+    @Test fun aPushIsDecryptedQuietly() = test {
+        val chat = chat()
+        bo.kill()
+        ann.engine.send(chat, "secret two")
+        ann.engine.send(chat, "secret new")
+        ann.reads("secret one", "secret two", "secret new")
+        assertEquals("secret new", bo.engine.fetch(3, 5_000))
+        assertTrue(bo.quiet)
+        assertFalse(bo.connected)
+        // Opening the app in the middle of it takes over, and nothing is lost.
+        ann.engine.send(chat, "secret back")
+        ann.reads("secret one", "secret two", "secret new", "secret back")
+        bo.engine.start(quiet = true)
+        bo.online()
+        assertFalse(bo.quiet)
+        bo.reads("secret one", "secret two", "secret new", "secret back")
+        // An open app stays connected.
+        assertEquals("secret back", bo.engine.fetch(4, 5_000))
+        assertTrue(bo.connected)
+    }
+
     @Test fun aPageThatComesBeforeItsUpdateIsReadLater() = test {
         val chat = chat()
         bo.connected = false // Hears nothing live, though the page still comes.
@@ -430,7 +452,10 @@ class EncryptedChatsTest {
         show("message.new", next.copy(id = 92, sender = User(7, "u7")))
         // Words of the server's own.
         show("message.new", next.copy(id = 93, text = "forged", ciphertext = null))
-        bo.reads("secret one", null, null, null, null)
+        // Its own words beside ciphertext, too.
+        show("message.new", next.copy(id = 94, text = "forged", ciphertext = "AAAA", replyTo = Reply(1, 1, "forged")))
+        bo.reads("secret one", null, null, null, null, null)
+        assertNull(bo.message(94).replyTo!!.excerpt)
         assertEquals("Couldn't decrypt this message", messageText(bo.message(93)))
     }
     private var fake = 0L

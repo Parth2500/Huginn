@@ -32,7 +32,8 @@ sealed interface ServerEvent {
 interface Transport {
     /** Buffered: nothing is dropped while the collector is busy. */
     val events: Flow<ServerEvent>
-    fun connect()
+    /** [quiet]: only to fetch and decrypt for a notification. Not online, and nothing comes in live. */
+    fun connect(quiet: Boolean = false)
     fun disconnect()
 
     /** Waits 10 s for the acknowledgement. `{ok:false,error}` is a [Refused] carrying `error`. */

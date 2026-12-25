@@ -12,6 +12,9 @@ import {
   TestApp,
 } from './helpers';
 
+// Short, so a test can wait for someone to go offline.
+process.env.PRESENCE_GRACE_MS = '400';
+
 class FakeDeviceSender extends DeviceSender {
   sent: Record<string, string>[] = [];
   get enabled() {
@@ -350,32 +353,53 @@ describe('encrypted chats', () => {
     ).toBe(true);
   });
 
-  it('pushes the ciphertext instead of a preview, when it fits', async () => {
+  it('tells a phone to decrypt the preview itself, over a connection nobody notices', async () => {
     const [ola, pip] = [await person('mls.ola'), await person('mls.pip')];
     const { chat } = await create(ola, pip);
     await send(ola, chat.id, { ciphertext: bytes(), epoch: 1 });
     await ask(pip.socket, 'chat.state', { chatIds: [chat.id], accept: true });
-    const token = `fcm-token-mls-pip-0123456789`;
     await api(t.base, pip.cookie, '/notifications/device', {
       method: 'PUT',
-      body: JSON.stringify({ token }),
+      body: JSON.stringify({ token: 'fcm-token-mls-pip-0123456789' }),
     });
     pip.socket.disconnect();
-
     const pushed = async (ciphertext: string) => {
       phone.sent = [];
-      expect((await send(ola, chat.id, { ciphertext, epoch: 1 })).ok).toBe(
-        true,
-      );
+      await send(ola, chat.id, { ciphertext, epoch: 1 });
       await vi.waitFor(() => expect(phone.sent).toHaveLength(1));
       return phone.sent[0];
     };
-    const small = bytes(500);
-    const push = await pushed(small);
-    expect(push).toMatchObject({ title: 'mls.ola', ciphertext: small });
+    const push = await pushed(bytes());
+    expect(push).toMatchObject({ title: 'mls.ola', encrypted: 'true' });
     expect(push.body).toBeUndefined();
-    expect(Number(push.seq)).toBeGreaterThan(0);
-    expect((await pushed(bytes(4000))).ciphertext).toBeUndefined();
+    expect(push.ciphertext).toBeUndefined();
+
+    // Past the grace period of the connection that closed.
+    await vi.waitFor(
+      async () =>
+        expect(
+          await ask(ola.socket, 'presence.get', { userId: pip.id }),
+        ).toMatchObject({ online: false }),
+      { timeout: 5000 },
+    );
+    const before = await ask(ola.socket, 'presence.get', { userId: pip.id });
+    const heard = ola.events.length;
+    const quiet = await connect(t.base, pip, { mode: 'quiet' });
+    open.push(quiet.socket);
+    const got = (await ask(quiet.socket, 'sync', { sinceSeq: 0 })).updates;
+    expect(got.at(-1).data.message.id).toBe(Number(push.messageId));
+    // Still pushed to, as nothing comes in live here.
+    const next = bytes();
+    await pushed(next);
+    expect(quiet.updates()).toEqual([]);
+    quiet.socket.disconnect();
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(await ask(ola.socket, 'presence.get', { userId: pip.id })).toEqual(
+      before,
+    );
+    expect(
+      ola.events.slice(heard).filter((e) => e.name === 'presence'),
+    ).toEqual([]);
   });
 
   it('creates nothing encrypted while the switch is off', async () => {

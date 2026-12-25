@@ -132,12 +132,12 @@ class HuginnApp : Application(), SingletonImageLoader.Factory {
     }
 
     suspend fun signedIn(session: Session) {
-        if (store.userId() != session.userId) {
+        if (!store.belongsTo(session)) {
             store.wipe()
             keys.forget()
             Drafts.clear()
         }
-        store.setUserId(session.userId)
+        store.setOwner(session)
         sessions.save(session)
         begin(session)
     }
