@@ -11,6 +11,7 @@ import android.content.Intent
 import android.graphics.drawable.Icon
 import android.media.AudioAttributes
 import android.media.RingtoneManager
+import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import io.github.parth2500.huginn.HuginnApp
@@ -18,6 +19,7 @@ import io.github.parth2500.huginn.MainActivity
 import io.github.parth2500.huginn.R
 
 private const val ACTION_DECLINE = "io.github.parth2500.huginn.DECLINE_CALL"
+private const val EXTRA_CALL = "call"
 private const val RINGING = "calls"
 private const val ONGOING = "calls-ongoing"
 private const val MISSED = "calls-missed"
@@ -72,18 +74,19 @@ fun openCallScreen(context: Context) {
  * Rings: sound and vibration from the channel, repeating until the call ends. [fullScreen] opens the call
  * screen over the lock screen; not for a ring whose screen was just left, which would come straight back.
  */
-fun showRinging(context: Context, name: String, fullScreen: Boolean = true) {
+fun showRinging(context: Context, callId: Long, name: String, fullScreen: Boolean = true) {
     channels(context)
     val open = openApp(context, ringing = true)
     val decline = PendingIntent.getBroadcast(
-        context, 3, Intent(context, CallActionReceiver::class.java).setAction(ACTION_DECLINE),
-        PendingIntent.FLAG_IMMUTABLE,
+        context, 3, Intent(context, CallActionReceiver::class.java).setAction(ACTION_DECLINE).putExtra(EXTRA_CALL, callId),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
     // "Open", not "Answer": it leads to the call screen, where answering can ask for the microphone.
     val notification = Notification.Builder(context, RINGING)
         .setSmallIcon(R.drawable.ic_call)
         .setContentTitle(name)
         .setContentText("Incoming voice call")
+        .addExtras(Bundle().apply { putLong(EXTRA_CALL, callId) })
         .setCategory(Notification.CATEGORY_CALL)
         .setVisibility(Notification.VISIBILITY_PUBLIC)
         .setOngoing(true)
@@ -101,8 +104,9 @@ fun showRinging(context: Context, name: String, fullScreen: Boolean = true) {
 fun cancelRinging(context: Context) = manager(context).cancel(RING_ID)
 
 /** The ring stopped before anyone answered: if it was showing, leave a note that it was missed. */
-fun ringMissed(context: Context) {
+fun ringMissed(context: Context, callId: Long) {
     val shown = manager(context).activeNotifications.firstOrNull { it.id == RING_ID } ?: return
+    if (shown.notification.extras.getLong(EXTRA_CALL) != callId) return
     val name = shown.notification.extras.getCharSequence(Notification.EXTRA_TITLE) ?: "Someone"
     cancelRinging(context)
     channels(context)
@@ -137,6 +141,6 @@ class CallActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != ACTION_DECLINE) return
         cancelRinging(context)
-        (context.applicationContext as HuginnApp).declineRinging()
+        (context.applicationContext as HuginnApp).declineRinging(intent.getLongExtra(EXTRA_CALL, 0))
     }
 }

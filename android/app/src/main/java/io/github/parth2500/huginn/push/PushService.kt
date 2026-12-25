@@ -11,12 +11,13 @@ class PushService : FirebaseMessagingService() {
         val app = application as HuginnApp
         // A push that outlived a sign-out shows nothing.
         if (app.session == null) return
+        val callId = message.data["callId"]?.toLongOrNull() ?: 0
         when (message.data["type"]) {
             // An open app rings through its own connection.
-            "call" -> if (!app.foreground) app.ring(message.data["name"] ?: "Someone")
+            "call" -> if (!app.foreground) app.ring(callId, message.data["name"] ?: "Someone")
             "call.end" -> {
-                app.ringOver()
-                ringMissed(this)
+                app.ringEnded(callId)
+                ringMissed(this, callId)
             }
             else -> notice(message.data)?.let { show(this, it) }
         }
