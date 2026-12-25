@@ -26,6 +26,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import io.github.parth2500.huginn.R
+import io.github.parth2500.huginn.core.Privacy
 
 // The tokens of web/src/styles.scss.
 private val Accent = Color(0xFF4F46E5)
@@ -67,7 +68,7 @@ enum class ThemeChoice { SYSTEM, LIGHT, DARK }
 
 enum class TextSize(val scale: Float) { SMALL(0.9f), DEFAULT(1f), LARGE(1.15f) }
 
-/** How this phone shows Huginn. Not synced: it is about the screen in your hand. */
+/** How Huginn looks. Kept on the phone so it opens right away; theme and text size follow the account. */
 object Look {
     var theme by mutableStateOf(ThemeChoice.SYSTEM)
         private set
@@ -98,6 +99,13 @@ object Look {
         this.text = text
         prefs(context).edit().putString("theme", theme.name).putString("text", text.name).apply()
     }
+
+    /** Takes over what the account says; anything the server doesn't know stays as it is here. */
+    fun follow(context: Context, settings: Privacy) = set(
+        context,
+        ThemeChoice.entries.find { it.name.equals(settings.theme, ignoreCase = true) } ?: theme,
+        TextSize.entries.find { it.name.equals(settings.textSize, ignoreCase = true) } ?: text,
+    )
 
     fun setFolderTabs(context: Context, on: Boolean) {
         folderTabs = on

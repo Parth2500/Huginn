@@ -105,6 +105,15 @@ sessions nor the rest of the app depend on which one signed someone in.
     links Heimdall from their profile (`?intent=link`), which proves both identities. An
     identity already linked to another account is refused.
   - Unlinking is allowed only while the account has a password, so nobody locks themselves out.
+- **The Android app** (`app-handoff.ts`) signs in through the phone's browser, but the session must
+  be the app's own. It opens `heimdall/start?app=<S256 challenge>` in a Custom Tab, and Heimdall
+  always shows its account picker there. The callback then makes no session: it opens the app with
+  an `intent://` link and a one-time code that lasts a minute. The link names Huginn's package, so
+  other apps are not offered it. What remains: with Huginn not installed, an app sideloaded under
+  that same package name could start a sign-in and, once someone picks an account, finish it. The app
+  posts the code and its verifier to `POST /api/auth/heimdall/app` and gets the session cookie, or
+  a sign-up ticket, in that answer. With `link: true` and a session, it links instead. The codes
+  live in the API process. `heimdallApp` in `GET /api/auth/providers` says the server can do this.
 - **Sign-out** ends Huginn's session, then sends the browser to Heimdall's `end_session_endpoint`
   with the ID token of that sign-in (`id_token_hint`). Heimdall ends its own session and comes
   back to `HEIMDALL_POST_LOGOUT_REDIRECT_URI`. A session from a sign-up kept no ID token, so

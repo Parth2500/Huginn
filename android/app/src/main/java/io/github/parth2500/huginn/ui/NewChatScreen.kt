@@ -44,6 +44,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import com.yogesharc.thinkingorbs.Orb
 import com.yogesharc.thinkingorbs.OrbState
+import io.github.parth2500.huginn.Drafts
 import io.github.parth2500.huginn.R
 import io.github.parth2500.huginn.core.AuthClient
 import io.github.parth2500.huginn.core.ChatStore
@@ -74,7 +75,6 @@ fun NewChatScreen(
     var found by remember { mutableStateOf<List<User>?>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
     var person by remember { mutableStateOf(start) }
-    var message by rememberSaveable { mutableStateOf("") }
     var problem by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     // One id per person, so tapping Send again after a timeout can't send it twice.
@@ -181,8 +181,10 @@ fun NewChatScreen(
         } else {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Send ${personName(chosen)} a message. The chat appears on their side when it arrives.", color = colors.onSurfaceVariant)
+                val draft = "u${chosen.id}"
+                val message = Drafts[draft]
                 OutlinedTextField(
-                    message, { message = it.take(4000) },
+                    message, { Drafts[draft] = it.take(4000) },
                     Modifier.fillMaxWidth(),
                     label = { Text("Message") },
                     maxLines = 5,
@@ -196,7 +198,7 @@ fun NewChatScreen(
                         problem = null
                         scope.launch {
                             engine.sendFirst(chosen.id, message, sendId)
-                                .onSuccess { onOpen(it) }
+                                .onSuccess { Drafts[draft] = ""; onOpen(it) }
                                 .onFailure { problem = "Not sent. Check your connection and try again." }
                             busy = false
                         }

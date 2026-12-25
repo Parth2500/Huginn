@@ -53,6 +53,8 @@ class FakeStore : ChatStore {
         all.filter { it.chatId == chatId }.sortedBy { it.id }.map { Stored.Sent(it) } +
             pendingMap.value.values.filter { it.chatId == chatId }.map { Stored.Waiting(it) }
     override suspend fun message(id: Long) = messageMap.value[id]
+    override fun callLines(): Flow<List<Message>> =
+        messageMap.map { all -> all.values.filter { it.system?.type == "call.ended" }.sortedByDescending { it.id } }
     override suspend fun putMessages(messages: List<Message>) {
         messageMap.value += messages.associateBy { it.id }
         pendingMap.value -= messages.mapNotNull { it.clientMessageId }.toSet()

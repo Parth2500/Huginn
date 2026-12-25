@@ -26,6 +26,8 @@ import { DisplayNamePipe } from '../../../shared/pipes/display-name.pipe';
 import { ChatListComponent } from '../../components/chat-list/chat-list.component';
 import { ChatRoomComponent } from '../../components/chat-room/chat-room.component';
 import { ChatSearchComponent } from '../../components/chat-search/chat-search.component';
+import { CallPanelComponent } from '../../components/call-panel/call-panel.component';
+import { CallsComponent } from '../../components/calls/calls.component';
 import { ContactsComponent } from '../../components/contacts/contacts.component';
 import { backStack } from '../../helpers/back-stack';
 import { contacts } from '../../helpers/chat-display';
@@ -34,8 +36,9 @@ import { SettingsComponent, SettingsSection } from '../../components/settings/se
 import { ProfilePanelComponent } from '../../components/profile-panel/profile-panel.component';
 import { NotifyBannerComponent } from '../../components/notify-banner/notify-banner.component';
 import { StartChatComponent } from '../../components/start-chat/start-chat.component';
-import { chatPartner, isHidden, isMuted } from '../../helpers/chat-display';
+import { chatPartner, isHidden, isMuted, personName } from '../../helpers/chat-display';
 import { shortcutOf } from '../../helpers/shortcuts';
+import { CallsService } from '../../services/calls.service';
 import { ChatService } from '../../services/chat.service';
 import { NotificationsService } from '../../services/notifications.service';
 import { ChatsStore } from '../../state/chats.store';
@@ -65,10 +68,13 @@ type Selection = { chatId: number } | { draft: IUser } | null;
     DisplayNamePipe,
     NotifyBannerComponent,
     ContactsComponent,
+    CallPanelComponent,
+    CallsComponent,
   ],
 })
 export class DashboardComponent {
   private chatService = inject(ChatService);
+  private calls = inject(CallsService);
   private notifications = inject(NotificationsService);
   private store = inject(ChatsStore);
   private auth = inject(AuthService);
@@ -86,8 +92,8 @@ export class DashboardComponent {
   readonly creating = signal(false);
   /** The phone's "New message" screen. */
   readonly composing = signal(false);
-  /** Which list the sidebar holds; only the phone's tab bar changes it. */
-  readonly tab = signal<'chats' | 'people'>('chats');
+  /** Which list the sidebar holds. */
+  readonly tab = signal<'chats' | 'calls' | 'people'>('chats');
   readonly unread = this.store.totalUnread;
   readonly people = computed(() => contacts(this.chats(), this.user()));
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -154,7 +160,7 @@ export class DashboardComponent {
 
   /** How many screens the phone's back button has to close before it leaves the app. */
   private readonly backDepth = computed(() => {
-    const people = this.tab() === 'people' ? 1 : 0;
+    const people = this.tab() !== 'chats' ? 1 : 0;
     const screen = (this.detailOpen() ? 1 : 0) + (this.settingsOpen() && this.settingsSection() ? 1 : 0);
     const group = this.creating() ? this.createRoom() : undefined;
     // The name step, and a spare for a group with picks, which asks before it closes.
@@ -210,7 +216,10 @@ export class DashboardComponent {
     // Unread total in the tab title.
     effect(() => {
       const total = this.store.totalUnread();
-      this.title.setTitle(total > 0 ? `(${total}) ${APP_TITLE}` : APP_TITLE);
+      const caller = this.calls.phase() === 'incoming' ? this.calls.live()?.peer : undefined;
+      this.title.setTitle(
+        caller ? `${personName(caller)} is calling` : total > 0 ? `(${total}) ${APP_TITLE}` : APP_TITLE,
+      );
       // The installed app's icon badge, where there is one.
       void navigator.setAppBadge?.(total).catch(() => undefined);
     });
@@ -268,7 +277,8 @@ export class DashboardComponent {
     }
     event.preventDefault();
     if (shortcut === 'search') {
-      this.chatSearch()?.focus();
+      this.tab.set('chats');
+      afterNextRender(() => this.chatSearch()?.focus(), { injector: this.injector });
     } else if (shortcut === 'new') {
       this.openCompose();
     } else if (shortcut === 'mute') {
@@ -329,10 +339,12 @@ export class DashboardComponent {
     this.selection.set(null);
   }
 
-  showTab(tab: 'chats' | 'people') {
+  showTab(tab: 'chats' | 'calls' | 'people') {
     this.closePanels();
-    // The tab bar only shows over a list or your profile, so nothing should stay open behind it.
-    this.selection.set(null);
+    if (this.phone.matches) {
+      // There the tab bar only shows over a list or your profile, so nothing should stay open behind it.
+      this.selection.set(null);
+    }
     this.chatSearch()?.clear();
     this.tab.set(tab);
     if (this.router.url.includes('profile')) {
@@ -450,6 +462,7 @@ export class DashboardComponent {
   }
 
   async logout() {
+    this.calls.leave();
     const { provider, redirectTo } = await this.auth.logout();
     await this.notifications.stop().catch(() => undefined);
     if (redirectTo) {
@@ -463,6 +476,7 @@ export class DashboardComponent {
 
   /** Signed out here or elsewhere: this account's data leaves the device. */
   private async leave(queryParams: Record<string, string> = {}) {
+    this.calls.leave();
     await this.notifications.stop().catch(() => undefined);
     await this.chatService.signOut();
     void this.router.navigate(['/public/login'], { queryParams });

@@ -4,6 +4,7 @@ import { PendingSignup } from '../auth/pending-signup.entity';
 import { Session } from '../auth/session.entity';
 import { UserIdentity } from '../auth/user-identity.entity';
 import { Block } from '../chat/entities/block.entity';
+import { Call } from '../chat/entities/call.entity';
 import { ChatMember } from '../chat/entities/chat-member.entity';
 import { Chat } from '../chat/entities/chat.entity';
 import { MessageHidden } from '../chat/entities/message-hidden.entity';
@@ -21,6 +22,7 @@ import { WatermarkLog1792864666099 } from './migrations/1792864666099-WatermarkL
 import { PushSubscriptions1793193166987 } from './migrations/1793193166987-PushSubscriptions';
 import { LeftAfterMessage1797000000000 } from './migrations/1797000000000-LeftAfterMessage';
 import { DeviceTokens1797300000000 } from './migrations/1797300000000-DeviceTokens';
+import { Calls1797400000000 } from './migrations/1797400000000-Calls';
 import { TextSize1797500000000 } from './migrations/1797500000000-TextSize';
 import { DeviceToken } from '../notifications/device-token.entity';
 import { PushSubscription } from '../notifications/push-subscription.entity';
@@ -49,6 +51,7 @@ export const dataSourceOptions: DataSourceOptions = {
     PendingSignup,
     PushSubscription,
     DeviceToken,
+    Call,
   ],
   migrations: [
     InitialSchema1792524417068,
@@ -60,6 +63,7 @@ export const dataSourceOptions: DataSourceOptions = {
     PushSubscriptions1793193166987,
     LeftAfterMessage1797000000000,
     DeviceTokens1797300000000,
+    Calls1797400000000,
     TextSize1797500000000,
   ],
   // gen_random_uuid() is built into Postgres 13+, so no extension is needed for UUID keys.

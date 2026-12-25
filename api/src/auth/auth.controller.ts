@@ -30,6 +30,7 @@ import {
   SignInError,
   SignInStep,
 } from './auth-provider';
+import { AppHandoff, isChallenge } from './app-handoff';
 import { CompleteSignupDto } from './complete-signup.dto';
 import {
   HeimdallOidcProvider,
@@ -60,6 +61,12 @@ const AFTER = {
   signup: '/public/welcome',
   failed: (code: string) => `/public/login?heimdall=${code}`,
   linked: (code: string) => `/private/profile?heimdall=${code}`,
+  /**
+   * Addressed to the Android app by package name, so no other app is offered it. An https link
+   * that Android verifies isn't possible: every self-hosted server has its own domain.
+   */
+  app: (key: 'code' | 'error', value: string) =>
+    `intent://heimdall?${key}=${value}#Intent;scheme=io.github.parth2500.huginn;package=io.github.parth2500.huginn;end`,
 };
 
 /** Signing in and out. The session lives in an httpOnly cookie; the app never sees a token. */
@@ -68,6 +75,7 @@ export class AuthController {
   constructor(
     private readonly local: LocalPasswordProvider,
     private readonly heimdall: HeimdallOidcProvider,
+    private readonly handoff: AppHandoff,
     private readonly identities: IdentitiesService,
     private readonly sessions: SessionsService,
     private readonly limiter: SignInLimiter,
@@ -77,7 +85,9 @@ export class AuthController {
   /** Which sign-in methods this server offers, for the sign-in page. */
   @Get('providers')
   providers() {
-    return { password: true, heimdall: this.heimdall.enabled };
+    const heimdall = this.heimdall.enabled;
+    // heimdallApp: this server can also hand a Heimdall sign-in to the Android app.
+    return { password: true, heimdall, heimdallApp: heimdall };
   }
 
   /** Local accounts only: with Heimdall, accounts start at Heimdall (see signup below). */
@@ -190,15 +200,27 @@ export class AuthController {
 
   /**
    * Sends the browser to Heimdall. `intent=link` adds Heimdall to the signed-in account instead
-   * of signing in.
+   * of signing in. `app` is the Android app's PKCE challenge: the outcome then goes to the app,
+   * which finishes at `POST heimdall/app`.
    */
   @Get('heimdall/start')
   async heimdallStart(
     @Query('intent') intent: string | undefined,
+    @Query('app') app: string | undefined,
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    const linking = intent === 'link';
+    if (app !== undefined && !isChallenge(app)) {
+      throw new BadRequestException('That sign-in link is incomplete.');
+    }
+    // The app links with its own session at the end, so its browser needs none.
+    const linking = !app && intent === 'link';
+    const fail = (code: string) =>
+      app
+        ? AFTER.app('error', code)
+        : linking
+          ? AFTER.linked(code)
+          : AFTER.failed(code);
     if (
       linking &&
       !(await this.sessions.resolve(readSessionToken(req.headers.cookie)))
@@ -207,19 +229,19 @@ export class AuthController {
     }
     let step: SignInStep;
     try {
-      step = await this.heimdall.signIn();
+      // Any app could open this page, so someone always has to tap before a code goes to one.
+      step = await this.heimdall.signIn({ chooseAccount: !!app });
     } catch {
-      return res.redirect(
-        303,
-        linking ? AFTER.linked('unavailable') : AFTER.failed('unavailable'),
-      );
+      return res.redirect(303, fail('unavailable'));
     }
     if (step.kind !== 'redirect') {
-      return res.redirect(303, AFTER.failed('failed'));
+      return res.redirect(303, fail('failed'));
     }
     res.cookie(
       transactionCookie(),
-      `${linking ? 'link' : 'signin'}.${step.transaction}`,
+      app
+        ? `app.${step.transaction}.${app}`
+        : `${linking ? 'link' : 'signin'}.${step.transaction}`,
       cookieOptions(OIDC_TRANSACTION_MS),
     );
     return res.redirect(303, step.url);
@@ -230,10 +252,17 @@ export class AuthController {
   async heimdallCallback(@Req() req: Request, @Res() res: Response) {
     const saved = readCookie(req.headers.cookie, transactionCookie()) ?? '';
     res.clearCookie(transactionCookie(), clearCookieOptions());
-    const [intent, transaction] = saved.split('.', 2);
+    const [intent, transaction, challenge] = saved.split('.', 3);
     const linking = intent === 'link';
     const fail = (code: string) =>
-      res.redirect(303, linking ? AFTER.linked(code) : AFTER.failed(code));
+      res.redirect(
+        303,
+        intent === 'app'
+          ? AFTER.app('error', code)
+          : linking
+            ? AFTER.linked(code)
+            : AFTER.failed(code),
+      );
 
     if (typeof req.query.error === 'string') {
       // access_denied: the person cancelled at Heimdall. Anything else is Heimdall's problem.
@@ -255,6 +284,13 @@ export class AuthController {
       );
     } catch {
       return fail('failed');
+    }
+
+    if (intent === 'app') {
+      return res.redirect(
+        303,
+        AFTER.app('code', this.handoff.start(challenge, identity)),
+      );
     }
 
     if (linking) {
@@ -283,6 +319,55 @@ export class AuthController {
     const ticket = await this.identities.startSignup(identity);
     res.cookie(signupCookie(), ticket, cookieOptions(SIGNUP_TTL_MS));
     return res.redirect(303, AFTER.signup);
+  }
+
+  /**
+   * The Android app trades its code for the outcome, so the session belongs to the app and never
+   * passes through the browser. `link` adds Heimdall to the account the app is signed in to.
+   * Answers with `profile` when signed in, or with `signup` for someone new, who then finishes at
+   * `POST signup`.
+   */
+  @Post('heimdall/app')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  async finishInApp(
+    @Body() body: { code?: unknown; verifier?: unknown; link?: unknown },
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const identity = this.handoff.finish(body?.code, body?.verifier);
+    if (!identity) {
+      throw new BadRequestException(
+        'That sign-in took too long or was started elsewhere. Try again.',
+      );
+    }
+    if (body.link === true) {
+      const resolved = await this.sessions.resolve(
+        readSessionToken(req.headers.cookie),
+      );
+      if (!resolved) {
+        throw new UnauthorizedException(
+          'Your session has ended. Sign in again.',
+        );
+      }
+      return {
+        linked: await this.identities.link(resolved.user.Id, identity),
+      };
+    }
+    const userId = await this.identities.userFor(identity);
+    if (userId === null) {
+      const ticket = await this.identities.startSignup(identity);
+      res.cookie(signupCookie(), ticket, cookieOptions(SIGNUP_TTL_MS));
+      return { signup: { email: identity.email } };
+    }
+    await this.startSession(
+      userId,
+      this.heimdall.name,
+      req,
+      res,
+      identity.session,
+    );
+    return { profile: await this.userService.getOwnProfile(userId) };
   }
 
   /** The sign-up in progress: what the welcome page shows while a username is chosen. */

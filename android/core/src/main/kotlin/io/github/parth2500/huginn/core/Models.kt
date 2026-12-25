@@ -55,7 +55,33 @@ data class SystemEvent(
     val userIds: List<Long>? = null,
     val userId: Long? = null,
     val role: String? = null,
+    /** `call.ended`: which call, who rang, how it ended (`completed`, `declined`, `missed`, `failed`) and talk time. */
+    val callId: Long? = null,
+    val callerId: Long? = null,
+    val reason: String? = null,
+    val seconds: Long? = null,
 )
+
+/** One audio call. [state] is `ringing`, `active` or `ended`; [reason] is set once it has ended. */
+@Serializable
+data class Call(
+    val id: Long,
+    val chatId: Long,
+    val callerId: Long,
+    val calleeId: Long,
+    val state: String,
+    val reason: String? = null,
+    val startedAt: String,
+    val answeredAt: String? = null,
+    val endedAt: String? = null,
+)
+
+/** A relay the voice can go through, with credentials that expire within the hour. */
+@Serializable
+data class IceServer(val urls: List<String>, val username: String, val credential: String)
+
+/** The call this phone is in or ringing for, and the other person. */
+data class CallState(val call: Call, val peer: User, val incoming: Boolean)
 
 @Serializable
 data class Message(
@@ -92,6 +118,8 @@ data class ChatState(
     val hiddenAt: String? = null,
     /** Direct chats: you blocked the other person. */
     val blocked: Boolean = false,
+    /** Direct chats: your first message is still a request they haven't accepted. */
+    val awaitingAcceptance: Boolean = false,
 )
 
 @Serializable
@@ -143,15 +171,29 @@ data class Chat(
 @Serializable
 data class Update(val seq: Long, val type: String, val data: JsonObject)
 
-/** Who may see your last seen and photo, and who may add you to groups (product-spec §5.4). */
+/** Your settings, the same on every device (product-spec §5.4, §6.2 and §7). Null: this server doesn't have it. */
 @Serializable
 data class Privacy(
     val lastSeenVisibility: String = "contacts",
     val photoVisibility: String = "everyone",
     val groupAddPolicy: String = "contacts",
+    /** Who may ring you: `everyone`, `contacts` or `nobody`. */
+    val callPolicy: String = "contacts",
     val readReceipts: Boolean = true,
     val keepArchived: Boolean = true,
     val enterToSend: Boolean = true,
+    /** Off lets first messages from strangers straight into your chats. */
+    val messageRequests: Boolean? = null,
+    /** `system`, `light` or `dark`. */
+    val theme: String? = null,
+    /** `small`, `default` or `large`. */
+    val textSize: String? = null,
+    val notifyPreviews: Boolean = true,
+    val notifySounds: Boolean = true,
+    /** `all`, or `mentions` for only replies to you. */
+    val groupNotifyMode: String = "all",
+    val mentionsBreakMute: Boolean = true,
+    val dndUntil: String? = null,
 )
 
 /** One signed-in device: a session on the server. */
@@ -168,5 +210,5 @@ data class Device(
 /** What someone's privacy lets you know: whether they are online, and when they were last seen. */
 data class Presence(val online: Boolean, val lastSeenAt: String?)
 
-/** What the Account page shows: where you sign in with. */
-data class AccountInfo(val email: String?, val heimdallLinked: Boolean, val heimdallAvailable: Boolean)
+/** What the Account page shows: how you sign in. */
+data class AccountInfo(val email: String?, val hasPassword: Boolean, val heimdallLinked: Boolean, val heimdallAvailable: Boolean)

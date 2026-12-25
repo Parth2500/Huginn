@@ -9,6 +9,7 @@ import {
   ExternalIdentity,
   ProviderSession,
   SignInError,
+  SignInRequest,
   SignInStep,
 } from './auth-provider';
 import { loadClientKey } from './client-key';
@@ -98,7 +99,7 @@ export class HeimdallOidcProvider implements AuthProvider {
     return heimdallSettings() !== null;
   }
 
-  async signIn(): Promise<SignInStep> {
+  async signIn({ chooseAccount }: SignInRequest = {}): Promise<SignInStep> {
     const settings = this.settings();
     const config = await this.configuration();
     const transaction: Transaction = {
@@ -115,6 +116,7 @@ export class HeimdallOidcProvider implements AuthProvider {
       code_challenge_method: 'S256',
       state: transaction.state,
       nonce: transaction.nonce,
+      ...(chooseAccount ? { prompt: 'select_account' } : {}),
     };
     // Pushed authorization requests (RFC 9126) when Heimdall offers them: the parameters go to
     // Heimdall server to server, and the browser carries only a one-time request_uri.

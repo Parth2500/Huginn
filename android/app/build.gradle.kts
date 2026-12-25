@@ -61,5 +61,6 @@ dependencies {
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.messaging)
     implementation(libs.thinking.orbs)
+    implementation(libs.webrtc)
     testImplementation(libs.junit)
 }

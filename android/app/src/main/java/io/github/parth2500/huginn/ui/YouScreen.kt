@@ -78,8 +78,8 @@ fun YouScreen(
         "appearance" -> return Appearance(engine) { page = null }
         "privacy" -> return PrivacyPage(engine, onBack = { page = null }, onBlocked = { page = "blocked" }, onDevices = { page = "devices" })
         "devices" -> return DevicesPage(auth, session) { page = null }
-        "notifications" -> return NotificationsPage({ page = null }, { openNotificationSettings(context) }, { page = "incoming" })
-        "incoming" -> return CallScreen("Noor Rahman", 7, null, incoming = true) { page = "notifications" }
+        "notifications" -> return NotificationsPage(engine, { page = null }, { openNotificationSettings(context) }, { page = "incoming" })
+        "incoming" -> return CallScreen("Noor Rahman", 7, null, CallPhase.Incoming, onAccept = { notYet(context) }, onEnd = { page = "notifications" })
         "storage" -> return StoragePage({ page = null }) { page = "usage" }
         "usage" -> return StorageUsePage(session.server) { page = "storage" }
         "account" -> return AccountPage(auth, session) { page = null }
@@ -173,9 +173,25 @@ private fun Appearance(engine: SyncEngine, onBack: () -> Unit) {
     val context = LocalContext.current
     BackHandler(onBack = onBack)
     val scope = rememberCoroutineScope()
-    var keepArchived by remember { mutableStateOf<Boolean?>(null) }
-    var enterToSend by remember { mutableStateOf<Boolean?>(null) }
-    LaunchedEffect(Unit) { engine.privacy().onSuccess { keepArchived = it.keepArchived; enterToSend = it.enterToSend } }
+    val settings by engine.settings.collectAsState()
+    LaunchedEffect(Unit) { engine.loadSettings() }
+    fun save(key: String, on: Boolean) {
+        scope.launch { engine.changeSetting(key, on).onFailure { toast(context, NotSaved) } }
+    }
+    /** Shown at once, and put back if the account couldn't be told. */
+    fun choose(theme: ThemeChoice = Look.theme, text: TextSize = Look.text) {
+        val (oldTheme, oldText) = Look.theme to Look.text
+        Look.set(context, theme, text)
+        val (key, value) = if (theme != oldTheme) "theme" to theme.name else if (text != oldText) "textSize" to text.name else return
+        // A server that doesn't keep text sizes: the choice is this phone's alone.
+        if (key == "textSize" && settings.let { it != null && it.textSize == null }) return
+        scope.launch {
+            engine.changeSetting(key, value.lowercase()).onFailure {
+                Look.set(context, oldTheme, oldText)
+                toast(context, NotSaved)
+            }
+        }
+    }
     Page("Chats and appearance", onBack) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp).padding(bottom = 12.dp + LocalTabBarInset.current),
@@ -202,7 +218,7 @@ private fun Appearance(engine: SyncEngine, onBack: () -> Unit) {
                         size.name.lowercase().replaceFirstChar { it.uppercase() },
                         Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
                             .background(if (on) colors.primaryContainer else colors.surface)
-                            .selectable(on, role = Role.RadioButton) { Look.set(context, text = size) }
+                            .selectable(on, role = Role.RadioButton) { choose(text = size) }
                             .padding(vertical = 12.dp),
                         color = if (on) colors.onPrimaryContainer else colors.onSurfaceVariant,
                         textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold,
@@ -226,7 +242,7 @@ private fun Appearance(engine: SyncEngine, onBack: () -> Unit) {
                     Column(
                         Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
                             .border(2.dp, if (on) IndigoBadge else colors.outlineVariant, RoundedCornerShape(12.dp))
-                            .selectable(on, role = Role.RadioButton) { Look.set(context, theme = choice) }
+                            .selectable(on, role = Role.RadioButton) { choose(theme = choice) }
                             .padding(8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -242,18 +258,8 @@ private fun Appearance(engine: SyncEngine, onBack: () -> Unit) {
             DevSwitch("Search icon in the title bar", "Instead of the search pill on Chats", Look.searchIcon) { Look.setSearchIcon(context, it) }
             DevSwitch("Requests and Archived as tabs", "Instead of in the ⋮ menu on Chats", Look.folderTabs) { Look.setFolderTabs(context, it) }
             Label("Chats")
-            DevSwitch("Keep chats archived", "Off brings an archived chat back when someone writes", keepArchived ?: true) { on ->
-                keepArchived?.let {
-                    keepArchived = on
-                    scope.launch { engine.setFlag("keepArchived", on).onFailure { keepArchived = !on; toast(context, "Couldn't save that. Try again.") } }
-                }
-            }
-            DevSwitch("Enter to send", "Off makes Enter start a new line", enterToSend ?: true) { on ->
-                enterToSend?.let {
-                    enterToSend = on
-                    scope.launch { engine.setFlag("enterToSend", on).onFailure { enterToSend = !on; toast(context, "Couldn't save that. Try again.") } }
-                }
-            }
+            DevSwitch("Keep chats archived", "Off brings an archived chat back when someone writes", settings?.keepArchived ?: true) { save("keepArchived", it) }
+            DevSwitch("Enter to send", "Off makes Enter start a new line", settings?.enterToSend ?: true) { save("enterToSend", it) }
             Card {
                 Item("Swipe a chat", null, "later") { notYet(context) }
                 Item("Keyboard shortcuts", null, "later") { notYet(context) }

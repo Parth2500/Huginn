@@ -10,7 +10,17 @@ sealed interface ServerEvent {
     data class UserUpdated(val user: User) : ServerEvent
     /** Who is online: never replayed. [replace] is the list sent on connecting. */
     data class Presence(val ids: List<Long>, val online: Boolean, val replace: Boolean = false) : ServerEvent
+    /** Your settings changed, here or on another device. */
+    data class SettingsChanged(val settings: Privacy) : ServerEvent
+    /** Whose presence you may see changed (a new contact, a block, a setting): ask again. */
+    data object PresenceChanged : ServerEvent
     data class Typing(val chatId: Long, val user: User) : ServerEvent
+    /** Someone is ringing you. */
+    data class CallIncoming(val call: Call, val from: User) : ServerEvent
+    /** A call moved on (answered, or ended). */
+    data class CallChanged(val call: Call) : ServerEvent
+    /** A WebRTC offer, answer or candidate from the other person. */
+    data class CallSignal(val callId: Long, val data: JsonObject) : ServerEvent
     data object Unauthorized : ServerEvent
     data object Disconnected : ServerEvent
 }

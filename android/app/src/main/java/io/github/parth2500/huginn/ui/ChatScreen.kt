@@ -71,7 +71,13 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.input.ImeAction
+import io.github.parth2500.huginn.core.SearchQuery
+import io.github.parth2500.huginn.core.listTime
 import io.github.parth2500.huginn.core.searchMessages
+import io.github.parth2500.huginn.core.searchQuery
+import io.github.parth2500.huginn.core.snippet
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
@@ -85,6 +91,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -117,6 +125,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import io.github.parth2500.huginn.Drafts
 import io.github.parth2500.huginn.R
 import io.github.parth2500.huginn.core.Chat
 import io.github.parth2500.huginn.core.ChatStore
@@ -166,17 +175,18 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
     val online by engine.online.collectAsState()
     // Last seen is asked for when the chat opens and again when the other person goes offline.
     val partnerId = chat?.takeIf { it.kind == "direct" }?.members?.firstOrNull { it.id != meId }?.id
-    val lastSeen by produceState<String?>(null, partnerId, partnerId in online) {
+    val presenceChanges by engine.presenceChanges.collectAsState()
+    val lastSeen by produceState<String?>(null, partnerId, partnerId in online, presenceChanges) {
         value = partnerId?.takeIf { it !in online }?.let { engine.presence(it).getOrNull()?.lastSeenAt }
     }
     val typing by engine.typing.collectAsState()
     // Enter sends unless the setting says it starts a new line.
-    val enterToSend by produceState(true) { engine.privacy().onSuccess { value = it.enterToSend } }
+    val enterToSend = engine.settings.collectAsState().value?.enterToSend ?: true
     var infoFor by remember(chatId) { mutableStateOf<Message?>(null) }
     var actionsFor by remember(chatId) { mutableStateOf<Message?>(null) }
     var deleting by remember(chatId) { mutableStateOf<Message?>(null) }
     var blocking by remember(chatId) { mutableStateOf(false) }
-    var calling by remember(chatId) { mutableStateOf(false) }
+    val withMic = rememberWithMic()
     var attaching by remember(chatId) { mutableStateOf(false) }
     var picking by remember(chatId) { mutableStateOf(false) }
     var forwarding by remember(chatId) { mutableStateOf<Message?>(null) }
@@ -187,14 +197,18 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
     var deletingSelected by remember(chatId) { mutableStateOf(false) }
     var replyingTo by rememberSaveable(chatId) { mutableStateOf<Long?>(null) }
     var editing by rememberSaveable(chatId) { mutableStateOf<Long?>(null) }
-    var draft by rememberSaveable(chatId) { mutableStateOf("") }
+    val draftKey = "c$chatId"
     var options by remember(chatId) { mutableStateOf(false) }
     // Search in chat: over what this phone has stored, newest match first.
     var searching by remember(chatId) { mutableStateOf(false) }
     var term by remember(chatId) { mutableStateOf("") }
     var hit by remember(chatId) { mutableIntStateOf(0) }
-    val matches = remember(stored, term) { searchMessages(stored.orEmpty(), term) }
-    val focus = matches.getOrNull(hit.coerceAtMost((matches.size - 1).coerceAtLeast(0)))
+    // The results as a list, over the messages, until one is chosen.
+    var listing by remember(chatId) { mutableStateOf(true) }
+    val query = remember(term) { searchQuery(term) }
+    val matches = remember(stored, query) { searchMessages(stored.orEmpty(), query) }
+    val focus = matches.getOrNull(hit.coerceAtMost((matches.size - 1).coerceAtLeast(0)))?.id
+    val keyboard = LocalFocusManager.current
     BackHandler(searching) { searching = false; term = "" }
     BackHandler(selected != null) { selected = null }
     // Read position and unread count as they were on arrival: opening the chat moves them.
@@ -219,22 +233,17 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
     }
 
     forwarding?.let { return ForwardPage(store, session, 1) { forwarding = null } }
-    chat?.takeIf { calling }?.let { c ->
-        val who = c.members.find { it.id != meId }.takeIf { c.kind == "direct" }
-        return CallScreen(
-            chatTitle(c, meId), who?.id ?: c.id,
-            who?.let { pictureUrl(session.server, it.id, it.avatarUrl) } ?: groupPictureUrl(session.server, c.id, c.avatarUrl),
-            incoming = false,
-        ) { calling = false }
-    }
     if (attaching) AttachTray { attaching = false }
     if (picking) DatePickDialog { picking = false }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding().imePadding()) {
         if (searching) ChatSearchBar(
-            term, { term = it; hit = 0 }, matches.size, hit.coerceAtMost((matches.size - 1).coerceAtLeast(0)),
-            onUp = { if (hit < matches.size - 1) hit++ }, onDown = { if (hit > 0) hit-- },
+            term, { term = it; hit = 0; listing = true }, matches.size, hit.coerceAtMost((matches.size - 1).coerceAtLeast(0)),
+            // From the list, an arrow first shows the current match.
+            onUp = { if (listing) listing = false else if (hit < matches.size - 1) hit++ },
+            onDown = { if (listing) listing = false else if (hit > 0) hit-- },
             older = hasOlder && status == Status.ONLINE, onOlder = { scope.launch { engine.older(chatId) } },
             onClose = { searching = false; term = "" }, onDate = { picking = true },
+            onList = { keyboard.clearFocus(); listing = true }.takeIf { !listing && matches.isNotEmpty() },
         ) else if (selected != null) SelectionBar(
             selected.orEmpty().size,
             onClose = { selected = null },
@@ -248,7 +257,12 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
         ) else Header(
             chat, session, onBack, chat?.let { statusLine(it, meId, online, typing.values.toList(), lastSeen) }, typing.isNotEmpty(),
             here = chat?.members?.any { it.id != meId && it.id in online } == true,
-            onInfo = onInfo, onCall = { calling = true }, onOptions = { options = true },
+            onInfo = onInfo, onOptions = { options = true },
+            onCall = {
+                // Voice calls are one to one; the call screen takes over once the server says it is ringing.
+                val other = chat?.takeIf { it.kind == "direct" }?.members?.firstOrNull { it.id != meId }
+                if (other == null) notYet(context) else withMic { scope.launch { report(engine.startCall(other)) } }
+            },
         )
         StatusStrip(status)
         val list = stored
@@ -263,8 +277,16 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
                     if (status == Status.ONLINE) "No messages yet. Say hello." else "No messages on this phone yet.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                else -> Messages(current, list, meId, engine, hasOlder && status == Status.ONLINE, arrival, focus, selected.orEmpty()) { message ->
-                    selected?.let { now -> selected = if (message.id in now) now - message.id else now + message.id } ?: run { actionsFor = message }
+                else -> {
+                    val covered = searching && listing && query != null
+                    Box(if (covered) Modifier.clearAndSetSemantics { } else Modifier) {
+                        CompositionLocalProvider(LocalSearch provides query.takeIf { searching }) {
+                            Messages(current, list, meId, engine, hasOlder && status == Status.ONLINE, arrival, focus, selected.orEmpty()) { message ->
+                                selected?.let { now -> selected = if (message.id in now) now - message.id else now + message.id } ?: run { actionsFor = message }
+                            }
+                        }
+                    }
+                    if (covered) SearchResults(current, session, matches, query) { hit = it; listing = false; keyboard.clearFocus() }
                 }
             }
         }
@@ -294,12 +316,19 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
             } else {
                 val edited = find(editing)
                 val quoted = find(replyingTo)
+                if (current.me.awaitingAcceptance) {
+                    Text(
+                        "${chatTitle(current, meId)} hasn't accepted your message request yet.",
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+                    )
+                }
                 Composer(
-                    text = if (edited != null) editText else draft,
+                    text = if (edited != null) editText else Drafts[draftKey],
                     onText = {
                         if (edited != null) editText = it
                         else {
-                            draft = it
+                            Drafts[draftKey] = it
                             if (it.isNotBlank() && current.kind != "self") engine.typingNow()
                         }
                     },
@@ -318,8 +347,8 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
                             if (problem == null) editing = null else report(problem)
                         }
                     } else {
-                        engine.send(chatId, draft, quoted?.id)
-                        draft = ""
+                        engine.send(chatId, Drafts[draftKey], quoted?.id)
+                        Drafts[draftKey] = ""
                         replyingTo = null
                     }
                 }
@@ -337,7 +366,7 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
                     onInfo(current)
                 }
             }
-            Entry("Search in chat", R.drawable.ic_search, inset = 24.dp) { options = false; searching = true }
+            Entry("Search in chat", R.drawable.ic_search, inset = 24.dp) { options = false; listing = true; searching = true }
             Entry("Select messages", R.drawable.ic_check, inset = 24.dp) { options = false; selected = emptySet() }
             if (isMuted(current)) {
                 Entry("Unmute notifications", R.drawable.ic_bell, inset = 24.dp) {
@@ -810,10 +839,19 @@ private fun Waiting(item: Stored.Waiting, first: Boolean, last: Boolean, onRetry
     }
 }
 
+/** What is being searched for in the chat, so bubbles can highlight it. */
+private val LocalSearch = compositionLocalOf<SearchQuery?> { null }
+
+private fun marked(text: AnnotatedString, query: SearchQuery, style: SpanStyle) = buildAnnotatedString {
+    append(text)
+    query.any.findAll(text.text).forEach { addStyle(style, it.range.first, it.range.last + 1) }
+}
+
 @Composable
 private fun Formatted(text: String, color: Color) {
-    val annotated = remember(text) {
-        buildAnnotatedString {
+    val query = LocalSearch.current
+    val annotated = remember(text, query) {
+        val plain = buildAnnotatedString {
             for (part in richText(text)) {
                 val href = part.href
                 if (href != null) {
@@ -832,6 +870,8 @@ private fun Formatted(text: String, color: Color) {
                 withStyle(style) { append(part.text) }
             }
         }
+        // Amber reads on both the indigo and the grey bubbles.
+        if (query == null) plain else marked(plain, query, SpanStyle(background = Color(0x80F59E0B)))
     }
     Text(annotated, color = color, style = MaterialTheme.typography.bodyLarge)
 }
@@ -954,6 +994,8 @@ private fun TypingDots(color: Color) {
 private fun ChatSearchBar(
     term: String, onTerm: (String) -> Unit, count: Int, at: Int, onUp: () -> Unit, onDown: () -> Unit,
     older: Boolean, onOlder: () -> Unit, onClose: () -> Unit, onDate: () -> Unit,
+    /** Null while the list is showing, or there is nothing to list. */
+    onList: (() -> Unit)?,
 ) {
     val colors = MaterialTheme.colorScheme
     val focus = remember { FocusRequester() }
@@ -986,7 +1028,47 @@ private fun ChatSearchBar(
                 },
                 Modifier.weight(1f), color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelMedium,
             )
+            onList?.let { TextButton(onClick = it) { Text("Show list") } }
             if (older) TextButton(onClick = onOlder) { Text("Search older messages") }
+        }
+    }
+}
+
+private const val RESULTS_SHOWN = 200
+
+/** Every match, newest first; choosing one jumps to it. */
+@Composable
+private fun SearchResults(chat: Chat, session: Session, matches: List<Message>, query: SearchQuery, onPick: (Int) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    LazyColumn(Modifier.fillMaxSize().background(colors.background)) {
+        items(minOf(matches.size, RESULTS_SHOWN), key = { matches[it].id }) { index ->
+            val message = matches[index]
+            val sender = chat.members.find { it.id == message.sender?.id } ?: message.sender
+            val name = if (sender?.id == session.userId) "You" else personName(sender)
+            Row(
+                Modifier.fillMaxWidth().clickable(onClickLabel = "Show in chat", role = Role.Button) { onPick(index) }
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Avatar(personName(sender), sender?.id ?: 0, 40.dp, sender?.let { pictureUrl(session.server, it.id, it.avatarUrl) })
+                Column(Modifier.weight(1f)) {
+                    Row {
+                        Text(name, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(listTime(message.createdAt), style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+                    }
+                    val line = remember(message.text, query) { snippet(message.text.orEmpty(), query) }
+                    Text(
+                        marked(AnnotatedString(line), query, SpanStyle(fontWeight = FontWeight.Bold, color = colors.onBackground)),
+                        color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        if (matches.size > RESULTS_SHOWN) item("more") {
+            Text(
+                "Showing the newest $RESULTS_SHOWN of ${matches.size}. Add a word to narrow it down.",
+                Modifier.padding(16.dp), color = colors.onSurfaceVariant,
+            )
         }
     }
 }
