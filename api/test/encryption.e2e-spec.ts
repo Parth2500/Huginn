@@ -1,3 +1,4 @@
+import { randomBytes } from 'crypto';
 import { DataSource } from 'typeorm';
 import { MAX_CLAIMS_PER_PERSON } from '../src/encryption/claim-limiter';
 import {
@@ -24,8 +25,9 @@ describe('encryption devices and key packages', () => {
       method,
       body: JSON.stringify(body),
     });
-  const device = async (cookie: string, id?: number) =>
-    (await (await send(cookie, 'PUT', 'device', { id })).json()) as {
+  const newSecret = () => randomBytes(32).toString('base64url');
+  const device = async (cookie: string, secret = newSecret()) =>
+    (await (await send(cookie, 'PUT', 'device', { secret })).json()) as {
       id: number;
       keyPackages: number;
     };
@@ -51,28 +53,30 @@ describe('encryption devices and key packages', () => {
     expect(mine.map((q) => q.query)).toEqual([]);
   });
 
-  it('gives a sign-in one device, and gives it back after signing in again', async () => {
+  it('knows an install by its secret, also after signing in again', async () => {
     const me = await register(t.base, 'keys.back');
-    const first = await device(me.cookie);
+    const secret = newSecret();
+    const first = await device(me.cookie, secret);
     expect(first.keyPackages).toBe(0);
-    expect((await device(me.cookie)).id).toBe(first.id);
+    expect((await device(me.cookie, secret)).id).toBe(first.id);
     await upload(me.cookie, 'back-1');
 
     await api(t.base, me.cookie, '/auth/logout', { method: 'POST' });
     const again = (await signIn(t.base, 'keysback@e2e.test')).cookie;
-    expect(await device(again, first.id)).toEqual({
+    expect(await device(again, secret)).toEqual({
       id: first.id,
       keyPackages: 1,
     });
-    // Without the old id it would have been a new device.
+    // Another sign-in, or another person, can't take the device over without its secret.
     const other = (await signIn(t.base, 'keysback@e2e.test')).cookie;
     expect((await device(other)).id).not.toBe(first.id);
-
     const stranger = await register(t.base, 'keys.thief');
-    const refused = await send(stranger.cookie, 'PUT', 'device', {
-      id: first.id,
-    });
-    expect(refused.status).toBe(404);
+    expect((await device(stranger.cookie, secret)).id).not.toBe(first.id);
+    expect((await device(again, secret)).keyPackages).toBe(1);
+
+    for (const bad of [{}, { secret: 'short' }, { id: first.id }]) {
+      expect((await send(again, 'PUT', 'device', bad)).status).toBe(400);
+    }
   });
 
   it('hands each package out once, even to two people at the same time', async () => {
@@ -117,7 +121,8 @@ describe('encryption devices and key packages', () => {
   it('leaves out signed-out devices, old packages and people who blocked you', async () => {
     const me = await register(t.base, 'keys.shy');
     const pest = await register(t.base, 'keys.pest');
-    const mine = await device(me.cookie);
+    const secret = newSecret();
+    const mine = await device(me.cookie, secret);
     await upload(me.cookie, 'shy-1', 'shy-2');
 
     const db = t.app.get(DataSource);
@@ -126,7 +131,7 @@ describe('encryption devices and key packages', () => {
         WHERE "deviceId" = $1 AND package = $2`,
       [mine.id, Buffer.from('shy-1')],
     );
-    expect((await device(me.cookie)).keyPackages).toBe(1);
+    expect((await device(me.cookie, secret)).keyPackages).toBe(1);
 
     const c = await connect(t.base, me);
     await ask(c.socket, 'user.block', { userId: pest.id });
@@ -143,7 +148,8 @@ describe('encryption devices and key packages', () => {
   it('refuses bad uploads, and uploads before registering', async () => {
     const me = await register(t.base, 'keys.bad');
     expect((await upload(me.cookie, 'early')).status).toBe(409);
-    await device(me.cookie);
+    const secret = newSecret();
+    await device(me.cookie, secret);
     const post = (packages: unknown) =>
       send(me.cookie, 'POST', 'key-packages', { packages });
     expect((await post(['not base64!'])).status).toBe(400);
@@ -162,7 +168,7 @@ describe('encryption devices and key packages', () => {
     expect((await post(batch(1))).status).toBe(200);
     expect((await post(batch(2))).status).toBe(200);
     expect((await upload(me.cookie, 'one too many')).status).toBe(400);
-    expect((await device(me.cookie)).keyPackages).toBe(100);
+    expect((await device(me.cookie, secret)).keyPackages).toBe(100);
   });
 
   it("stops one person from using up someone's packages", async () => {

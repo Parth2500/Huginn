@@ -2,10 +2,9 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
-  NotFoundException,
 } from '@nestjs/common';
 import { createHash } from 'crypto';
-import { DataSource, EntityManager } from 'typeorm';
+import { DataSource, EntityManager, Not } from 'typeorm';
 import { ClaimLimiter } from './claim-limiter';
 import { Device } from './device.entity';
 import { KeyPackage } from './key-package.entity';
@@ -21,7 +20,10 @@ const USABLE = `package IS NOT NULL AND "createdAt" > now() - interval '60 days'
 export interface ClaimedPackage {
   userId: number;
   deviceId: number;
-  /** Null when the device has run out, so the caller knows it is being left out. */
+  /**
+   * Null when the device has run out. The caller must wait or leave it out, never fall back to an
+   * unencrypted chat: otherwise using up someone's packages would switch their encryption off.
+   */
   keyPackage: string | null;
 }
 
@@ -33,29 +35,21 @@ export class EncryptionService {
     private readonly limiter: ClaimLimiter,
   ) {}
 
-  /** Makes this session's device known, or takes back the one this install had before. */
-  register(userId: number, sessionId: string, deviceId?: number) {
+  /** Signs this install's device in, and makes it known the first time. */
+  register(userId: number, sessionId: string, secret: string) {
+    const secretHash = createHash('sha256').update(secret).digest('hex');
     return this.dataSource.transaction(async (manager) => {
-      if (deviceId) {
-        const known = await manager.findOne(Device, {
-          where: { id: deviceId, userId },
-          lock: { mode: 'pessimistic_write' },
-        });
-        if (!known) {
-          throw new NotFoundException('That device is not registered.');
-        }
-        if (known.sessionId !== sessionId) {
-          await manager.update(Device, { sessionId }, { sessionId: null });
-          await manager.update(Device, { id: deviceId }, { sessionId });
-        }
-      } else {
-        await manager.query(
-          `INSERT INTO device ("userId", "sessionId") VALUES ($1, $2)
-           ON CONFLICT ("sessionId") DO NOTHING`,
-          [userId, sessionId],
-        );
-      }
-      const device = await manager.findOneByOrFail(Device, { sessionId });
+      await manager.update(
+        Device,
+        { sessionId, secretHash: Not(secretHash) },
+        { sessionId: null },
+      );
+      const [device]: { id: number }[] = await manager.query(
+        `INSERT INTO device ("userId", "secretHash", "sessionId") VALUES ($1, $2, $3)
+         ON CONFLICT ("userId", "secretHash") DO UPDATE SET "sessionId" = EXCLUDED."sessionId"
+         RETURNING id`,
+        [userId, secretHash, sessionId],
+      );
       return {
         id: device.id,
         keyPackages: await this.countUsable(manager, device.id),

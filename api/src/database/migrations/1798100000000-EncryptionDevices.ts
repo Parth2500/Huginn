@@ -5,10 +5,10 @@ export class EncryptionDevices1798100000000 implements MigrationInterface {
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(
-      `CREATE TABLE "device" ("id" SERIAL NOT NULL, "userId" integer NOT NULL, "sessionId" uuid, "createdAt" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(), CONSTRAINT "PK_device" PRIMARY KEY ("id"))`,
+      `CREATE TABLE "device" ("id" SERIAL NOT NULL, "userId" integer NOT NULL, "secretHash" character(64) NOT NULL, "sessionId" uuid, "createdAt" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(), CONSTRAINT "PK_device" PRIMARY KEY ("id"))`,
     );
     await queryRunner.query(
-      `CREATE INDEX "IDX_device_userId" ON "device" ("userId")`,
+      `CREATE UNIQUE INDEX "IDX_device_userId_secretHash" ON "device" ("userId", "secretHash")`,
     );
     await queryRunner.query(
       `CREATE UNIQUE INDEX "IDX_device_sessionId" ON "device" ("sessionId")`,

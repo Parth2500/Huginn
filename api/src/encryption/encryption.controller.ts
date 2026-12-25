@@ -25,7 +25,7 @@ export class EncryptionController {
   /** Answers with the device's id, which the app keeps, and how many key packages are left. */
   @Put('device')
   register(@Req() req: RequestModel, @Body() body: RegisterDeviceDto) {
-    return this.encryption.register(req.user.Id, req.session.id, body.id);
+    return this.encryption.register(req.user.Id, req.session.id, body.secret);
   }
 
   @Post('key-packages')

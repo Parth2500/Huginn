@@ -16,17 +16,23 @@ import { User } from 'src/user/entities/user.entity';
  * because the MLS library only accepts one in a client id.
  */
 @Entity('device')
+@Index('IDX_device_userId_secretHash', ['userId', 'secretHash'], {
+  unique: true,
+})
 export class Device {
   @PrimaryGeneratedColumn({ primaryKeyConstraintName: 'PK_device' })
   id: number;
 
-  @Index('IDX_device_userId')
   @Column()
   userId: number;
 
   @ManyToOne(() => User, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'userId', foreignKeyConstraintName: 'FK_device_user' })
   user?: User;
+
+  /** SHA-256 of a random secret only that install knows: proof that it is the same one. */
+  @Column({ type: 'char', length: 64 })
+  secretHash: string;
 
   /** Null while nobody is signed in on the device. A session has at most one device. */
   @Index('IDX_device_sessionId', { unique: true })

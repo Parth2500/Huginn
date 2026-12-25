@@ -4,7 +4,7 @@ import {
   IsArray,
   IsBase64,
   IsInt,
-  IsOptional,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -17,12 +17,9 @@ const MAX_UPLOAD = 50;
 const MAX_PACKAGE_LENGTH = 1868;
 
 export class RegisterDeviceDto {
-  /** The id this install was given before, to take it back after signing in again. */
-  @IsOptional()
-  @IsInt()
-  @Min(1)
-  @Max(MAX_ID)
-  id?: number;
+  /** 32 random bytes in base64url, made once by the install. The same secret is the same device. */
+  @Matches(/^[\w-]{43}$/)
+  secret: string;
 }
 
 export class UploadKeyPackagesDto {
