@@ -10,6 +10,8 @@ export type ChatKind = 'self' | 'direct' | 'group';
 export type MemberRole = 'owner' | 'admin' | 'member';
 export type GroupPolicy = 'all' | 'admins';
 
+export type CallEnd = 'completed' | 'declined' | 'missed' | 'failed';
+
 /** What a system message records; each client words it for its reader (product-spec.md §3.10). */
 export type SystemEvent = {
   actorId: number;
@@ -25,6 +27,8 @@ export type SystemEvent = {
   | { type: 'group.removed'; userId: number }
   | { type: 'group.role'; userId: number; role: MemberRole }
   | { type: 'group.left' }
+  /** A finished call; `seconds` is how long it lasted once answered. */
+  | { type: 'call.ended'; callId: string; callerId: number; reason: CallEnd; seconds: number }
 );
 
 export interface ChatMessage {

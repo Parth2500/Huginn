@@ -1,4 +1,4 @@
-import { Chat } from 'src/app/models/chat.interface';
+import { CallEnd, Chat, SystemEvent } from 'src/app/models/chat.interface';
 import { IUser } from 'src/app/models/user.interface';
 import { byActivity, byListOrder, chatPartner, contacts, chatTitle, composerNotice, draftTarget, isHidden, isMuted, mutedForever, personName, plainText, systemText, withUpdatedUser } from './chat-display';
 
@@ -163,6 +163,31 @@ describe('group lines and limits', () => {
     expect(composerNotice(group('active', 'member', 'admins'))).toBe('Only admins can send messages.');
     expect(composerNotice(group('active', 'admin', 'admins'))).toBeNull();
     expect(composerNotice(group('removed', 'member'))).toBe('You were removed from this group.');
+  });
+});
+
+describe('call history lines', () => {
+  const call = (reason: CallEnd, seconds = 0, callerId = 1) =>
+    systemText({ type: 'call.ended', callId: 'c1', actorId: callerId, callerId, reason, seconds }, me, [me, sam]);
+
+  it('says how long a call was', () => {
+    expect(call('completed')).toBe('Call · 0:00');
+    expect(call('completed', 7)).toBe('Call · 0:07');
+    expect(call('completed', 245)).toBe('Call · 4:05');
+    expect(call('completed', 3725)).toBe('Call · 1:02:05');
+  });
+
+  it('says how an unanswered call ended, the same for both people', () => {
+    for (const caller of [1, 2]) {
+      expect(call('missed', 0, caller)).toBe('Missed call');
+      expect(call('declined', 0, caller)).toBe('Declined call');
+      expect(call('failed', 12, caller)).toBe('Call dropped');
+    }
+  });
+
+  it('never shows a blank line for an event it does not know', () => {
+    const later = { type: 'poll.closed', actorId: 2 } as unknown as SystemEvent;
+    expect(systemText(later, me, [me, sam])).toBe('Something changed in this chat');
   });
 });
 
