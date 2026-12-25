@@ -14,6 +14,9 @@ import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.svg.SvgDecoder
+import io.github.parth2500.huginn.call.CallController
+import io.github.parth2500.huginn.call.openCallScreen
+import io.github.parth2500.huginn.call.showRinging
 import io.github.parth2500.huginn.core.AuthClient
 import io.github.parth2500.huginn.core.Session
 import io.github.parth2500.huginn.core.SocketTransport
@@ -23,17 +26,31 @@ import io.github.parth2500.huginn.core.personName
 import io.github.parth2500.huginn.data.HuginnDatabase
 import io.github.parth2500.huginn.data.RoomStore
 import io.github.parth2500.huginn.push.cancelAll
+import io.github.parth2500.huginn.ui.Look
+import io.github.parth2500.huginn.ui.TextSize
+import io.github.parth2500.huginn.ui.ThemeChoice
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
+
+private const val CALL_WAIT_MS = 15_000L
+private const val RING_LIMIT_MS = 60_000L
+
+/** A call a push announced. Compared by identity, so an old ring's time limit can't end a newer one. */
+class Ring(val callId: Long, val name: String)
 
 /** Holds what outlives a screen: who is signed in, the database, and the one sync engine. */
 class HuginnApp : Application(), SingletonImageLoader.Factory {
@@ -43,12 +60,26 @@ class HuginnApp : Application(), SingletonImageLoader.Factory {
     private lateinit var sessions: SessionStore
     private val scope = MainScope()
     private var engineScope: CoroutineScope? = null
-    private var foreground = false
+    var foreground = false
+        private set
 
     var session by mutableStateOf<Session?>(null)
         private set
     var engine by mutableStateOf<SyncEngine?>(null)
         private set
+
+    /** Turns an active call into voice; there is one per signed-in engine. */
+    var callController by mutableStateOf<CallController?>(null)
+        private set
+
+    private val _ringing = MutableStateFlow<Ring?>(null)
+
+    /** A ringing call known only from its push, until the connection brings the call itself. */
+    val ringing: StateFlow<Ring?> = _ringing
+    private var answering: Job? = null
+
+    /** Ringing or on a call: the call screen is up, over the lock screen too. */
+    val calling get() = _ringing.value != null || engine?.calls?.value != null
 
     /** A chat a notification asked for; the screens take it from here. */
     var requestedChat by mutableStateOf<Long?>(null)
@@ -68,6 +99,8 @@ class HuginnApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         sessions = SessionStore(this)
+        Look.load(this)
+        Drafts.load(this)
         store = RoomStore(Room.databaseBuilder(this, HuginnDatabase::class.java, "huginn.db").build())
         // One small query, and it has to finish before a screen reads the cache.
         runBlocking { store.upgrade() }
@@ -77,17 +110,23 @@ class HuginnApp : Application(), SingletonImageLoader.Factory {
             override fun onStart(owner: LifecycleOwner) {
                 foreground = true
                 engine?.start()
+                callController?.foregroundChanged()
             }
 
             override fun onStop(owner: LifecycleOwner) {
                 foreground = false
-                engine?.stop()
+                callController?.foregroundChanged()
+                // A call needs the connection for its signals; the controller stops it when the call is over.
+                if (engine?.calls?.value == null) engine?.stop()
             }
         })
     }
 
     suspend fun signedIn(session: Session) {
-        if (store.userId() != session.userId) store.wipe()
+        if (store.userId() != session.userId) {
+            store.wipe()
+            Drafts.clear()
+        }
         store.setUserId(session.userId)
         sessions.save(session)
         begin(session)
@@ -95,13 +134,66 @@ class HuginnApp : Application(), SingletonImageLoader.Factory {
 
     fun signOut() = end(wipe = true)
 
+    /** A push says a call is ringing, and this app isn't open. */
+    fun ring(callId: Long, name: String) {
+        if (calling) return
+        val ring = Ring(callId, name)
+        // Before the notification: the call screen it opens may only show over the lock screen once this is set.
+        _ringing.value = ring
+        scope.launch {
+            delay(RING_LIMIT_MS)
+            if (_ringing.compareAndSet(ring, null)) answering?.cancel()
+        }
+        showRinging(this, callId, name)
+        openCallScreen(this)
+    }
+
+    /** The server ended this call before it was answered. An older call's end leaves a newer ring alone. */
+    fun ringEnded(callId: Long) {
+        val ring = _ringing.value ?: return
+        if (ring.callId != callId) return
+        _ringing.value = null
+        answering?.cancel()
+    }
+
+    /** Answers call [callId], the one on screen, once the connection has brought it; never another that rings meanwhile. */
+    fun answerRinging(callId: Long, refused: (String) -> Unit) {
+        val engine = engine ?: return
+        if (answering?.isActive == true) return
+        answering = scope.launch {
+            val call = awaitCall(engine, callId)
+            val error = if (call == null) "Couldn't answer the call." else engine.acceptCall()
+            error?.let(refused)
+        }
+    }
+
+    private suspend fun awaitCall(engine: SyncEngine, callId: Long) =
+        withTimeoutOrNull(CALL_WAIT_MS) { engine.calls.first { it?.call?.id == callId && it.incoming } }
+            ?.takeIf { engine.calls.value?.call?.id == callId }
+
+    /** Declines call [callId]: connects just long enough to say so. */
+    fun declineRinging(callId: Long) {
+        val engine = engine ?: return
+        answering?.cancel()
+        if (_ringing.value?.callId == callId) _ringing.value = null
+        engine.start()
+        // shortcut: the process may be reclaimed before this finishes; the call then times out as missed.
+        scope.launch {
+            // The server announces a ringing call to a phone as it connects.
+            awaitCall(engine, callId)?.let { engine.declineCall() }
+            if (!foreground && engine.calls.value == null) engine.stop()
+        }
+    }
+
     private fun begin(session: Session) {
         val running = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val engine = SyncEngine(store, SocketTransport(session), session.userId, running)
         engineScope = running
         this.session = session
         this.engine = engine
+        callController = CallController(this, engine, running, { foreground }) { if (!foreground) engine.stop() }
         if (foreground) engine.start()
+        running.launch { engine.calls.filterNotNull().collect { _ringing.value = null } }
         if (pushAvailable) FirebaseMessaging.getInstance().token.addOnSuccessListener(::registerDevice)
         running.launch {
             engine.me.filterNotNull().collect { me ->
@@ -113,6 +205,7 @@ class HuginnApp : Application(), SingletonImageLoader.Factory {
                 }
             }
         }
+        running.launch { engine.settings.filterNotNull().collect { Look.follow(this@HuginnApp, it) } }
         running.launch {
             engine.status.first { it == Status.SIGNED_OUT }
             // Signed out elsewhere: keep the cache for when the same person signs back in.
@@ -125,15 +218,23 @@ class HuginnApp : Application(), SingletonImageLoader.Factory {
         val running = engineScope ?: return
         engine?.stop()
         engine = null
+        callController = null
         engineScope = null
         // Stops pushes even if the server can't be told now.
         if (pushAvailable) FirebaseMessaging.getInstance().deleteToken()
         requestedChat = null
+        _ringing.value = null
+        answering?.cancel()
         cancelAll(this)
         scope.launch {
             // Nothing still in flight may write after the wipe.
             running.coroutineContext.job.cancelAndJoin()
-            if (wipe) store.wipe()
+            if (wipe) {
+                store.wipe()
+                Drafts.clear()
+                // The look was this account's; the next person starts from the defaults.
+                Look.set(this@HuginnApp, ThemeChoice.SYSTEM, TextSize.DEFAULT)
+            }
             sessions.clear()
             session = null
             if (wipe) auth.signOut(old)

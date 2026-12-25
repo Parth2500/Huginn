@@ -8,7 +8,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
@@ -36,7 +38,7 @@ private const val RETRY_MS = 5_000L
 private const val DELIVERED_BATCH_MS = 500L
 
 /** Raise when a stored model changes shape or gains a field: the cache is then loaded afresh. */
-const val CACHE_VERSION = 3L
+const val CACHE_VERSION = 4L
 
 /** Drops a cache written by another version, keeping unsent messages. Returns the version now stored. */
 suspend fun upgradeCache(store: ChatStore, stored: Long?): Long {
@@ -65,6 +67,13 @@ class SyncEngine(
     /** Your own name and photo, once the server has said they differ or confirmed them. */
     val me: StateFlow<User?> = _me
 
+    private val _settings = MutableStateFlow<Privacy?>(null)
+    /** Your settings, kept up to date with your other devices. Null until the server has sent them. */
+    val settings: StateFlow<Privacy?> = _settings
+    private val _presenceChanges = MutableStateFlow(0)
+    /** Goes up whenever someone's last seen should be asked for again. */
+    val presenceChanges: StateFlow<Int> = _presenceChanges
+
     /** Lives from [start] to [stop]. */
     private var session: CoroutineScope? = null
     private var retry: Job? = null
@@ -74,6 +83,13 @@ class SyncEngine(
     /** Who is typing in the open chat, id to name. */
     private val _typing = MutableStateFlow(emptyMap<Long, String>())
     val typing: StateFlow<Map<Long, String>> = _typing
+    private val _calls = MutableStateFlow<CallState?>(null)
+    /** The call this phone is ringing for or in, if any. Ending clears it; the chat keeps the history line. */
+    val calls: StateFlow<CallState?> = _calls
+    private var accepting: Long? = null
+    private val _signals = MutableSharedFlow<JsonObject>(extraBufferCapacity = 64)
+    /** WebRTC offers, answers and candidates from the other person in [calls]. */
+    val signals: SharedFlow<JsonObject> = _signals
     private val quiet = mutableMapOf<Long, Job>()
     private var typed: Job? = null
     private val delivered = mutableMapOf<Long, Long>()
@@ -213,21 +229,77 @@ class SyncEngine(
     suspend fun block(userId: Long, on: Boolean): String? =
         transport.request(if (on) "user.block" else "user.unblock", data { put("userId", userId) }).exceptionOrNull()?.message
 
-    /** Your privacy choices. */
-    suspend fun privacy(): Result<Privacy> =
-        transport.request("settings.get", data { }).mapCatching { decode(Privacy.serializer(), it.getValue("settings")) }
+    /** Rings [peer]. Returns why not (the server's words), or null once it is ringing. */
+    suspend fun startCall(peer: User): String? =
+        transport.request("call.start", data { put("userId", peer.id) })
+            .mapCatching { decode(Call.serializer(), it.getValue("call")) }
+            .fold({ _calls.value = CallState(it, peer, incoming = false); null }, { it.message })
 
-    /** Changes one privacy choice (`lastSeenVisibility`, `photoVisibility` or `groupAddPolicy`). */
-    suspend fun setPrivacy(key: String, value: String): Result<Privacy> =
-        transport.request("settings.update", data { put(key, value) }).mapCatching { decode(Privacy.serializer(), it.getValue("settings")) }
+    /** Answers the ringing call. Only the server's yes to this phone makes it active here: see [callChanged]. */
+    suspend fun acceptCall(): String? {
+        val id = _calls.value?.takeIf { it.incoming }?.call?.id ?: return null
+        accepting = id
+        val reply = transport.request("call.accept", data { put("callId", id) }).mapCatching { decode(Call.serializer(), it.getValue("call")) }
+        accepting = null
+        val current = _calls.value?.takeIf { it.call.id == id } ?: return reply.exceptionOrNull()?.message
+        reply.onSuccess { _calls.value = if (it.state == "ended") null else current.copy(call = it) }
+            // Another phone may have been first, or the call may be over.
+            .onFailure { checkCall() }
+        return reply.exceptionOrNull()?.message
+    }
 
-    /** Turns read receipts on or off (off also hides other people's from you). */
-    suspend fun setReadReceipts(on: Boolean): Result<Privacy> =
-        transport.request("settings.update", data { put("readReceipts", on) }).mapCatching { decode(Privacy.serializer(), it.getValue("settings")) }
+    suspend fun declineCall(): String? = callRequest("call.decline", clear = true)
 
-    /** An on/off choice about chats: `keepArchived` (off brings an archived chat back on a new message) or `enterToSend`. */
-    suspend fun setFlag(key: String, on: Boolean): Result<Privacy> =
-        transport.request("settings.update", data { put(key, on) }).mapCatching { decode(Privacy.serializer(), it.getValue("settings")) }
+    /** Hangs up, or cancels while it rings. The call is gone here even if the server couldn't be told. */
+    suspend fun endCall(): String? = callRequest("call.end", clear = true)
+
+    private suspend fun callRequest(event: String, clear: Boolean = false): String? {
+        val id = _calls.value?.call?.id ?: return null
+        val error = transport.request(event, data { put("callId", id) }).exceptionOrNull()?.message
+        if (clear) _calls.value = null
+        return error
+    }
+
+    /** After a reconnect: a call may have been answered or ended while this phone couldn't hear it. */
+    private suspend fun checkCall() {
+        val id = _calls.value?.call?.id ?: return
+        transport.request("call.get", data { put("callId", id) }).mapCatching { decode(Call.serializer(), it.getValue("call")) }
+            .onSuccess(::callChanged)
+    }
+
+    private fun callChanged(call: Call) {
+        val current = _calls.value?.takeIf { it.call.id == call.id } ?: return
+        if (call.state == "active" && current.incoming && current.call.state == "ringing") {
+            // Answered. If this phone is asking to, its reply decides; otherwise another of your phones did,
+            // and this one must stop ringing and never open its microphone.
+            if (accepting != call.id) _calls.value = null
+            return
+        }
+        _calls.value = if (call.state == "ended") null else current.copy(call = call)
+    }
+
+    /** The voice relay for the call this phone is in; empty when there is none. */
+    suspend fun relays(): List<IceServer> =
+        transport.request("call.ice", data { }).mapCatching { decode(ListSerializer(IceServer.serializer()), it.getValue("servers")) }
+            .getOrDefault(emptyList())
+
+    /** Sends a WebRTC offer, answer or candidate to the other person. */
+    suspend fun sendSignal(signal: JsonObject): String? {
+        val id = _calls.value?.call?.id ?: return "No call"
+        return transport.request("call.signal", data { put("callId", id); put("data", signal) }).exceptionOrNull()?.message
+    }
+
+    /** Asks for your settings; the answer is also in [settings]. */
+    suspend fun loadSettings(): Result<Privacy> = settingsRequest("settings.get") { }
+
+    /** Changes one setting, named as in [Privacy]. Your other devices follow. */
+    suspend fun changeSetting(key: String, value: String?): Result<Privacy> = settingsRequest("settings.update") { put(key, value) }
+
+    suspend fun changeSetting(key: String, value: Boolean): Result<Privacy> = settingsRequest("settings.update") { put(key, value) }
+
+    private suspend fun settingsRequest(event: String, build: JsonObjectBuilder.() -> Unit): Result<Privacy> =
+        transport.request(event, data(build)).mapCatching { decode(Privacy.serializer(), it.getValue("settings")) }
+            .onSuccess { _settings.value = it }
 
     /** Whether they are online and when they were last seen; null when privacy hides it. */
     suspend fun presence(userId: Long): Result<Presence?> =
@@ -367,7 +439,12 @@ class SyncEngine(
                     event.online -> _online.value + event.ids
                     else -> _online.value - event.ids.toSet()
                 }
+                is ServerEvent.SettingsChanged -> _settings.value = event.settings
+                ServerEvent.PresenceChanged -> _presenceChanges.value++
                 is ServerEvent.Typing -> if (event.chatId == openChat) isTyping(event.user)
+                is ServerEvent.CallIncoming -> if (_calls.value == null) _calls.value = CallState(event.call, event.from, incoming = true)
+                is ServerEvent.CallChanged -> callChanged(event.call)
+                is ServerEvent.CallSignal -> if (event.callId == _calls.value?.call?.id) _signals.emit(event.data)
                 ServerEvent.Unauthorized -> end(Status.SIGNED_OUT)
                 ServerEvent.Disconnected -> {
                     _online.value = emptySet()
@@ -413,6 +490,9 @@ class SyncEngine(
             refreshChats()
         }
         _status.value = Status.ONLINE
+        // On its own, so a slow answer holds nothing up; without one the last known settings stay.
+        session?.launch { loadSettings() }
+        checkCall()
         reportUndelivered()
         refreshOpenChat()
     }

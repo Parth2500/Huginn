@@ -48,6 +48,8 @@ class RoomStore(private val db: HuginnDatabase) : ChatStore {
 
     override suspend fun message(id: Long) = dao.message(id)?.message()
 
+    override fun callLines(): Flow<List<Message>> = dao.callLines().map { rows -> rows.map { it.message() } }
+
     override suspend fun putMessages(messages: List<Message>) = db.withTransaction {
         dao.putMessages(messages.map { MessageRow(it.id, it.chatId, it.clientMessageId, HuginnJson.encodeToString(Message.serializer(), it)) })
         dao.removePending(messages.mapNotNull { it.clientMessageId })

@@ -35,6 +35,8 @@ interface ChatStore {
     /** Oldest first by id, then the unconfirmed ones in the order they were written. */
     fun messages(chatId: Long): Flow<List<Stored>>
     suspend fun message(id: Long): Message?
+    /** The history lines of ended calls, newest first. */
+    fun callLines(): Flow<List<Message>>
 
     /** A message also removes the pending row with its `clientMessageId`. */
     suspend fun putMessages(messages: List<Message>)

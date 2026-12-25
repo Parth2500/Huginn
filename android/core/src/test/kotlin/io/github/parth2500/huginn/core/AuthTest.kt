@@ -47,6 +47,93 @@ class AuthTest {
         assertEquals(SignInResult.Refused("email must be an email"), signIn())
     }
 
+    private fun session() = Session(server.url("/").toString(), "huginn_session=abc", 1, "Asha")
+
+    @Test fun createsAnAccountOrSaysWhyNot() {
+        fun register() = runBlocking { auth.register(server.url("/"), " a@b.test ", " asha ", "Passw0rd!") }
+        server.enqueue(MockResponse().setResponseCode(201).setBody("{}"))
+        assertNull(register())
+        val sent = server.takeRequest()
+        assertEquals("POST /api/auth/register HTTP/1.1", sent.requestLine)
+        assertEquals("""{"email":"a@b.test","username":"asha","password":"Passw0rd!"}""", sent.body.readUtf8())
+        server.enqueue(MockResponse().setResponseCode(409).setBody("""{"message":"Email is already in use!"}"""))
+        assertEquals("That email already has an account. Log in instead.", register())
+        server.enqueue(MockResponse().setResponseCode(409).setBody("""{"message":"That username is taken."}"""))
+        assertEquals("That username is taken.", register())
+    }
+
+    @Test fun checksUsernamesAndLeavesItToTheServerWhenItCannot() {
+        fun check() = runBlocking { auth.usernameCheck(server.url("/"), " as ha ") }
+        server.enqueue(MockResponse().setBody("""{"available":false,"reason":"That username is taken."}"""))
+        assertEquals(UsernameCheck(false, "That username is taken."), check())
+        assertEquals("/api/users/username-available?u=as%20ha", server.takeRequest().path)
+        server.enqueue(MockResponse().setResponseCode(500))
+        assertNull(check())
+    }
+
+    @Test fun passwordRulesAreTheWebs() {
+        fun ok(password: String) = passwordRules(password).all { it.second }
+        assertEquals(true, ok("Passw0rd!"))
+        listOf("Pass0r!", "passw0rd!", "PASSW0RD!", "Password!", "Passw0rds", "Passw0rd_", "Pässw0rdé", "Passw0rd!" + "x".repeat(12))
+            .forEach { assertEquals(it, false, ok(it)) }
+    }
+
+    @Test fun savesOnlyWhatChangedOnTheProfile() {
+        server.enqueue(MockResponse().setBody("{}"))
+        assertNull(runBlocking { auth.updateProfile(session(), mapOf("username" to " asha.k ")) })
+        val sent = server.takeRequest()
+        assertEquals("PATCH /api/users/me HTTP/1.1", sent.requestLine)
+        assertEquals("""{"username":"asha.k"}""", sent.body.readUtf8())
+        server.enqueue(MockResponse().setResponseCode(409).setBody("""{"message":"That username is taken."}"""))
+        assertEquals("That username is taken.", runBlocking { auth.updateProfile(session(), mapOf("username" to "sam")) })
+    }
+
+    @Test fun setsAndRemovesYourPhoto() {
+        repeat(2) { server.enqueue(MockResponse().setBody("{}")) }
+        runBlocking { assertNull(auth.setPhoto(session(), byteArrayOf(1))); assertNull(auth.setPhoto(session(), null)) }
+        val sent = server.takeRequest()
+        assertEquals("POST /api/users/me/avatar HTTP/1.1", sent.requestLine)
+        assertEquals(true, sent.body.readUtf8().contains("name=\"avatar\""))
+        assertEquals("DELETE /api/users/me/avatar HTTP/1.1", server.takeRequest().requestLine)
+    }
+
+    @Test fun pkceMatchesTheRfcExample() {
+        assertEquals("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", challengeOf("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"))
+        assertEquals(43, newVerifier().length)
+    }
+
+    @Test fun finishesAHeimdallSignIn() {
+        val url = server.url("/")
+        fun finish() = runBlocking { auth.finishHeimdall(url, "code", "secret") }
+        server.enqueue(MockResponse().addHeader("Set-Cookie", "huginn_session=new; Path=/").setBody("""{"profile":{"Id":4,"username":"ana"}}"""))
+        assertEquals(HeimdallResult.Done(SignInResult.Ok(Session(url.toString(), "huginn_session=new", 4, "ana", "ana"))), finish())
+        assertEquals("""{"code":"code","verifier":"secret"}""", server.takeRequest().body.readUtf8())
+
+        server.enqueue(MockResponse().addHeader("Set-Cookie", "huginn_signup=t; Path=/").setBody("""{"signup":{"email":null}}"""))
+        val person = finish() as HeimdallResult.NewPerson
+        assertEquals("huginn_signup=t", person.ticket)
+        server.takeRequest()
+        server.enqueue(MockResponse().setResponseCode(201).addHeader("Set-Cookie", "huginn_session=s; Path=/").setBody("""{"Id":5,"username":"bo"}"""))
+        assertEquals(5L, (runBlocking { auth.completeSignup(person, "bo", " ") } as SignInResult.Ok).session.userId)
+        val sent = server.takeRequest()
+        assertEquals("huginn_signup=t", sent.getHeader("Cookie"))
+        assertEquals("""{"username":"bo"}""", sent.body.readUtf8())
+
+        server.enqueue(MockResponse().setResponseCode(400).setBody("""{"message":"Too late."}"""))
+        assertEquals(HeimdallResult.Done(SignInResult.Refused("Too late.")), finish())
+    }
+
+    @Test fun linksHeimdallToThisAccount() {
+        server.enqueue(MockResponse().setBody("""{"linked":"taken"}"""))
+        assertEquals("taken", runBlocking { auth.linkHeimdall(session(), "code", "secret") }.getOrNull())
+        val sent = server.takeRequest()
+        assertEquals("huginn_session=abc", sent.getHeader("Cookie"))
+        assertEquals("""{"code":"code","verifier":"secret","link":true}""", sent.body.readUtf8())
+        // A server from before this: no key in its answer.
+        server.enqueue(MockResponse().setBody("""{"password":true,"heimdall":true}"""))
+        assertEquals(false, runBlocking { auth.offersHeimdall(server.url("/")) })
+    }
+
     @Test fun registersTheDeviceWithTheSession() {
         server.enqueue(MockResponse().setResponseCode(204))
         val session = Session(server.url("/").toString(), "huginn_session=abc", 1, "Asha")

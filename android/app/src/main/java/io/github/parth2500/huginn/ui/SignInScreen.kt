@@ -25,6 +25,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -34,6 +35,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
+import io.github.parth2500.huginn.Heimdall
 import io.github.parth2500.huginn.R
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -52,19 +54,19 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 
-/** Start, then Log in (docs/mockups/pages/Login.html) or the sign-up pages, which only look the part for now. */
+/** Start, then Log in (docs/mockups/pages/Login.html), Heimdall, or the sign-up pages. */
 @Composable
 fun SignInScreen(model: SignInViewModel) {
-    var screen by rememberSaveable { mutableStateOf("start") }
-    when {
-        screen == "start" -> StartScreen({ screen = "up1" }, { screen = "login" })
-        screen == "forgot" -> ForgotScreen { screen = "login" }
-        screen.startsWith("up") -> SignUpFlow(
-            screen.drop(2).toInt(), { screen = "up$it" }, { screen = "login" }, { screen = "start" },
-        )
-        else -> {
-            BackHandler { screen = "start" }
-            LoginForm(model, onForgot = { screen = "forgot" }, onCreate = { screen = "up1" })
+    Heimdall.returned?.let { uri -> LaunchedEffect(uri) { model.heimdallReturned(uri) } }
+    when (model.page) {
+        SignInPage.START -> StartScreen(model)
+        SignInPage.FORGOT -> ForgotScreen { model.show(SignInPage.LOGIN) }
+        SignInPage.HEIMDALL -> HeimdallStep(model)
+        SignInPage.ACCOUNT, SignInPage.USERNAME, SignInPage.PROFILE -> SignUpFlow(model)
+        SignInPage.WELCOME -> WelcomeScreen(model)
+        SignInPage.LOGIN -> {
+            BackHandler { model.show(SignInPage.START) }
+            LoginForm(model, onForgot = { model.show(SignInPage.FORGOT) }, onCreate = { model.show(SignInPage.ACCOUNT) })
         }
     }
 }
@@ -83,16 +85,7 @@ private fun LoginForm(model: SignInViewModel, onForgot: () -> Unit, onCreate: ()
                 style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
             )
             Text("Log in with your email.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            model.error?.let {
-                Text(
-                    it,
-                    Modifier.padding(top = 16.dp).fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.12f), Shape)
-                        .padding(12.dp)
-                        .semantics { liveRegion = LiveRegionMode.Polite },
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
+            Problem(model.error)
             Field(
                 "Server address", model.server, { model.server = it },
                 KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next, autoCorrectEnabled = false),
@@ -139,6 +132,19 @@ private fun LoginForm(model: SignInViewModel, onForgot: () -> Unit, onCreate: ()
 }
 
 private val Shape = RoundedCornerShape(14.dp)
+
+@Composable
+internal fun Problem(text: String?) {
+    if (text == null) return
+    Text(
+        text,
+        Modifier.padding(top = 16.dp).fillMaxWidth()
+            .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.12f), Shape)
+            .padding(12.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+        color = MaterialTheme.colorScheme.error,
+    )
+}
 
 /** A label above a filled field. */
 @Composable

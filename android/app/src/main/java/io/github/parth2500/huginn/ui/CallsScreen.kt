@@ -26,6 +26,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -38,46 +39,33 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.parth2500.huginn.R
-import io.github.parth2500.huginn.core.Chat
+import io.github.parth2500.huginn.core.CallWay
 import io.github.parth2500.huginn.core.ChatStore
 import io.github.parth2500.huginn.core.Session
+import io.github.parth2500.huginn.core.SyncEngine
+import io.github.parth2500.huginn.core.callDuration
+import io.github.parth2500.huginn.core.callHistory
 import io.github.parth2500.huginn.core.chatTitle
-import io.github.parth2500.huginn.core.groupFallbackUrl
-import io.github.parth2500.huginn.core.groupPictureUrl
+import io.github.parth2500.huginn.core.clockTime
+import io.github.parth2500.huginn.core.dayLabel
 import io.github.parth2500.huginn.core.pictureUrl
-import io.github.parth2500.huginn.core.visibleChats
-import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.launch
 
-private enum class Way { OUT, IN, MISSED }
-
-private class Call(val chat: Chat, val at: LocalDateTime, val way: Way, val times: Int)
-
-/** (minutes ago, how it went, how many times, which of your chats) for the sample feed. */
-private val Sample = listOf(
-    listOf(55, Way.IN, 2, 0), listOf(168, Way.MISSED, 1, 1), listOf(1600, Way.OUT, 1, 2), listOf(3100, Way.IN, 1, 3),
-    listOf(4500, Way.OUT, 1, 4), listOf(7000, Way.MISSED, 1, 5), listOf(11000, Way.OUT, 1, 0), listOf(15000, Way.IN, 1, 1),
-)
-
-/**
- * docs/mockups/pages/Calls.html. Calls aren't part of Huginn yet, so the feed is made up from your own chats
- * (the same ones in the same order every time) to show how the page will look.
- */
+/** docs/mockups/pages/Calls.html: the calls you made and got, from the lines they leave in your chats. */
 @Composable
-fun CallsScreen(store: ChatStore, session: Session, onSearch: () -> Unit) {
+fun CallsScreen(store: ChatStore, engine: SyncEngine, session: Session, onSearch: () -> Unit, onNew: () -> Unit) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    val withMic = rememberWithMic()
     val chats by remember(store) { store.chats() }.collectAsState(emptyList())
+    val lines by remember(store) { store.callLines() }.collectAsState(emptyList())
     var missedOnly by rememberSaveable { mutableStateOf(false) }
-    val calls = remember(chats) {
-        val pool = (visibleChats(chats) + visibleChats(chats, archived = true)).filter { it.kind != "self" }.sortedBy { it.id }
-        val now = LocalDateTime.now()
-        if (pool.isEmpty()) emptyList() else Sample.map { (ago, way, times, who) ->
-            Call(pool[(who as Int) % pool.size], now.minusMinutes((ago as Int).toLong()), way as Way, times as Int)
-        }
+    val calls = remember(chats, lines) {
+        val byId = chats.associateBy { it.id }
+        callHistory(lines, session.userId).mapNotNull { line -> byId[line.chatId]?.let { it to line } }
     }
-    val shown = if (missedOnly) calls.filter { it.way == Way.MISSED } else calls
-    fun notBuilt() = Toast.makeText(context, "Calls aren't part of Huginn yet.", Toast.LENGTH_SHORT).show()
+    val shown = if (missedOnly) calls.filter { (_, line) -> line.way == CallWay.Missed } else calls
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp + LocalTabBarInset.current)) {
@@ -104,59 +92,45 @@ fun CallsScreen(store: ChatStore, session: Session, onSearch: () -> Unit) {
                     )
                 }
             }
-            items(shown, key = { "${it.chat.id} ${it.at}" }) { call ->
-                val missed = call.way == Way.MISSED
-                val name = chatTitle(call.chat, session.userId) + if (call.times > 1) " (${call.times})" else ""
-                val who = call.chat.members.find { it.id != session.userId }.takeIf { call.chat.kind == "direct" }
+            items(shown, key = { (_, line) -> line.callId }) { (chat, line) ->
+                val missed = line.way == CallWay.Missed
+                val name = chatTitle(chat, session.userId)
+                val who = chat.members.find { it.id != session.userId }
                 ListItem(
                     headlineContent = { Text(name, fontWeight = FontWeight.Bold, color = if (missed) colors.error else colors.onSurface) },
                     supportingContent = {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Icon(
-                                painterResource(if (call.way == Way.OUT) R.drawable.ic_call_out else R.drawable.ic_call_in),
-                                when (call.way) { Way.OUT -> "Outgoing"; Way.IN -> "Incoming"; Way.MISSED -> "Missed" },
+                                painterResource(if (line.way == CallWay.Out) R.drawable.ic_call_out else R.drawable.ic_call_in),
+                                when (line.way) { CallWay.Out -> "Outgoing"; CallWay.In -> "Incoming"; CallWay.Missed -> "Missed" },
                                 Modifier.size(14.dp), tint = if (missed) colors.error else OnlineGreen,
                             )
-                            Text(whenText(call.at))
+                            Text("${dayLabel(line.at)}, ${clockTime(line.at)}" + if (line.seconds > 0) " · ${callDuration(line.seconds)}" else "")
                         }
                     },
                     leadingContent = {
-                        Avatar(
-                            chatTitle(call.chat, session.userId), who?.id ?: call.chat.id,
-                            picture = who?.let { pictureUrl(session.server, it.id, it.avatarUrl) }
-                                ?: groupPictureUrl(session.server, call.chat.id, call.chat.avatarUrl),
-                            fallback = if (who == null) groupFallbackUrl(session.server, call.chat.id) else null,
-                        )
+                        Avatar(name, who?.id ?: chat.id, picture = who?.let { pictureUrl(session.server, it.id, it.avatarUrl) })
                     },
                     trailingContent = { Icon(painterResource(R.drawable.ic_call), "Call back") },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    modifier = Modifier.clickable { notBuilt() },
+                    modifier = Modifier.clickable(enabled = who != null) {
+                        if (who != null) withMic {
+                            scope.launch { engine.startCall(who)?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() } }
+                        }
+                    },
                 )
             }
-            item("note") {
+            if (shown.isEmpty()) item("note") {
                 Text(
-                    if (calls.isEmpty()) "Chat with someone and they show up here." else "These calls are examples. Real calls aren't built yet.",
+                    if (missedOnly) "No missed calls." else "No calls yet. Open a chat to call someone.",
                     Modifier.padding(16.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
                 )
             }
         }
         FloatingActionButton(
-            onClick = { notBuilt() },
+            onClick = onNew,
             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp).padding(bottom = LocalTabBarInset.current),
             containerColor = IndigoBadge, contentColor = Color.White,
         ) { Icon(painterResource(R.drawable.ic_call), "New call") }
     }
-}
-
-private val Clock = DateTimeFormatter.ofPattern("HH:mm")
-private val Day = DateTimeFormatter.ofPattern("d MMMM")
-
-private fun whenText(at: LocalDateTime): String {
-    val today = LocalDateTime.now().toLocalDate()
-    val day = when (at.toLocalDate()) {
-        today -> "Today"
-        today.minusDays(1) -> "Yesterday"
-        else -> at.format(Day)
-    }
-    return "$day, ${at.format(Clock)}"
 }

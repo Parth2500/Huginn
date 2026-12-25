@@ -34,6 +34,8 @@ coil-network = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = 
 coil-svg = { module = "io.coil-kt.coil3:coil-svg", version.ref = "coil" }
 firebase-bom = { module = "com.google.firebase:firebase-bom", version.ref = "firebaseBom" }
 firebase-messaging = { module = "com.google.firebase:firebase-messaging" }
+# Google's WebRTC for Android, prebuilt (Apache-2.0): the voice in calls.
+webrtc = { module = "io.getstream:stream-webrtc-android", version = "1.3.10" }
 # Animated dot indicators (MIT).
 thinking-orbs = { module = "com.github.yogesharc:thinking-orbs", version = "0.1.3" }
 junit = { module = "junit:junit", version.ref = "junit" }

@@ -57,8 +57,22 @@ fun systemText(event: SystemEvent?, meId: Long, members: List<User>): String {
             "$actor made ${person(event.userId)} $role"
         }
         "group.left" -> "$actor left"
+        "call.ended" -> when (event.reason) {
+            "missed" -> "Missed call"
+            "declined" -> "Declined call"
+            "completed" -> "Call · ${callDuration(event.seconds ?: 0)}"
+            else -> "Call dropped"
+        }
         else -> unknown
     }
+}
+
+/** Talk time as a phone shows it: `0:07`, `4:05`, `1:02:05`. */
+fun callDuration(seconds: Long): String {
+    val hours = seconds / 3600
+    val minutes = seconds % 3600 / 60
+    val rest = seconds % 60
+    return if (hours > 0) "%d:%02d:%02d".format(hours, minutes, rest) else "%d:%02d".format(minutes, rest)
 }
 
 /** Deleted from your list, and nothing has arrived since (the server's rule for the list). */
@@ -277,13 +291,34 @@ fun pinBlocked(all: List<Chat>, picked: List<Chat>): Boolean {
 /** A group you're still in has to be left before it can be deleted. */
 fun deleteBlocked(picked: List<Chat>) = picked.any { it.kind == "group" && it.me.status == "active" }
 
-/** Ids of the stored messages whose text contains [term], newest first (search in chat, on the phone). */
-fun searchMessages(list: List<Stored>, term: String): List<Long> {
-    val needle = term.trim()
-    if (needle.isEmpty()) return emptyList()
-    return list.asReversed().mapNotNull { (it as? Stored.Sent)?.message }
-        .filter { it.kind != "system" && it.text?.contains(needle, ignoreCase = true) == true }
-        .map { it.id }
+/** What to look for: every one of [words] has to be in the message, in any order. [any] is what gets highlighted. */
+class SearchQuery(val words: List<Regex>, val any: Regex)
+
+/** Null when there's nothing to look for yet. */
+fun searchQuery(term: String): SearchQuery? {
+    val words = term.split(Regex("""\s+""")).filter { it.isNotEmpty() }.sortedByDescending { it.length }.map(Regex::escape)
+    if (words.isEmpty()) return null
+    return SearchQuery(words.map { Regex(it, RegexOption.IGNORE_CASE) }, Regex(words.joinToString("|"), RegexOption.IGNORE_CASE))
+}
+
+/** The messages that match, newest first. Looks at what's shown, so without formatting markers. */
+fun searchMessages(list: List<Stored>, query: SearchQuery?): List<Message> {
+    if (query == null) return emptyList()
+    return list.asReversed().mapNotNull { (it as? Stored.Sent)?.message }.filter { message ->
+        if (message.kind == "system" || message.deleted) return@filter false
+        val text = plainText(message.text ?: return@filter false)
+        query.words.all { it.containsMatchIn(text) }
+    }
+}
+
+/** One line of a message around the first match, for the results list. */
+fun snippet(text: String, query: SearchQuery): String {
+    val line = plainText(text).replace(Regex("""\s+"""), " ").trim()
+    val first = query.any.find(line)?.range?.first ?: 0
+    val start = if (first > 40) line.lastIndexOf(' ', first - 20) + 1 else 0
+    // A match deep inside one very long word (a link, say) still has to be in view.
+    val from = if (first - start > 60) first - 20 else start
+    return (if (from > 0) "…" else "") + line.substring(from).take(200)
 }
 
 /** A readable name for a device from its browser or app signature. */
@@ -300,3 +335,31 @@ fun deviceName(userAgent: String?): String {
 /** "Active now" for the last few minutes, else when it was last used. */
 fun lastActive(iso: String, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String =
     if (ChronoUnit.MINUTES.between(Instant.parse(iso), now) < 5) "Active now" else "Last active ${lastSeenText(iso, now, zone)}"
+
+enum class CallWay { Out, In, Missed }
+
+data class CallLine(val chatId: Long, val callId: Long, val at: String, val way: CallWay, val seconds: Long)
+
+/** The calls you made and got, read from the history lines the server writes when a call ends. */
+fun callHistory(messages: List<Message>, meId: Long): List<CallLine> = messages.mapNotNull { message ->
+    val event = message.system?.takeIf { it.type == "call.ended" } ?: return@mapNotNull null
+    val callId = event.callId ?: return@mapNotNull null
+    val way = when {
+        event.callerId == meId -> CallWay.Out
+        event.reason == "missed" -> CallWay.Missed
+        else -> CallWay.In
+    }
+    CallLine(message.chatId, callId, message.createdAt, way, event.seconds ?: 0)
+}
+
+/** When do not disturb ends (the web's notify-rules.ts). "tomorrow" is 8 in the morning, local time. */
+fun dndEnd(choice: String, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String = when (choice) {
+    "tomorrow" -> now.atZone(zone).toLocalDate().plusDays(1).atTime(8, 0).atZone(zone).toInstant()
+    else -> now.plus(if (choice == "1h") 1 else 8, ChronoUnit.HOURS)
+}.toString()
+
+/** "Until Fri 8:00 AM", or null when do not disturb is off or over. */
+fun dndText(until: String?, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String? {
+    val end = until?.let(Instant::parse)?.takeIf { it > now } ?: return null
+    return "Until ${end.atZone(zone).format(DateTimeFormatter.ofPattern("EEE", Locale.ENGLISH))} ${clockTime(until, zone)}"
+}

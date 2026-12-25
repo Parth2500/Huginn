@@ -1,0 +1,47 @@
+.call {
+  position: fixed;
+  z-index: 60; /* over menus and panels, under toasts */
+  top: calc(12px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-2);
+  animation: call-in 280ms var(--ease-out);
+}
+
+.who {
+  display: grid;
+  flex: 1;
+  min-width: 130px;
+  max-width: 260px;
+  line-height: 1.35;
+
+  strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  span { color: var(--text-2); font-size: 14px; }
+}
+
+.actions { display: flex; gap: 8px; }
+
+/* The surface colour reads on the green in both themes: white on dark green, slate on light green. */
+.answer { background: var(--success); color: var(--surface); }
+.down { transform: rotate(135deg); }
+
+@keyframes call-in {
+  from { opacity: 0; transform: translate(-50%, -8px); }
+}
+
+@media (max-width: 479px) {
+  .call { width: calc(100vw - 24px); }
+  .actions { flex: 1 1 100%; }
+  .actions .btn { flex: 1; height: 44px; }
+}

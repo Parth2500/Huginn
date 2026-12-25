@@ -42,6 +42,8 @@ interface HuginnDao {
 
     @Query("SELECT * FROM message WHERE chatId = :chatId ORDER BY id") fun messages(chatId: Long): Flow<List<MessageRow>>
     @Query("SELECT * FROM message WHERE id = :id") suspend fun message(id: Long): MessageRow?
+    // shortcut: matches the stored JSON text; a column of its own if calls ever need real queries.
+    @Query("SELECT * FROM message WHERE json LIKE '%\"type\":\"call.ended\"%' ORDER BY id DESC LIMIT 200") fun callLines(): Flow<List<MessageRow>>
     @Upsert suspend fun putMessages(rows: List<MessageRow>)
     @Query("DELETE FROM message WHERE id IN (:ids)") suspend fun removeMessages(ids: List<Long>)
     @Query("DELETE FROM message WHERE chatId = :chatId AND id <= :upTo") suspend fun clearUpTo(chatId: Long, upTo: Long)

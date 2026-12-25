@@ -4,6 +4,8 @@ import { Session } from './session.entity';
 export interface SignInRequest {
   email?: string;
   password?: string;
+  /** Always let the person choose the account, even when the provider already knows them. */
+  chooseAccount?: boolean;
 }
 
 /** Who an identity provider says someone is. Huginn decides which account that means. */

@@ -1,6 +1,6 @@
 .shell {
   display: grid;
-  grid-template-columns: 300px minmax(0, 1fr);
+  grid-template-columns: 72px 300px minmax(0, 1fr);
   height: 100dvh;
   overflow: hidden;
 }
@@ -91,9 +91,54 @@
 .me .avatar { --ring: color-mix(in srgb, var(--side-bg) 70%, #000); }
 
 
-/* Phone only: the tab bar, the New message button and screen, and People. */
+/* The sections: a strip beside the list, and on a phone a bar under it. */
+.tabs {
+  grid-area: 1 / 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 6px;
+  border-right: 1px solid var(--side-line);
+  background: var(--side-bg);
+  button {
+    position: relative;
+    display: grid;
+    justify-items: center;
+    gap: 2px;
+    padding: 8px 0;
+    border: 0;
+    border-radius: var(--radius-m);
+    background: transparent;
+    color: var(--side-text-2);
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    &:hover { background: var(--side-bg-2); color: var(--side-text); }
+  }
+  button[aria-current] { background: var(--accent); color: var(--on-accent); }
+  .you { display: none; }
+  .dot {
+    position: absolute;
+    top: 2px;
+    left: 55%;
+    min-width: 18px;
+    padding: 0 5px;
+    border-radius: 99px;
+    background: var(--on-accent-2);
+    color: var(--accent);
+    font-size: 11px;
+  }
+}
 
-.tabs, .fab, .net, .people { display: none; }
+/* Calls and People take the chat list's place. */
+.people { flex: 1; min-height: 0; overflow-y: auto; background: var(--surface); color: var(--text); }
+.shell.tab-other {
+  app-notify-banner, app-chat-search, app-chat-list, .fab { display: none; }
+}
+
+/* Phone only: the New message button and screen, and the connection line. */
+
+.fab, .net { display: none; }
 
 .compose { display: flex; flex-direction: column; flex: 1; min-height: 0; background: var(--surface); }
 .compose-head {
@@ -144,6 +189,7 @@
     .detail { display: flex; }
     .tabs { display: none; }
   }
+  .shell .tabs .you { display: grid; }
   .shell.on-you {
     background: var(--surface);
     .tabs { display: flex; }
@@ -151,11 +197,7 @@
   .side-head .new-room, .me { display: none; }
   .net { display: block; font-size: 12px; color: #fcd34d; }
   .sidebar { position: relative; }
-  .shell.tab-people {
-    background: var(--surface);
-    app-notify-banner, app-chat-search, app-chat-list, .fab { display: none; }
-    .people { display: block; flex: 1; min-height: 0; overflow-y: auto; background: var(--surface); }
-  }
+  .shell.tab-other { background: var(--surface); }
   .shell.searching .fab, .sidebar:has(.room-list.selecting) .fab { display: none; }
   .fab {
     display: grid;
@@ -173,8 +215,8 @@
     cursor: pointer;
   }
   .tabs {
-    display: flex;
-    gap: 4px;
+    grid-area: auto;
+    flex-direction: row;
     margin: 6px 12px calc(8px + env(safe-area-inset-bottom));
     padding: 4px;
     border: 1px solid var(--line);
@@ -182,33 +224,15 @@
     background: var(--surface);
     box-shadow: var(--shadow-2);
     button {
-      position: relative;
-      display: grid;
-      justify-items: center;
-      gap: 2px;
       flex: 1;
       min-height: 48px;
       padding: 4px 0;
-      border: 0;
       border-radius: 99px;
-      background: transparent;
       color: var(--text-2);
-      font-size: 11px;
-      font-weight: 600;
-      cursor: pointer;
+      &:hover { background: transparent; color: var(--text-2); }
     }
     button[aria-current] { background: var(--accent-soft); color: var(--accent-ink); }
-    .dot {
-      position: absolute;
-      top: 2px;
-      left: 55%;
-      min-width: 18px;
-      padding: 0 5px;
-      border-radius: 99px;
-      background: var(--accent);
-      color: var(--on-accent);
-      font-size: 11px;
-    }
+    .dot { background: var(--accent); color: var(--on-accent); }
   }
   /* No rooms yet on a phone: the start-chat guide is the screen, between the header and the tab bar. */
   .shell.empty-start {

@@ -65,6 +65,13 @@ class SocketTransport(private val session: Session) : Transport {
                     emitEvent(ServerEvent.Presence(listOf(it.getValue("userId").jsonPrimitive.long), it.getValue("online").jsonPrimitive.boolean))
                 }
             }
+            on("presence.changed") { emitEvent(ServerEvent.PresenceChanged) }
+            on("settings") { args ->
+                read(args)?.let { data ->
+                    runCatching { HuginnJson.decodeFromJsonElement(Privacy.serializer(), data) }
+                        .onSuccess { emitEvent(ServerEvent.SettingsChanged(it)) }
+                }
+            }
             on("typing") { args ->
                 read(args)?.let { data ->
                     runCatching {
@@ -73,6 +80,29 @@ class SocketTransport(private val session: Session) : Transport {
                             HuginnJson.decodeFromJsonElement(User.serializer(), data.getValue("user")),
                         )
                     }.onSuccess(::emitEvent)
+                }
+            }
+            on("call.incoming") { args ->
+                read(args)?.let { data ->
+                    runCatching {
+                        ServerEvent.CallIncoming(
+                            HuginnJson.decodeFromJsonElement(Call.serializer(), data.getValue("call")),
+                            // The server sends just id and name; they stand in for a User until a chat knows more.
+                            data.getValue("from").jsonObject.let { User(it.getValue("id").jsonPrimitive.long, it.getValue("name").jsonPrimitive.content) },
+                        )
+                    }.onSuccess(::emitEvent)
+                }
+            }
+            on("call.state") { args ->
+                read(args)?.let { data ->
+                    runCatching { HuginnJson.decodeFromJsonElement(Call.serializer(), data.getValue("call")) }
+                        .onSuccess { emitEvent(ServerEvent.CallChanged(it)) }
+                }
+            }
+            on("call.signal") { args ->
+                read(args)?.let { data ->
+                    runCatching { ServerEvent.CallSignal(data.getValue("callId").jsonPrimitive.long, data.getValue("data").jsonObject) }
+                        .onSuccess(::emitEvent)
                 }
             }
             on("unauthorized") { emitEvent(ServerEvent.Unauthorized) }

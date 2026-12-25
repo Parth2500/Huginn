@@ -16,6 +16,7 @@ import { SettingChoiceComponent, SettingSwitchComponent } from './setting-contro
           help="Only people you share a chat with ever see this. If you choose Nobody, you can't see theirs either." />
         <app-setting-choice key="photoVisibility" label="Profile photo" [options]="everyone" />
         <app-setting-choice key="groupAddPolicy" label="Who can add me to groups" [options]="contacts" />
+        <app-setting-choice key="callPolicy" label="Who can call me" [options]="callers" />
       </div>
       <p class="note">Contacts are the people you share a chat with.</p>
     </section>
@@ -39,4 +40,6 @@ export class PrivacySettingsComponent {
     { value: 'contacts', label: 'Contacts' },
   ];
   readonly everyone = [...this.contacts, { value: 'nobody', label: 'Nobody' }];
+  /** As on Android: a call needs a shared chat, so Everyone would mean the same as Contacts. */
+  readonly callers = this.everyone.slice(1);
 }

@@ -1183,7 +1183,7 @@ export class ChatsService {
   ): Promise<Map<number, Privacy>> {
     const rows: (Privacy & { userId: number })[] = ids.length
       ? await manager.query(
-          `SELECT "userId", "lastSeenVisibility", "photoVisibility", "groupAddPolicy"
+          `SELECT "userId", "lastSeenVisibility", "photoVisibility", "groupAddPolicy", "callPolicy"
              FROM user_settings WHERE "userId" = ANY($1)`,
           [ids],
         )
@@ -1202,6 +1202,7 @@ export class ChatsService {
       lastSeenVisibility: ['everyone', 'contacts', 'nobody'],
       photoVisibility: ['everyone', 'contacts', 'nobody'],
       groupAddPolicy: ['everyone', 'contacts'],
+      callPolicy: ['everyone', 'contacts', 'nobody'],
     };
     const keys = Object.keys(change) as (keyof Privacy)[];
     for (const key of keys) {

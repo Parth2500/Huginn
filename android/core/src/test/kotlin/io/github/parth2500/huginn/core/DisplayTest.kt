@@ -3,6 +3,7 @@ package io.github.parth2500.huginn.core
 import java.time.Instant
 import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class DisplayTest {
@@ -22,8 +23,41 @@ class DisplayTest {
     @Test fun findsMessagesByTextNewestFirst() {
         fun sent(id: Long, text: String?, kind: String = "text") = Stored.Sent(Message(id, 1, kind = kind, text = text, createdAt = "2026-12-10T10:00:00Z"))
         val list = listOf(sent(1, "Lunch at noon?"), sent(2, "ok"), sent(3, "lunch is on me", ), sent(4, "LUNCH", "system"), sent(5, null))
-        assertEquals(listOf(3L, 1L), searchMessages(list, " Lunch "))
-        assertEquals(emptyList<Long>(), searchMessages(list, "  "))
+        fun ids(term: String) = searchMessages(list, searchQuery(term)).map { it.id }
+        assertEquals(listOf(3L, 1L), ids(" Lunch "))
+        assertEquals(emptyList<Long>(), ids("  "))
+        // Every word, in any order, and only what's shown.
+        assertEquals(listOf(1L), ids("noon lunch"))
+        assertEquals(emptyList<Long>(), ids("noon dinner"))
+        assertEquals(listOf(1L), ids("?"))
+    }
+
+    @Test fun searchSkipsFormattingAndDeletedMessages() {
+        fun sent(id: Long, text: String, deleted: Boolean = false) =
+            Stored.Sent(Message(id, 1, kind = "text", text = text, createdAt = "2026-12-10T10:00:00Z", deleted = deleted))
+        val list = listOf(sent(1, "the *big* plan"), sent(2, "big plan", deleted = true))
+        assertEquals(listOf(1L), searchMessages(list, searchQuery("big plan")).map { it.id })
+        assertEquals(emptyList<Message>(), searchMessages(list, searchQuery("*")))
+    }
+
+    @Test fun snippetsKeepTheMatchInView() {
+        val query = searchQuery("needle")!!
+        assertEquals("a needle here", snippet("a *needle*\n here", query))
+        val far = snippet("word ".repeat(30) + "needle", query)
+        assertEquals("…", far.take(1))
+        assertEquals(true, far.length < 60 && far.endsWith("needle"))
+        assertEquals(true, snippet("x".repeat(300) + "needle", query).contains("needle"))
+    }
+
+    @Test fun doNotDisturbEndsWhenAsked() {
+        val zone = java.time.ZoneId.of("Asia/Kolkata")
+        val now = Instant.parse("2026-12-15T20:00:00Z") // 1:30 on the 16th there
+        assertEquals("2026-12-15T21:00:00Z", dndEnd("1h", now, zone))
+        assertEquals("2026-12-16T04:00:00Z", dndEnd("8h", now, zone))
+        assertEquals("2026-12-17T02:30:00Z", dndEnd("tomorrow", now, zone))
+        assertEquals("Until Thu 8:00 AM", dndText("2026-12-17T02:30:00.000Z", now, zone))
+        assertNull(dndText("2026-12-15T19:00:00.000Z", now, zone))
+        assertNull(dndText(null, now, zone))
     }
 
     @Test fun namesDevicesAndWhenTheyWereUsed() {
@@ -208,5 +242,36 @@ class DisplayTest {
         assertEquals(listOf(1L), visibleChats(all).map { it.id })
         assertEquals(emptyList<Chat>(), visibleChats(all, archived = true))
         assertEquals(listOf(4L, 2L), requestChats(all).map { it.id })
+    }
+
+    @Test fun callLinesReadLikeAPhone() {
+        fun line(reason: String, seconds: Long = 0) = systemText(
+            SystemEvent("call.ended", actorId = 7, callId = 5, callerId = 7, reason = reason, seconds = seconds), 1, members,
+        )
+        assertEquals("Missed call", line("missed"))
+        assertEquals("Declined call", line("declined"))
+        assertEquals("Call · 4:05", line("completed", 245))
+        assertEquals("Call dropped", line("failed", 12))
+    }
+
+    @Test fun callDurationsCountMinutesAndHours() {
+        assertEquals("0:07", callDuration(7))
+        assertEquals("1:05", callDuration(65))
+        assertEquals("1:02:05", callDuration(3725))
+    }
+
+    @Test fun callHistoryIsReadFromTheEndedCallLines() {
+        fun line(id: Long, caller: Long, reason: String, seconds: Long = 0, chat: Long = 1) = Message(
+            id, chat, kind = "system", createdAt = "2026-12-15T10:00:00.000Z",
+            system = SystemEvent("call.ended", actorId = caller, callId = id, callerId = caller, reason = reason, seconds = seconds),
+        )
+        val chatLine = Message(9, 1, kind = "text", text = "hi", createdAt = "2026-12-15T10:00:00.000Z")
+        val calls = callHistory(
+            listOf(line(1, 1, "completed", 65), line(2, 7, "missed"), line(3, 7, "completed", 30), line(4, 1, "missed"), line(5, 7, "declined"), chatLine),
+            meId = 1,
+        )
+        assertEquals(listOf(CallWay.Out, CallWay.Missed, CallWay.In, CallWay.Out, CallWay.In), calls.map { it.way })
+        assertEquals(listOf(1L, 2L, 3L, 4L, 5L), calls.map { it.callId })
+        assertEquals(65L, calls.first().seconds)
     }
 }

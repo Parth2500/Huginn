@@ -3,6 +3,7 @@ package io.github.parth2500.huginn.ui
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
+import android.graphics.Rect
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -419,5 +420,21 @@ internal suspend fun smallJpeg(context: Context, uri: Uri): ByteArray? = withCon
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         }
         ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
+    }.getOrNull()
+}
+
+/** A profile photo: the middle square of a picture, 320 px across like the web's. Null when it can't be read. */
+internal suspend fun squareJpeg(context: Context, uri: Uri): ByteArray? = withContext(Dispatchers.IO) {
+    runCatching {
+        val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
+            val scale = minOf(1f, 320f / minOf(info.size.width, info.size.height))
+            val width = (info.size.width * scale).toInt().coerceAtLeast(1)
+            val height = (info.size.height * scale).toInt().coerceAtLeast(1)
+            val side = minOf(width, height)
+            decoder.setTargetSize(width, height)
+            decoder.crop = Rect((width - side) / 2, (height - side) / 2, (width + side) / 2, (height + side) / 2)
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        }
+        ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 88, it) }.toByteArray()
     }.getOrNull()
 }

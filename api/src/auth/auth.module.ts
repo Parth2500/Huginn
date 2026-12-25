@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { UserModule } from 'src/user/user.module';
+import { AppHandoff } from './app-handoff';
 import { AuthController } from './auth.controller';
 import { HeimdallOidcProvider } from './heimdall-oidc.provider';
 import { IdentitiesService } from './identities.service';
@@ -23,6 +24,7 @@ import { UserIdentity } from './user-identity.entity';
     { provide: PasswordToken, useClass: PasswordService },
     LocalPasswordProvider,
     HeimdallOidcProvider,
+    AppHandoff,
     IdentitiesService,
     SessionsService,
     SignInLimiter,
