@@ -61,9 +61,12 @@ const AFTER = {
   signup: '/public/welcome',
   failed: (code: string) => `/public/login?heimdall=${code}`,
   linked: (code: string) => `/private/profile?heimdall=${code}`,
-  /** The Android app's own scheme: any server can use it, unlike an https link it would have to own. */
+  /**
+   * Addressed to the Android app by package name, so no other app is offered it. An https link
+   * that Android verifies isn't possible: every self-hosted server has its own domain.
+   */
   app: (key: 'code' | 'error', value: string) =>
-    `io.github.parth2500.huginn://heimdall?${key}=${value}`,
+    `intent://heimdall?${key}=${value}#Intent;scheme=io.github.parth2500.huginn;package=io.github.parth2500.huginn;end`,
 };
 
 /** Signing in and out. The session lives in an httpOnly cookie; the app never sees a token. */

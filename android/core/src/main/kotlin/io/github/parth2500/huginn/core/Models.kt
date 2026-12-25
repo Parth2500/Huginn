@@ -210,5 +210,5 @@ data class Device(
 /** What someone's privacy lets you know: whether they are online, and when they were last seen. */
 data class Presence(val online: Boolean, val lastSeenAt: String?)
 
-/** What the Account page shows: where you sign in with. */
-data class AccountInfo(val email: String?, val heimdallLinked: Boolean, val heimdallAvailable: Boolean)
+/** What the Account page shows: how you sign in. */
+data class AccountInfo(val email: String?, val hasPassword: Boolean, val heimdallLinked: Boolean, val heimdallAvailable: Boolean)

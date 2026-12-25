@@ -211,12 +211,14 @@ describe('Heimdall sign-in', () => {
   describe('in the Android app', () => {
     const verifier = 'only-the-app-knows-this';
     const challenge = createHash('sha256').update(verifier).digest('base64url');
-    const scheme = 'io.github.parth2500.huginn://heimdall';
+    const toApp =
+      '#Intent;scheme=io.github.parth2500.huginn;package=io.github.parth2500.huginn;end';
     /** The browser's half, which must never end up with a session or a sign-up of its own. */
     const code = async (subject: string) => {
       const browser = new Browser();
       const to = new URL(await browser.heimdall(subject, `?app=${challenge}`));
-      expect(`${to.protocol}//${to.host}`).toBe(scheme);
+      expect(`${to.protocol}//${to.host}`).toBe('intent://heimdall');
+      expect(to.hash).toBe(toApp);
       expect(browser.jar.size).toBe(0);
       return to.searchParams.get('code');
     };
@@ -288,7 +290,9 @@ describe('Heimdall sign-in', () => {
       const b = new Browser();
       await b.go(`/auth/heimdall/start?app=${challenge}`);
       const back = await b.go('/auth/heimdall/callback?error=access_denied');
-      expect(back.headers.get('location')).toBe(`${scheme}?error=cancelled`);
+      expect(back.headers.get('location')).toBe(
+        `intent://heimdall?error=cancelled${toApp}`,
+      );
       expect((await b.go('/auth/heimdall/start?app=x')).status).toBe(400);
     });
   });

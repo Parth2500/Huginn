@@ -28,6 +28,19 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Back from the browser after signing in with Heimdall. -->
+        <activity
+            android:name=".HeimdallReturnActivity"
+            android:exported="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="io.github.parth2500.huginn" android:host="heimdall" />
+            </intent-filter>
+        </activity>
         <service
             android:name=".call.CallService"
             android:exported="false"

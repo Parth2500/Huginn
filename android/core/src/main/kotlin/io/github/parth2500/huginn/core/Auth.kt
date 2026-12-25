@@ -1,6 +1,9 @@
 package io.github.parth2500.huginn.core
 
 import java.io.IOException
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -10,7 +13,9 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -39,45 +44,142 @@ sealed interface SignInResult {
     data object Unreachable : SignInResult
 }
 
+/** Someone Heimdall knows and this server doesn't yet: [ticket] lets them choose a username, for half an hour. */
+sealed interface HeimdallResult {
+    data class Done(val result: SignInResult) : HeimdallResult
+    data class NewPerson(val server: HttpUrl, val ticket: String, val email: String?) : HeimdallResult
+}
+
+@Serializable
+data class UsernameCheck(val available: Boolean, val reason: String? = null)
+
+/** The web's rules for a new password; the server doesn't check them. */
+fun passwordRules(password: String): List<Pair<String, Boolean>> = listOf(
+    "8 to 20 characters" to (password.length in 8..20),
+    "Upper and lower case letters" to (password.any { it in 'A'..'Z' } && password.any { it in 'a'..'z' }),
+    "A number" to password.any { it in '0'..'9' },
+    "A symbol: # ? ! @ $ % ^ & * -" to password.any { it in "#?!@$%^&*-" },
+)
+
+/** PKCE (RFC 7636): a secret kept by the app, and the hash of it that may pass through the browser. */
+fun newVerifier(): String = base64Url(ByteArray(32).also(SecureRandom()::nextBytes))
+fun challengeOf(verifier: String): String = base64Url(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()))
+private fun base64Url(bytes: ByteArray) = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+
+private const val OFFLINE = "No connection. Try again when you're back."
+
 class AuthClient(private val http: OkHttpClient) {
-    suspend fun signIn(server: HttpUrl, email: String, password: String): SignInResult =
-        withContext(Dispatchers.IO) {
-            val credentials = buildJsonObject {
-                put("email", email.trim())
-                put("password", password)
-            }
-            val request = Request.Builder()
-                .url(server.resolve("api/auth/login")!!)
-                .post(credentials.toString().toRequestBody("application/json".toMediaType()))
-                .build()
-            try {
-                http.newCall(request).execute().use { response ->
-                    val body = response.body.string()
-                    if (!response.isSuccessful) {
-                        return@use SignInResult.Refused(serverMessage(body) ?: "The server had a problem (${response.code}). Try again.")
-                    }
-                    val cookie = response.headers("Set-Cookie")
-                        .map { it.substringBefore(';') }
-                        .find { it.substringBefore('=').endsWith("huginn_session") }
-                    val user = runCatching { HuginnJson.decodeFromString<User>(body) }.getOrNull()
-                    if (cookie == null || user == null) {
-                        SignInResult.Refused("That doesn't look like a Huginn server.")
-                    } else {
-                        SignInResult.Ok(Session(server.toString(), cookie, user.id, personName(user), user.username, user.avatarUrl))
-                    }
-                }
-            } catch (_: IOException) {
-                SignInResult.Unreachable
-            }
+    private class Answer(val code: Int, val body: String, private val cookies: List<String>) {
+        val ok get() = code in 200..299
+
+        /** `name=value` of the cookie whose name ends in [name] (it has a prefix over HTTPS). */
+        fun cookie(name: String) = cookies.map { it.substringBefore(';') }.find { it.substringBefore('=').endsWith(name) }
+    }
+
+    /** Null when the server can't be reached. */
+    private suspend fun ask(url: HttpUrl?, cookie: String? = null, build: Request.Builder.() -> Unit = {}): Answer? = withContext(Dispatchers.IO) {
+        if (url == null) return@withContext null
+        val request = Request.Builder().url(url).apply { cookie?.let { header("Cookie", it) } }.apply(build).build()
+        try {
+            http.newCall(request).execute().use { Answer(it.code, it.body.string(), it.headers("Set-Cookie")) }
+        } catch (_: IOException) {
+            null
         }
+    }
+
+    private fun json(build: JsonObjectBuilder.() -> Unit) =
+        buildJsonObject(build).toString().toRequestBody("application/json".toMediaType())
+
+    private fun refusal(answer: Answer) = serverMessage(answer.body) ?: "The server had a problem (${answer.code}). Try again."
+
+    /** Reads an answer that starts a session. */
+    private fun signedIn(server: HttpUrl, answer: Answer?, profile: (JsonObject) -> JsonElement? = { it }): SignInResult {
+        if (answer == null) return SignInResult.Unreachable
+        if (!answer.ok) return SignInResult.Refused(refusal(answer))
+        val cookie = answer.cookie("huginn_session")
+        val user = runCatching {
+            HuginnJson.decodeFromJsonElement(User.serializer(), profile(HuginnJson.parseToJsonElement(answer.body).jsonObject)!!)
+        }.getOrNull()
+        if (cookie == null || user == null) return SignInResult.Refused("That doesn't look like a Huginn server.")
+        return SignInResult.Ok(Session(server.toString(), cookie, user.id, personName(user), user.username, user.avatarUrl))
+    }
+
+    suspend fun signIn(server: HttpUrl, email: String, password: String): SignInResult =
+        signedIn(server, ask(server.resolve("api/auth/login")) {
+            post(json { put("email", email.trim()); put("password", password) })
+        })
+
+    /** Creates an account; signing in is a separate step. Returns why not, or null. */
+    suspend fun register(server: HttpUrl, email: String, username: String, password: String): String? {
+        val answer = ask(server.resolve("api/auth/register")) {
+            post(json { put("email", email.trim()); put("username", username.trim()); put("password", password) })
+        } ?: return "Can't reach that server. Check your connection and try again."
+        if (answer.ok) return null
+        val why = refusal(answer)
+        return if (why == "Email is already in use!") "That email already has an account. Log in instead." else why
+    }
+
+    /** Whether [username] can be taken, and why not. Null when the check itself failed: the server decides later. */
+    suspend fun usernameCheck(server: HttpUrl, username: String): UsernameCheck? {
+        val url = server.resolve("api/users/username-available")?.newBuilder()?.addQueryParameter("u", username.trim())?.build()
+        val answer = ask(url)?.takeIf { it.ok } ?: return null
+        return runCatching { HuginnJson.decodeFromString(UsernameCheck.serializer(), answer.body) }.getOrNull()
+    }
+
+    /** Whether the server can sign this app in through Heimdall. Null when it can't be reached. */
+    suspend fun offersHeimdall(server: HttpUrl): Boolean? {
+        val answer = ask(server.resolve("api/auth/providers")) ?: return null
+        return runCatching { HuginnJson.parseToJsonElement(answer.body).jsonObject["heimdallApp"]?.jsonPrimitive?.booleanOrNull }.getOrNull() == true
+    }
+
+    /** Trades the code the browser came back with. A stranger to this server gets a [HeimdallResult.NewPerson] to finish. */
+    suspend fun finishHeimdall(server: HttpUrl, code: String, verifier: String): HeimdallResult {
+        val answer = ask(server.resolve("api/auth/heimdall/app")) { post(json { put("code", code); put("verifier", verifier) }) }
+        val signup = answer?.takeIf { it.ok }?.let { runCatching { HuginnJson.parseToJsonElement(it.body).jsonObject["signup"]?.jsonObject }.getOrNull() }
+        val ticket = answer?.cookie("huginn_signup")
+        if (signup != null && ticket != null) return HeimdallResult.NewPerson(server, ticket, signup["email"]?.jsonPrimitive?.contentOrNull)
+        return HeimdallResult.Done(signedIn(server, answer) { it["profile"] })
+    }
+
+    /** The first Heimdall sign-in: creates the account and signs it in. */
+    suspend fun completeSignup(person: HeimdallResult.NewPerson, username: String, displayName: String): SignInResult =
+        signedIn(person.server, ask(person.server.resolve("api/auth/signup"), person.ticket) {
+            post(json { put("username", username.trim()); if (displayName.isNotBlank()) put("displayName", displayName.trim()) })
+        })
+
+    /** Adds the Heimdall account that just signed in to this one: `linked`, `already-linked` or `taken`; or why it failed. */
+    suspend fun linkHeimdall(session: Session, code: String, verifier: String): Result<String> {
+        val answer = ask(url(session, "api/auth/heimdall/app"), session.cookie) {
+            post(json { put("code", code); put("verifier", verifier); put("link", true) })
+        } ?: return Result.failure(Exception(OFFLINE))
+        if (!answer.ok) return Result.failure(Exception(refusal(answer)))
+        return runCatching { HuginnJson.parseToJsonElement(answer.body).jsonObject.getValue("linked").jsonPrimitive.content }
+    }
+
+    /** Returns why not, or null. */
+    suspend fun unlinkHeimdall(session: Session): String? = change(session, "api/auth/heimdall/link") { delete() }
+
+    private fun url(session: Session, path: String) = session.server.toHttpUrlOrNull()?.resolve(path)
+
+    /** One change to your account. Returns why not, or null. */
+    private suspend fun change(session: Session, path: String, build: Request.Builder.() -> Unit): String? {
+        val answer = ask(url(session, path), session.cookie, build) ?: return OFFLINE
+        return if (answer.ok) null else refusal(answer)
+    }
+
+    /** Your profile photo: a square [jpeg] under 512 KB, or null to remove it. Returns why not, or null. */
+    suspend fun setPhoto(session: Session, jpeg: ByteArray?): String? = change(session, "api/users/me/avatar") {
+        if (jpeg == null) delete() else post(photoBody(jpeg))
+    }
+
+    private fun photoBody(jpeg: ByteArray) = MultipartBody.Builder().setType(MultipartBody.FORM)
+        .addFormDataPart("avatar", "photo.jpg", jpeg.toRequestBody("image/jpeg".toMediaType()))
+        .build()
 
     /** Puts [jpeg] (under 512 KB, the server's limit) on a group. */
     suspend fun uploadGroupPhoto(session: Session, chatId: Long, jpeg: ByteArray): Boolean = withContext(Dispatchers.IO) {
         val url = session.server.toHttpUrlOrNull()?.resolve("api/chats/$chatId/photo") ?: return@withContext false
-        val body = MultipartBody.Builder().setType(MultipartBody.FORM)
-            .addFormDataPart("avatar", "photo.jpg", jpeg.toRequestBody("image/jpeg".toMediaType()))
-            .build()
-        val request = Request.Builder().url(url).header("Cookie", session.cookie).post(body).build()
+        val request = Request.Builder().url(url).header("Cookie", session.cookie).post(photoBody(jpeg)).build()
         try {
             http.newCall(request).execute().use { it.isSuccessful }
         } catch (_: IOException) {
@@ -106,33 +208,22 @@ class AuthClient(private val http: OkHttpClient) {
         }
     }
 
-    /** Your email and whether Heimdall is linked. Null when it couldn't be loaded. */
+    /** How you sign in. Null when it couldn't be loaded. */
     suspend fun account(session: Session): AccountInfo? = withContext(Dispatchers.IO) {
         val me = getObject(session, "api/auth/session") ?: return@withContext null
         val methods = getObject(session, "api/auth/methods") ?: return@withContext null
         val heimdall = methods["heimdall"]?.jsonObject
         AccountInfo(
             me["email"]?.jsonPrimitive?.contentOrNull,
+            methods["password"]?.jsonPrimitive?.booleanOrNull == true,
             heimdall?.get("linked")?.jsonPrimitive?.booleanOrNull == true,
-            heimdall?.get("available")?.jsonPrimitive?.booleanOrNull == true,
+            session.server.toHttpUrlOrNull()?.let { offersHeimdall(it) } == true,
         )
     }
 
-    /** Saves your display name and bio. Returns why not, or null. */
-    suspend fun updateProfile(session: Session, displayName: String, bio: String): String? = withContext(Dispatchers.IO) {
-        val url = session.server.toHttpUrlOrNull()?.resolve("api/users/me") ?: return@withContext "Couldn't reach the server."
-        val body = buildJsonObject {
-            put("displayName", displayName.trim())
-            put("bio", bio.trim())
-        }.toString().toRequestBody("application/json".toMediaType())
-        try {
-            http.newCall(Request.Builder().url(url).header("Cookie", session.cookie).patch(body).build()).execute().use {
-                if (it.isSuccessful) null else "Couldn't save your profile."
-            }
-        } catch (_: IOException) {
-            "No connection. Try again when you're back."
-        }
-    }
+    /** Saves [changes] to your `username`, `displayName` or `bio`. Returns why not, or null. */
+    suspend fun updateProfile(session: Session, changes: Map<String, String>): String? =
+        change(session, "api/users/me") { patch(json { changes.forEach { (key, value) -> put(key, value.trim()) } }) }
 
     /** Your signed-in devices, most recent first. Null when they couldn't be loaded. */
     suspend fun devices(session: Session): List<Device>? = withContext(Dispatchers.IO) {

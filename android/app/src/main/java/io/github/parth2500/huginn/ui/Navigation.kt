@@ -101,6 +101,7 @@ fun Navigation(app: HuginnApp, session: Session, engine: SyncEngine) {
 
     val context = LocalContext.current
     AskForNotifications(app)
+    FinishLinking(app.auth, session)
     LaunchedEffect(app.requestedChat) {
         app.requestedChat?.let {
             show(it)
