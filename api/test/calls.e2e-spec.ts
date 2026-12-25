@@ -378,6 +378,43 @@ describe('calls', () => {
     });
   });
 
+  it('a call whose apps both died ends, though both people are online again', async () => {
+    const a = await person('diesa');
+    const b = await person('diesb');
+    const { ca, cb } = await befriend(a, b);
+    const { call } = await ask(ca.socket, 'call.start', { userId: b.id });
+    await ask(cb.socket, 'call.accept', { callId: call.id });
+
+    ca.socket.disconnect();
+    cb.socket.disconnect();
+    const again = await open(a);
+    await open(b);
+    await pause(700);
+
+    expect(await calls.get(call.id)).toMatchObject({
+      state: 'ended',
+      reason: 'failed',
+    });
+    const next = await ask(again.socket, 'call.start', { userId: b.id });
+    expect(next.call).toMatchObject({ state: 'ringing' });
+  });
+
+  it('a call goes on when its phones reconnect and ask for it', async () => {
+    const a = await person('backa');
+    const b = await person('backb');
+    const { ca, cb } = await befriend(a, b);
+    const { call } = await ask(ca.socket, 'call.start', { userId: b.id });
+    await ask(cb.socket, 'call.accept', { callId: call.id });
+
+    ca.socket.disconnect();
+    cb.socket.disconnect();
+    const again = await open(a);
+    await ask(again.socket, 'call.get', { callId: call.id });
+    await pause(700);
+
+    expect(await calls.get(call.id)).toMatchObject({ state: 'active' });
+  });
+
   it('a ringing call nobody answers becomes missed after the timeout', async () => {
     const [a, b] = await Promise.all(['tom', 'uma'].map(person));
     const { chatId } = await befriend(a, b);
