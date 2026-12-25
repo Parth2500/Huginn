@@ -1,7 +1,13 @@
 package io.github.parth2500.huginn.core
 
 import java.util.UUID
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -130,6 +136,27 @@ class MlsClientTest {
         }
         // None of it did any harm.
         assertEquals(ann to "x", b.read(real))
+    }
+
+    @Test fun stoppingHalfwayLeavesAUsableClient() = runBlocking {
+        val (a, b) = chat()
+        suspend fun stopped(block: suspend (reached: () -> Unit) -> Unit) = withTimeout(10_000) {
+            val halfway = CompletableDeferred<Unit>()
+            val job = launch(Dispatchers.Default) { block { halfway.complete(Unit) } }
+            halfway.await()
+            job.cancelAndJoin()
+        }
+        stopped { reached -> a.refresh(group) { reached(); delay(300); true } }
+        val sent = withTimeout(5_000) { a.encrypt(group, "one".encodeToByteArray()) }
+        stopped { reached -> b.decrypt(group, sent.ciphertext) { _, _ -> reached(); delay(300) } }
+        withTimeout(5_000) {
+            println("after stopping: a at ${a.epoch(group)}, sent in ${sent.epoch}")
+            assertEquals(1L, a.epoch(group))
+            // Read now, unless that first go was finished after all.
+            b.decrypt(group, sent.ciphertext) { _, _ -> }
+            assertEquals(bo to "two", a.read(b.encrypt(group, "two".encodeToByteArray()).ciphertext))
+            assertEquals(ann to "three", b.read(a.encrypt(group, "three".encodeToByteArray()).ciphertext))
+        }
     }
 
     @Test fun keysSurviveARestart() = runBlocking {

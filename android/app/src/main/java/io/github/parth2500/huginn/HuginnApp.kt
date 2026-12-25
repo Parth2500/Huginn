@@ -111,9 +111,14 @@ class HuginnApp : Application(), SingletonImageLoader.Factory {
         Look.load(this)
         Drafts.load(this)
         store = RoomStore(Room.databaseBuilder(this, HuginnDatabase::class.java, "huginn.db").build())
-        // One small query, and it has to finish before a screen reads the cache.
-        runBlocking { store.upgrade() }
-        sessions.load()?.let(::begin)
+        val saved = sessions.load()
+        // Small queries, and they have to finish before a screen reads the cache.
+        runBlocking {
+            store.upgrade()
+            // Older versions didn't note the server; without it the next sign-in would wipe everything.
+            saved?.let { store.setOwner(it) }
+        }
+        saved?.let(::begin)
         // Disconnected in the background, so the server sends a push instead.
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {

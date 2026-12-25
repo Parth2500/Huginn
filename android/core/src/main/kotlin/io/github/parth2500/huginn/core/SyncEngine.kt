@@ -143,6 +143,8 @@ class SyncEngine(
 
     /** The words of a message a push announced, fetched and decrypted. Null if that takes longer than [within]. */
     suspend fun fetch(messageId: Long, within: Long): String? {
+        // An earlier push's fetch may have brought it along.
+        store.message(messageId)?.text?.let { return it }
         start(quiet = true)
         val text = withTimeoutOrNull(within) {
             _status.first { it == Status.ONLINE }
@@ -668,12 +670,13 @@ class SyncEngine(
             }
         }
         _status.value = Status.ONLINE
+        reportUndelivered()
+        if (quiet) return // The server answers nothing else on such a connection.
         // On its own, so a slow answer holds nothing up; without one the last known settings stay.
         session?.launch { loadSettings() }
         // The server starts every connection watching nobody.
         session?.launch { rewatch() }
         checkCall()
-        reportUndelivered()
         refreshOpenChat()
     }
 
@@ -794,7 +797,8 @@ class SyncEngine(
                 val message = message()
                 val mine = message.sender?.id == meId
                 message.sender?.let { stoppedTyping(it.id) }
-                val looking = openChat == message.chatId
+                // A chat left open in the background isn't being read.
+                val looking = !quiet && openChat == message.chatId
                 val known = add(message, countUnread = !mine && !looking)
                 if (!mine) queueDelivered(message.chatId, message.id)
                 return {
@@ -902,7 +906,7 @@ class SyncEngine(
 
     /** Asks for the open chat's newest page, which also rejoins it after a reconnect. */
     private suspend fun refreshOpenChat() {
-        val chatId = openChat ?: return
+        val chatId = openChat?.takeIf { !quiet } ?: return
         val reply = transport.request("chat.open", data { put("chatId", chatId) }).getOrNull() ?: return
         keepPage(reply)
         if (openChat != chatId) return

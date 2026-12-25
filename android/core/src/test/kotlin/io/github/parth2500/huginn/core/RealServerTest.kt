@@ -87,6 +87,8 @@ class RealServerTest {
                 ann.reads(chat, "uno", "two", "three")
                 ann.engine.send(chat, "four")
                 ann.reads(chat, "uno", "two", "three", "four")
+                val last = ann.store.messageMap.value.values.last { it.text == "four" }.id
+                assertEquals("four", bo.engine.fetch(last, 10_000)) // as a push would
                 bo.online()
                 bo.reads(chat, "uno", "two", "three", "four")
                 bo.engine.older(chat)

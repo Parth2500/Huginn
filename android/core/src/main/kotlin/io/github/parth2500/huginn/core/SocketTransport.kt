@@ -132,6 +132,7 @@ class SocketTransport(private val session: Session) : Transport {
                         when {
                             reply == null -> failure("Bad reply")
                             reply["ok"]?.jsonPrimitive?.boolean == true -> Result.success(reply)
+                            reply["code"]?.jsonPrimitive?.contentOrNull == "failed" -> failure(reply["error"]?.jsonPrimitive?.content ?: "Failed")
                             else -> Result.failure(Refused(reply["error"]?.jsonPrimitive?.content ?: "Refused", reply["code"]?.jsonPrimitive?.contentOrNull))
                         },
                     )

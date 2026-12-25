@@ -392,6 +392,20 @@ describe('encrypted chats', () => {
     const next = bytes();
     await pushed(next);
     expect(quiet.updates()).toEqual([]);
+    // It can only fetch: no watching people, opening chats, sending or calling.
+    for (const [event, request] of [
+      ['presence.get', { userId: ola.id }],
+      ['presence.watch', { userIds: [ola.id] }],
+      ['chat.open', { chatId: chat.id }],
+      ['message.send', { chatId: chat.id, text: 'hi' }],
+      ['call.start', { userId: ola.id }],
+    ] as const) {
+      expect(await ask(quiet.socket, event, request)).toEqual({
+        ok: false,
+        error: 'Not on a quiet connection.',
+        code: 'failed',
+      });
+    }
     quiet.socket.disconnect();
     await new Promise((resolve) => setTimeout(resolve, 600));
     expect(await ask(ola.socket, 'presence.get', { userId: pip.id })).toEqual(

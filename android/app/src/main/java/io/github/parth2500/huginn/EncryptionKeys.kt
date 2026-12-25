@@ -7,6 +7,7 @@ import io.github.parth2500.huginn.core.MlsClient
 import io.github.parth2500.huginn.core.Session
 import java.io.File
 import java.security.SecureRandom
+import javax.crypto.AEADBadTagException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -24,7 +25,12 @@ class EncryptionKeys(private val folder: File, private val sealer: Sealer) {
     @Synchronized
     private fun load(): ByteArray {
         if (file.exists()) {
-            runCatching { sealer.open(file.readBytes()) }.getOrNull()?.takeIf { it.size == SECRET + DATABASE_KEY }?.let { return it }
+            val keys = try {
+                sealer.open(file.readBytes())
+            } catch (_: AEADBadTagException) {
+                null // The Keystore lost its key, so these are gone. Any other trouble may pass: it's thrown.
+            }
+            if (keys?.size == SECRET + DATABASE_KEY) return keys
         }
         forget()
         val fresh = ByteArray(SECRET + DATABASE_KEY).also(SecureRandom()::nextBytes)

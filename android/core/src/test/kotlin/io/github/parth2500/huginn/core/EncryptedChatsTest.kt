@@ -45,6 +45,7 @@ private class Server {
     class Group(val id: String, var epoch: Long, var info: String)
 
     val seen = mutableListOf<String>()
+    val reads = mutableListOf<Long>()
     val phones = mutableMapOf<Long, Phone>()
     val packages = mutableMapOf<Long, MutableList<String>>()
     private val feeds = mutableMapOf<Long, MutableList<Update>>()
@@ -139,6 +140,7 @@ private class Server {
                 tell(chats.getValue(messages[at].chatId), "message.edited", "message" to messages[at].element())
                 ok("message" to messages[at].element())
             }
+            "chat.read" -> ok().also { reads += data.long("upTo") }
             else -> ok()
         }
     }
@@ -334,6 +336,24 @@ class EncryptedChatsTest {
         // An open app stays connected.
         assertEquals("secret back", bo.engine.fetch(4, 5_000))
         assertTrue(bo.connected)
+    }
+
+    @Test fun aPushNeverMarksAnythingRead() = test {
+        val chat = chat()
+        bo.engine.open(chat)
+        delay(200)
+        bo.engine.stop() // In the background, with the chat still on screen.
+        server.reads.clear()
+        ann.engine.send(chat, "secret two")
+        ann.reads("secret one", "secret two")
+        val unread = bo.store.chatMap.value.getValue(chat).unreadCount
+        assertEquals("secret two", bo.engine.fetch(2, 5_000))
+        assertTrue(server.reads.isEmpty())
+        assertEquals("secret two", bo.engine.fetch(2, 5_000))
+        assertFalse(bo.connected)
+        bo.online()
+        withTimeout(5_000) { while (server.reads.isEmpty()) delay(20) }
+        assertEquals(0, unread)
     }
 
     @Test fun aPageThatComesBeforeItsUpdateIsReadLater() = test {

@@ -67,6 +67,17 @@ const watchChannel = (userId: number) => `watch:${userId}`;
 const WATCHERS = 'presence:watchers';
 /** People one socket may watch: the largest group (256) and the rows around it. */
 const MAX_WATCHED = 500;
+/** All a quiet connection may ask: what it takes to fetch and decrypt. It never joins a live room. */
+const QUIET_REQUESTS = new Set([
+  'sync',
+  'chats.list',
+  'chat.get',
+  'chat.delivered',
+  'mls.group',
+  'mls.commit',
+  'mls.welcomes',
+  'mls.joined',
+]);
 /** A person only counts as offline after this long without a connection (architecture §6.1). */
 const PRESENCE_GRACE_MS = Number(process.env.PRESENCE_GRACE_MS ?? 60_000);
 
@@ -131,6 +142,24 @@ export class ChatGateway
   private readonly offlineTimers = new Map<number, NodeJS.Timeout>();
 
   async handleConnection(socket: Socket) {
+    // A phone that a push woke, to fetch what it has to decrypt for the notification. Nobody is
+    // looking at it: it doesn't count as online, gets nothing live, and pushes keep coming.
+    if (socket.handshake.auth?.mode === 'quiet') {
+      socket.data.quiet = true;
+      socket.use(([event, ...args], next) => {
+        if (QUIET_REQUESTS.has(event)) {
+          return next();
+        }
+        const ack: unknown = args.at(-1);
+        if (typeof ack === 'function') {
+          ack({
+            ok: false,
+            error: 'Not on a quiet connection.',
+            code: 'failed',
+          });
+        }
+      });
+    }
     try {
       const headers = socket.handshake.headers;
       if (isForeignOrigin(headers)) {
@@ -152,10 +181,7 @@ export class ChatGateway
         /** Whether new chats are encrypted when everyone in them has keys. */
         encryption: encryptionEnabled(),
       });
-      // A phone that a push woke, to fetch what it has to decrypt for the notification. Nobody is
-      // looking at it: it doesn't count as online, gets nothing live, and pushes keep coming.
-      if (socket.handshake.auth?.mode === 'quiet') {
-        socket.data.quiet = true;
+      if (socket.data.quiet) {
         socket.emit('hello', await hello());
         return;
       }
@@ -1140,7 +1166,12 @@ export class ChatGateway
       this.logger.error(
         error instanceof Error ? error.stack : JSON.stringify(error),
       );
-      return { ok: false, error: 'Something went wrong. Try again.' };
+      // Not a refusal: asking again may work.
+      return {
+        ok: false,
+        error: 'Something went wrong. Try again.',
+        code: 'failed',
+      };
     }
   }
 
