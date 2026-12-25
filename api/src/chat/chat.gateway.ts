@@ -51,6 +51,8 @@ const userChannel = (userId: number) => `user:${userId}`;
 const chatChannel = (chatId: number) => `chat:${chatId}`;
 /** Every socket signed in with one session, so signing out disconnects them all. */
 const sessionChannel = (sessionId: string) => `session:${sessionId}`;
+/** The connections of the phones a call is on: being online elsewhere doesn't keep it alive. */
+const callChannel = (callId: number) => `call:${callId}`;
 /** A WebRTC offer or candidate is a few KB; this keeps the relay from carrying anything else. */
 const MAX_SIGNAL_LENGTH = 16_384;
 /** Both phones gone from an active call for this long ends it. */
@@ -342,6 +344,7 @@ export class ChatGateway
   onCallStart(socket: Socket, request: { userId?: unknown }) {
     return this.handle(socket, async (user) => {
       const call = await this.calls.start(user.Id, Number(request?.userId));
+      await socket.join(callChannel(call.id));
       const from = { id: user.Id, name: user.displayName || user.username };
       this.toUsers([call.calleeId]).emit('call.incoming', { call, from });
       // Also a push, so a closed or dozing app wakes; the app shows one ring per call id.
@@ -365,6 +368,7 @@ export class ChatGateway
       if (!changed) {
         throw new ChatRuleError('This call is no longer ringing.');
       }
+      await socket.join(callChannel(call.id));
       return { call };
     });
   }
@@ -391,6 +395,10 @@ export class ChatGateway
       const call = await this.calls.get(this.callId(request));
       if (!call || (user.Id !== call.callerId && user.Id !== call.calleeId)) {
         throw new ChatRuleError('No such call.');
+      }
+      // Only a phone that still has the call asks; one whose app restarted doesn't know of it.
+      if (call.state === 'active') {
+        await socket.join(callChannel(call.id));
       }
       return { call };
     });
@@ -1007,10 +1015,10 @@ export class ChatGateway
     }
   }
 
-  /** The last phone of someone on a call dropped: if the other has gone too, end it after a wait. */
+  /** A connection dropped: if neither phone still has the call, end it unless one comes back for it. */
   private async watchCall(userId: number) {
     const call = await this.calls.activeFor(userId);
-    if (call?.state !== 'active' || (await this.isOnline(userId))) {
+    if (call?.state !== 'active' || (await this.isHeld(call.id))) {
       return;
     }
     setTimeout(
@@ -1022,11 +1030,7 @@ export class ChatGateway
   private async dropCall(callId: number) {
     try {
       const call = await this.calls.get(callId);
-      if (
-        call?.state === 'active' &&
-        !(await this.isOnline(call.callerId)) &&
-        !(await this.isOnline(call.calleeId))
-      ) {
+      if (call?.state === 'active' && !(await this.isHeld(callId))) {
         await this.calls.expire(callId);
       }
     } catch (error) {
@@ -1186,6 +1190,12 @@ export class ChatGateway
   private async isOnline(userId: number): Promise<boolean> {
     return (
       (await this.server.in(userChannel(userId)).fetchSockets()).length > 0
+    );
+  }
+
+  private async isHeld(callId: number): Promise<boolean> {
+    return (
+      (await this.server.in(callChannel(callId)).fetchSockets()).length > 0
     );
   }
 
