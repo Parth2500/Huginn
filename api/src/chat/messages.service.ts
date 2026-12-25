@@ -122,6 +122,7 @@ export class MessagesService {
       if (!Number.isInteger(chatId)) {
         throw new ChatRuleError("You're not a member of that chat.");
       }
+      await this.chatsService.lockChats(manager, [chatId]);
       const memberIds = await this.chatsService.recipientIds(chatId, manager);
       if (!memberIds.includes(input.senderId)) {
         throw new ChatRuleError("You're not a member of that chat.");

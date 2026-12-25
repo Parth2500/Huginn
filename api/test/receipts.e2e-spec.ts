@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import { DataSource } from 'typeorm';
 import {
   Account,
   accept,
@@ -132,6 +133,61 @@ describe('receipts', () => {
       readUpTo: sent.message.id,
     });
     await ask(c.socket, 'settings.update', { readReceipts: true });
+  });
+
+  it('tells the sender when two members read at the same moment', async () => {
+    const a = await open(ana);
+    const b = await open(ben);
+    await openToGroups(t.base, ben, cy);
+    const c = await open(cy);
+    const group = await ask(a.socket, 'group.create', {
+      title: 'Same moment',
+      memberIds: [ben.id, cy.id],
+    });
+    const chatId = group.chat.id;
+    const sent = await say(a, { chatId }, 'everyone at once');
+    const upTo = sent.message.id;
+
+    // Holding both readers' user rows keeps each read from committing until both have started.
+    const hold = t.app.get(DataSource).createQueryRunner();
+    let reads: Promise<unknown>;
+    try {
+      await hold.startTransaction();
+      await hold.query('SELECT 1 FROM "user" WHERE "Id" = ANY($1) FOR UPDATE', [
+        [ben.id, cy.id],
+      ]);
+      reads = Promise.all([
+        ask(b.socket, 'chat.read', { chatId, upTo }),
+        ask(c.socket, 'chat.read', { chatId, upTo }),
+      ]);
+      await pause(300);
+      await hold.commitTransaction();
+    } finally {
+      await hold.release();
+    }
+    await reads;
+    await pause(200);
+    expect(lastReceipt(a, chatId)).toEqual({
+      chatId,
+      deliveredUpTo: upTo,
+      readUpTo: upTo,
+    });
+  });
+
+  it('answers many reads of one chat at the same moment', async () => {
+    const a = await open(ana);
+    const b = await open(ben);
+    const sent = await say(a, { toUserId: ben.id }, 'busy');
+    // More than the ten database connections the API has.
+    const reads = await Promise.all(
+      Array.from({ length: 30 }, () =>
+        ask(b.socket, 'chat.read', {
+          chatId: sent.chatId,
+          upTo: sent.message.id,
+        }),
+      ),
+    );
+    expect(reads.every((r) => r.ok)).toBe(true);
   });
 
   it('lists who it reached and who read it, with times, in message info', async () => {
