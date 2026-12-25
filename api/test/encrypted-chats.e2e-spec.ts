@@ -343,10 +343,10 @@ describe('encrypted chats', () => {
     const made = await create(ned, ned, { deviceIds: [], welcome: undefined });
     expect(made).toMatchObject({
       created: true,
-      chat: { kind: 'self', mls: { epoch: 0 } },
+      chat: { kind: 'self', mls: { epoch: 1 } },
     });
     expect(
-      (await send(ned, made.chat.id, { ciphertext: bytes(), epoch: 0 })).ok,
+      (await send(ned, made.chat.id, { ciphertext: bytes(), epoch: 1 })).ok,
     ).toBe(true);
   });
 

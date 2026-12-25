@@ -793,7 +793,10 @@ export class ChatsService {
       ).map((b) => b.blockedId),
     );
     const lastDtos = new Map(
-      (await toMessageDtos(manager, [...byId.values()])).map((m) => [m.id, m]),
+      (await toMessageDtos(manager, [...byId.values()], userId)).map((m) => [
+        m.id,
+        m,
+      ]),
     );
     const groups = new Map(
       (await manager.findBy(MlsGroup, { chatId: In(chatIds) })).map((g) => [

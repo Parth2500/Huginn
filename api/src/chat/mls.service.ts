@@ -123,8 +123,8 @@ export class MlsService {
       await manager.insert(MlsGroup, {
         chatId: chat.id,
         groupId,
-        // Adding the others was the group's first commit. Nobody else was there to receive it.
-        epoch: added.length ? 1 : 0,
+        // Making a group is its first commit, also alone. Nobody else was there to receive it.
+        epoch: 1,
         groupInfo,
       });
       if (added.length) {

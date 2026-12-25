@@ -462,6 +462,7 @@ export class MessagesService {
       messages: await toMessageDtos(
         this.dataSource.manager,
         rows.slice(0, HISTORY_PAGE),
+        userId,
       ),
       hasMore: rows.length > HISTORY_PAGE,
     };

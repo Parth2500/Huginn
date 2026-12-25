@@ -246,6 +246,12 @@ describe('message requests and blocking', () => {
     const chat = (await send(bs, pest.id, 'hi eli')).chatId;
     await ask(ps.socket, 'chat.state', { chatIds: [chat], accept: true });
     const sent = await send(ps, blocker.id, 'harmless');
+    await ask(bs.socket, 'message.send', {
+      chatId: chat,
+      text: 'what?',
+      clientMessageId: randomUUID(),
+      replyToMessageId: sent.message.id,
+    });
     await ask(bs.socket, 'user.block', { userId: pest.id });
 
     const before = bs.events.length;
@@ -257,7 +263,11 @@ describe('message requests and blocking', () => {
     await pause(150);
     expect(JSON.stringify(bs.events.slice(before))).not.toContain('insult');
     const page = await ask(bs.socket, 'chat.open', { chatId: chat });
-    expect(page.messages.map((m: any) => m.text)).toEqual(['hi eli']);
+    expect(page.messages.map((m: any) => m.text)).toEqual(['what?', 'hi eli']);
+    // Not in a quote of it either.
+    expect(page.messages[0].replyTo.excerpt).toBeNull();
+    const listed = await ask(bs.socket, 'chats.list', {});
+    expect(JSON.stringify(listed)).not.toContain('insult');
   });
 
   it('turns a request from someone you block into nothing, hides them from search and refuses group adds', async () => {
