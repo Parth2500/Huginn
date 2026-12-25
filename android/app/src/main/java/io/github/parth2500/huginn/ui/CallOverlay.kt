@@ -17,6 +17,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import io.github.parth2500.huginn.HuginnApp
 import io.github.parth2500.huginn.call.CallController
 import io.github.parth2500.huginn.call.Link
 import io.github.parth2500.huginn.core.Session
@@ -55,9 +56,13 @@ private fun hasMic(context: Context) =
 
 /** The call screen, over everything, whenever this phone is ringing or on a call. */
 @Composable
-fun CallOverlay(engine: SyncEngine, controller: CallController, session: Session) {
+fun CallOverlay(app: HuginnApp, engine: SyncEngine, controller: CallController, session: Session) {
     val state by engine.calls.collectAsState()
-    val call = state ?: return
+    val ring by app.ringing.collectAsState()
+    // Null while only the push has announced it: the screen is up before the connection is.
+    val call = state
+    val name = call?.let { personName(it.peer) } ?: ring?.name ?: return
+    val callId = call?.call?.id ?: ring?.callId ?: return
     val link by controller.link.collectAsState()
     val muted by controller.muted.collectAsState()
     val speaker by controller.speaker.collectAsState()
@@ -66,6 +71,7 @@ fun CallOverlay(engine: SyncEngine, controller: CallController, session: Session
     val context = LocalContext.current
     val withMic = rememberWithMic()
     val phase = when {
+        call == null -> CallPhase.Incoming
         call.call.state == "ringing" -> if (call.incoming) CallPhase.Incoming else CallPhase.Calling
         link is Link.Failed -> CallPhase.Failed
         link == Link.Connected -> CallPhase.Active
@@ -74,22 +80,18 @@ fun CallOverlay(engine: SyncEngine, controller: CallController, session: Session
     val end: () -> Unit = {
         scope.launch {
             // A ringing call that is still incoming is turned down; anything else is hung up.
-            if (phase == CallPhase.Incoming) engine.declineCall() else engine.endCall()
+            if (phase == CallPhase.Incoming) app.declineRinging(callId) else engine.endCall()
         }
     }
     CallScreen(
-        personName(call.peer), call.peer.id, pictureUrl(session.server, call.peer.id, call.peer.avatarUrl), phase,
+        name, call?.peer?.id ?: 0, call?.let { pictureUrl(session.server, it.peer.id, it.peer.avatarUrl) }, phase,
         detail = (link as? Link.Failed)?.reason, connectedAt = connectedAt, muted = muted, speaker = speaker,
         onAccept = {
-            withMic {
-                scope.launch {
-                    engine.acceptCall()?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
-                }
-            }
+            withMic { app.answerRinging(callId) { Toast.makeText(context, it, Toast.LENGTH_LONG).show() } }
         },
         onEnd = end,
-        // Going back leaves the app and keeps talking; the notification leads back here.
-        onBack = { if (phase == CallPhase.Active || phase == CallPhase.Connecting) context.findActivity()?.moveTaskToBack(true) else end() },
+        // Going back leaves the app and keeps ringing or talking; the notification leads back here.
+        onBack = { if (phase == CallPhase.Incoming || phase == CallPhase.Active || phase == CallPhase.Connecting) context.findActivity()?.moveTaskToBack(true) else end() },
         onMute = { controller.setMuted(!muted) },
         onSpeaker = { controller.setSpeaker(!speaker) },
     )

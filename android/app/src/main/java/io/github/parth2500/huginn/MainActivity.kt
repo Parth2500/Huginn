@@ -14,6 +14,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -41,18 +42,20 @@ class MainActivity : ComponentActivity() {
         val app = application as HuginnApp
         // Not on a rotation, or from the recent apps list: the tap was already handled.
         if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) open(intent)
+        // Now, not only from the flow below: Android decides whether to light the screen as this starts.
+        showOverLock()
         // A call shows over the lock screen while it lasts, and only then. This follows the call's real
         // state, never an intent extra: this activity is exported, so anything could send one.
         lifecycleScope.launch {
             snapshotFlow { app.engine }
                 .flatMapLatest { it?.calls ?: flowOf(null) }
-                .distinctUntilChanged { a, b -> (a == null) == (b == null) }
-                .collect { call ->
+                .combine(app.ringing) { call, ring -> call != null || ring != null }
+                .distinctUntilChanged()
+                .collect { calling ->
                     // Before showing over the lock screen, so the chats are gone by then. It stays set when the
                     // call ends there, until the phone is unlocked.
-                    if (call != null || !keyguardLocked()) checkLock()
-                    setShowWhenLocked(call != null)
-                    if (call != null) setTurnScreenOn(true)
+                    if (calling || !keyguardLocked()) checkLock()
+                    showOverLock()
                 }
         }
         setContent {
@@ -66,7 +69,11 @@ class MainActivity : ComponentActivity() {
                         engine != null -> {
                             if (!locked) pages.SaveableStateProvider("pages") { Navigation(app, session, engine) }
                             // A Surface, so touches stop here instead of reaching the chats behind.
-                            app.callController?.let { calls -> if (engine.calls.collectAsState().value != null) Surface(Modifier.fillMaxSize()) { CallOverlay(engine, calls, session) } }
+                            app.callController?.let { calls ->
+                                if (engine.calls.collectAsState().value != null || app.ringing.collectAsState().value != null) {
+                                    Surface(Modifier.fillMaxSize()) { CallOverlay(app, engine, calls, session) }
+                                }
+                            }
                         }
                     }
                 }
@@ -92,8 +99,14 @@ class MainActivity : ComponentActivity() {
 
     private fun keyguardLocked() = getSystemService(KeyguardManager::class.java).isKeyguardLocked
 
+    private fun showOverLock() {
+        val calling = (application as HuginnApp).calling
+        setShowWhenLocked(calling)
+        setTurnScreenOn(calling)
+    }
+
     private fun checkLock() {
-        locked = keyguardLocked() && (application as HuginnApp).engine?.calls?.value != null
+        locked = keyguardLocked() && (application as HuginnApp).calling
     }
 
     override fun onNewIntent(intent: Intent) {
