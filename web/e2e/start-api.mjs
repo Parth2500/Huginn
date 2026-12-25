@@ -1,5 +1,11 @@
 // Runs the built API (`cd ../api && pnpm run build`) on an empty database, recreated every time,
 // so the browser tests never touch development data. Override with E2E_DATABASE_URL.
+//
+// The API is a child process, so that restart.spec.ts can kill it and start it again on the same
+// data: POST /stop and POST /start on port 3001.
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
@@ -22,8 +28,47 @@ await admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
 await admin.query(`CREATE DATABASE "${name}"`);
 await admin.end();
 
-process.env.DATABASE_URL = url.toString();
-// People go offline a minute after they leave; the last seen test can't wait that long.
-process.env.PRESENCE_GRACE_MS ??= '2000';
-process.chdir(api);
-require('./dist/main.js');
+let child;
+let stopping = false;
+
+function start() {
+  stopping = false;
+  child = spawn(process.execPath, ['dist/main.js'], {
+    cwd: api,
+    // People go offline a minute after they leave; the last seen test can't wait that long.
+    env: { PRESENCE_GRACE_MS: '2000', ...process.env, DATABASE_URL: url.toString() },
+    stdio: 'inherit',
+  });
+  // Nobody asked it to stop: fail the run instead of leaving every test to time out.
+  child.once('exit', (code) => stopping || process.exit(code || 1));
+}
+
+/** Killed outright, as in a crash. */
+async function stop() {
+  if (!stopping) {
+    stopping = true;
+    child.kill('SIGKILL');
+    await once(child, 'exit');
+  }
+}
+
+start();
+createServer(async ({ method, url: path }, response) => {
+  if (method === 'POST' && path === '/stop') {
+    await stop();
+  } else if (method === 'POST' && path === '/start') {
+    if (stopping) {
+      start();
+    }
+  } else {
+    response.statusCode = 404;
+  }
+  response.end();
+}).listen(3001, '127.0.0.1');
+
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.on(signal, async () => {
+    await stop();
+    process.exit();
+  });
+}
