@@ -89,7 +89,7 @@
 - Produces: `class CallSession(context: Context, engine: SyncEngine, scope: CoroutineScope)` with `fun start(initiator: Boolean)`, `fun setMuted(on: Boolean)`, `fun setSpeaker(on: Boolean)`, `fun close()`, `val state: StateFlow<Link>` where `Link = Connecting | Connected | Failed(reason: String)`. One audio track, no ICE servers, offer and answer and candidates go through `engine.sendSignal`, answers arrive on `engine.signals`.
 
 - [ ] **Step 1: Implement** `CallSession` and a throwaway button that places a call to `callbuddy` using Tasks 1 to 3.
-- [ ] **Step 2: Install on both phones** (`ANDROID_SERIAL=192.168.1.5:34995` and `192.168.1.10:44527`, `./gradlew :app:installRelease`), call from one to the other, say a word, check the other phone hears it.
+- [ ] **Step 2: Install on both phones** (`ANDROID_SERIAL=<phone 1>` and `<phone 2>`, `./gradlew :app:installRelease`), call from one to the other, say a word, check the other phone hears it.
 - [ ] **Step 3: If the link stays `Connecting`:** log the gathered candidates; if no `100.x` address appears, set `PeerConnectionFactory.Options().networkIgnoreMask = 0` (VPN adapters are ignored otherwise) and retry. If it still fails, stop and report.
 - [ ] **Step 4: Commit** `git commit -m "Android: call session over Tailscale"`.
 
