@@ -23,8 +23,30 @@ class DisplayTest {
     @Test fun findsMessagesByTextNewestFirst() {
         fun sent(id: Long, text: String?, kind: String = "text") = Stored.Sent(Message(id, 1, kind = kind, text = text, createdAt = "2026-12-10T10:00:00Z"))
         val list = listOf(sent(1, "Lunch at noon?"), sent(2, "ok"), sent(3, "lunch is on me", ), sent(4, "LUNCH", "system"), sent(5, null))
-        assertEquals(listOf(3L, 1L), searchMessages(list, " Lunch "))
-        assertEquals(emptyList<Long>(), searchMessages(list, "  "))
+        fun ids(term: String) = searchMessages(list, searchQuery(term)).map { it.id }
+        assertEquals(listOf(3L, 1L), ids(" Lunch "))
+        assertEquals(emptyList<Long>(), ids("  "))
+        // Every word, in any order, and only what's shown.
+        assertEquals(listOf(1L), ids("noon lunch"))
+        assertEquals(emptyList<Long>(), ids("noon dinner"))
+        assertEquals(listOf(1L), ids("?"))
+    }
+
+    @Test fun searchSkipsFormattingAndDeletedMessages() {
+        fun sent(id: Long, text: String, deleted: Boolean = false) =
+            Stored.Sent(Message(id, 1, kind = "text", text = text, createdAt = "2026-12-10T10:00:00Z", deleted = deleted))
+        val list = listOf(sent(1, "the *big* plan"), sent(2, "big plan", deleted = true))
+        assertEquals(listOf(1L), searchMessages(list, searchQuery("big plan")).map { it.id })
+        assertEquals(emptyList<Message>(), searchMessages(list, searchQuery("*")))
+    }
+
+    @Test fun snippetsKeepTheMatchInView() {
+        val query = searchQuery("needle")!!
+        assertEquals("a needle here", snippet("a *needle*\n here", query))
+        val far = snippet("word ".repeat(30) + "needle", query)
+        assertEquals("…", far.take(1))
+        assertEquals(true, far.length < 60 && far.endsWith("needle"))
+        assertEquals(true, snippet("x".repeat(300) + "needle", query).contains("needle"))
     }
 
     @Test fun doNotDisturbEndsWhenAsked() {

@@ -81,6 +81,7 @@ class HuginnApp : Application(), SingletonImageLoader.Factory {
         super.onCreate()
         sessions = SessionStore(this)
         Look.load(this)
+        Drafts.load(this)
         store = RoomStore(Room.databaseBuilder(this, HuginnDatabase::class.java, "huginn.db").build())
         // One small query, and it has to finish before a screen reads the cache.
         runBlocking { store.upgrade() }
@@ -101,7 +102,10 @@ class HuginnApp : Application(), SingletonImageLoader.Factory {
     }
 
     suspend fun signedIn(session: Session) {
-        if (store.userId() != session.userId) store.wipe()
+        if (store.userId() != session.userId) {
+            store.wipe()
+            Drafts.clear()
+        }
         store.setUserId(session.userId)
         sessions.save(session)
         begin(session)
@@ -164,6 +168,7 @@ class HuginnApp : Application(), SingletonImageLoader.Factory {
             running.coroutineContext.job.cancelAndJoin()
             if (wipe) {
                 store.wipe()
+                Drafts.clear()
                 // The look was this account's; the next person starts from the defaults.
                 Look.set(this@HuginnApp, ThemeChoice.SYSTEM, TextSize.DEFAULT)
             }

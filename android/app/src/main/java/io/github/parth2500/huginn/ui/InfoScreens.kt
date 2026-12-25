@@ -80,6 +80,7 @@ import io.github.parth2500.huginn.core.SyncEngine
 import io.github.parth2500.huginn.core.User
 import io.github.parth2500.huginn.core.can
 import io.github.parth2500.huginn.core.isMuted
+import io.github.parth2500.huginn.core.lastSeenText
 import io.github.parth2500.huginn.core.personName
 import io.github.parth2500.huginn.core.pictureUrl
 import java.time.Instant
@@ -329,9 +330,11 @@ fun GroupInfoScreen(
                         )
                     }
                     // You first, then by rank.
-                    chat.members.filter {
+                    val found = chat.members.filter {
                         memberQuery.isBlank() || personName(it).contains(memberQuery.trim(), true) || it.username.contains(memberQuery.trim(), true)
-                    }.sortedBy { if (it.id == meId) -1 else listOf("owner", "admin", "member").indexOf(it.role) }.forEach { member ->
+                    }
+                    if (found.isEmpty()) Text("No members match “${memberQuery.trim()}”.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    found.sortedBy { if (it.id == meId) -1 else listOf("owner", "admin", "member").indexOf(it.role) }.forEach { member ->
                         val mine = member.id == meId
                         val here = !mine && member.id in online
                         PersonRow(
@@ -518,6 +521,11 @@ fun ProfileScreen(
     val common = all.filter { chat -> chat.kind == "group" && chat.me.status == "active" && chat.members.any { it.id == person.id } }
     val name = profile?.let { it.displayName?.takeIf(String::isNotBlank) ?: it.username } ?: personName(person)
     val here = person.id in online
+    val presenceChanges by engine.presenceChanges.collectAsState()
+    // Null when their privacy, or yours, hides it.
+    val lastSeen by androidx.compose.runtime.produceState<String?>(null, person.id, here, presenceChanges) {
+        value = if (here) null else engine.presence(person.id).getOrNull()?.lastSeenAt
+    }
     fun state(change: ChatChange) = direct?.let {
         scope.launch { report(context, engine.changeState(listOf(it.id), change)) }
     }
@@ -530,7 +538,7 @@ fun ProfileScreen(
                     Box(Modifier.align(Alignment.BottomEnd).padding(4.dp).size(22.dp).background(MaterialTheme.colorScheme.background, CircleShape).padding(3.dp).background(OnlineGreen, CircleShape))
                 }
             }
-            Identity(name, "@${person.username}" + if (here) " · online" else "")
+            Identity(name, "@${person.username}" + if (here) " · online" else lastSeen?.let { " · last seen ${lastSeenText(it)}" }.orEmpty())
             Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Tile("Message", R.drawable.ic_chat) { onMessage(direct?.id) }
                 Tile("Call", R.drawable.ic_call) { notYet(context) }

@@ -28,6 +28,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import io.github.parth2500.huginn.Drafts
 import io.github.parth2500.huginn.R
 import io.github.parth2500.huginn.core.groupFallbackUrl
 import io.github.parth2500.huginn.core.groupPictureUrl
@@ -104,7 +108,8 @@ fun ChatRow(
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val last = chat.lastMessage
-                if (chat.kind == "direct" && last?.sender?.id == meId && !last.deleted) {
+                val draft = Drafts["c${chat.id}"].trim()
+                if (draft.isEmpty() && chat.kind == "direct" && last?.sender?.id == meId && !last.deleted) {
                     val state = tick(last.id, chat.receipts)
                     Icon(
                         painterResource(if (state == Tick.SENT) R.drawable.ic_tick else R.drawable.ic_ticks),
@@ -114,7 +119,14 @@ fun ChatRow(
                     )
                 }
                 Text(
-                    previewText(chat, meId), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                    buildAnnotatedString {
+                        if (draft.isEmpty()) append(previewText(chat, meId))
+                        else {
+                            withStyle(SpanStyle(color = colors.error, fontWeight = FontWeight.SemiBold)) { append("Draft: ") }
+                            append(draft)
+                        }
+                    },
+                    Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
                     color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 if (chat.me.pinnedAt != null) {

@@ -291,13 +291,34 @@ fun pinBlocked(all: List<Chat>, picked: List<Chat>): Boolean {
 /** A group you're still in has to be left before it can be deleted. */
 fun deleteBlocked(picked: List<Chat>) = picked.any { it.kind == "group" && it.me.status == "active" }
 
-/** Ids of the stored messages whose text contains [term], newest first (search in chat, on the phone). */
-fun searchMessages(list: List<Stored>, term: String): List<Long> {
-    val needle = term.trim()
-    if (needle.isEmpty()) return emptyList()
-    return list.asReversed().mapNotNull { (it as? Stored.Sent)?.message }
-        .filter { it.kind != "system" && it.text?.contains(needle, ignoreCase = true) == true }
-        .map { it.id }
+/** What to look for: every one of [words] has to be in the message, in any order. [any] is what gets highlighted. */
+class SearchQuery(val words: List<Regex>, val any: Regex)
+
+/** Null when there's nothing to look for yet. */
+fun searchQuery(term: String): SearchQuery? {
+    val words = term.split(Regex("""\s+""")).filter { it.isNotEmpty() }.sortedByDescending { it.length }.map(Regex::escape)
+    if (words.isEmpty()) return null
+    return SearchQuery(words.map { Regex(it, RegexOption.IGNORE_CASE) }, Regex(words.joinToString("|"), RegexOption.IGNORE_CASE))
+}
+
+/** The messages that match, newest first. Looks at what's shown, so without formatting markers. */
+fun searchMessages(list: List<Stored>, query: SearchQuery?): List<Message> {
+    if (query == null) return emptyList()
+    return list.asReversed().mapNotNull { (it as? Stored.Sent)?.message }.filter { message ->
+        if (message.kind == "system" || message.deleted) return@filter false
+        val text = plainText(message.text ?: return@filter false)
+        query.words.all { it.containsMatchIn(text) }
+    }
+}
+
+/** One line of a message around the first match, for the results list. */
+fun snippet(text: String, query: SearchQuery): String {
+    val line = plainText(text).replace(Regex("""\s+"""), " ").trim()
+    val first = query.any.find(line)?.range?.first ?: 0
+    val start = if (first > 40) line.lastIndexOf(' ', first - 20) + 1 else 0
+    // A match deep inside one very long word (a link, say) still has to be in view.
+    val from = if (first - start > 60) first - 20 else start
+    return (if (from > 0) "…" else "") + line.substring(from).take(200)
 }
 
 /** A readable name for a device from its browser or app signature. */
