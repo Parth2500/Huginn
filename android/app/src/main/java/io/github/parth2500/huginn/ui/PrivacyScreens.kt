@@ -266,7 +266,7 @@ internal fun AccountPage(auth: AuthClient, session: Session, onBack: () -> Unit)
                         now.heimdallLinked && now.hasPassword -> unlinking = true
                         now.heimdallLinked -> toast(context, "Heimdall is your only way to sign in, so it stays linked.")
                         !now.heimdallAvailable -> toast(context, "This server doesn't offer Heimdall in the app.")
-                        else -> if (session.server.toHttpUrlOrNull()?.let { Heimdall.open(context, it) } != true) toast(context, "There is no browser on this phone to sign in with.")
+                        else -> if (session.server.toHttpUrlOrNull()?.let { Heimdall.open(context, it, session) } != true) toast(context, "There is no browser on this phone to sign in with.")
                     }
                 }
             }
@@ -300,7 +300,7 @@ internal fun FinishLinking(auth: AuthClient, session: Session) {
     val scope = rememberCoroutineScope()
     val uri = Heimdall.returned ?: return
     LaunchedEffect(uri) {
-        val answer = Heimdall.take(context, uri) ?: return@LaunchedEffect
+        val answer = Heimdall.take(context, uri, session) ?: return@LaunchedEffect
         // In the outer scope: taking the answer removes this effect.
         scope.launch {
             val message = when (answer) {

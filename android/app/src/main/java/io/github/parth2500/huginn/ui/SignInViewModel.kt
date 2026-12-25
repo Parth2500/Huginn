@@ -143,12 +143,12 @@ class SignInViewModel(app: Application) : AndroidViewModel(app) {
         when (auth.offersHeimdall(url)) {
             null -> error = unreachable(url)
             false -> error = "This server doesn't offer Heimdall sign-in in the app."
-            true -> if (!Heimdall.open(context, url)) error = "There is no browser on this phone to sign in with."
+            true -> if (!Heimdall.open(context, url, account = null)) error = "There is no browser on this phone to sign in with."
         }
     }
 
     fun heimdallReturned(uri: Uri) {
-        val answer = Heimdall.take(huginn, uri) ?: return
+        val answer = Heimdall.take(huginn, uri, account = null) ?: return
         page = SignInPage.HEIMDALL
         if (answer is Heimdall.Answer.Failed) {
             error = when (answer.why) {

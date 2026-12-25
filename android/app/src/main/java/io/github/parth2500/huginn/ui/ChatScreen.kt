@@ -238,7 +238,9 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding().imePadding()) {
         if (searching) ChatSearchBar(
             term, { term = it; hit = 0; listing = true }, matches.size, hit.coerceAtMost((matches.size - 1).coerceAtLeast(0)),
-            onUp = { listing = false; if (hit < matches.size - 1) hit++ }, onDown = { listing = false; if (hit > 0) hit-- },
+            // From the list, an arrow first shows the current match.
+            onUp = { if (listing) listing = false else if (hit < matches.size - 1) hit++ },
+            onDown = { if (listing) listing = false else if (hit > 0) hit-- },
             older = hasOlder && status == Status.ONLINE, onOlder = { scope.launch { engine.older(chatId) } },
             onClose = { searching = false; term = "" }, onDate = { picking = true },
             onList = { keyboard.clearFocus(); listing = true }.takeIf { !listing && matches.isNotEmpty() },

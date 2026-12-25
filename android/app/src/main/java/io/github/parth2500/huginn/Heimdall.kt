@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import androidx.core.net.toUri
+import io.github.parth2500.huginn.core.Session
 import io.github.parth2500.huginn.core.challengeOf
 import io.github.parth2500.huginn.core.newVerifier
 import io.github.parth2500.huginn.core.serverUrl
@@ -34,11 +35,11 @@ object Heimdall {
         data class Failed(val why: String) : Answer
     }
 
-    /** False when the phone has no browser. */
-    fun open(context: Context, server: HttpUrl): Boolean {
+    /** With [account], adds Heimdall to it instead of signing in. False when the phone has no browser. */
+    fun open(context: Context, server: HttpUrl, account: Session?): Boolean {
         val verifier = newVerifier()
         // Saved, because Android may drop the app from memory while the browser is in front.
-        prefs(context).edit { putString("server", server.toString()); putString("verifier", verifier) }
+        prefs(context).edit { putString("server", server.toString()); putString("verifier", verifier); putString("account", key(account)) }
         val page = server.resolve("api/auth/heimdall/start")!!.newBuilder().addQueryParameter("app", challengeOf(verifier)).build()
         return try {
             context.startActivity(
@@ -52,17 +53,23 @@ object Heimdall {
         }
     }
 
-    /** Null when this app wasn't waiting for an answer: anyone can open the link. */
-    fun take(context: Context, uri: Uri): Answer? {
+    /**
+     * Null when this app wasn't waiting for an answer (anyone can open the link), or was waiting for the other kind:
+     * a page left open in the browser must not link itself to whoever has signed in since.
+     */
+    fun take(context: Context, uri: Uri, account: Session?): Answer? {
         returned = null
         val saved = prefs(context)
         val verifier = saved.getString("verifier", null) ?: return null
+        if (saved.getString("account", "") != key(account)) return null
         val server = saved.getString("server", null)?.let(::serverUrl) ?: return null
         uri.getQueryParameter("error")?.let { return Answer.Failed(it) }
         val code = uri.getQueryParameter("code") ?: return null
         saved.edit { clear() }
         return Answer.Code(server, code, verifier)
     }
+
+    private fun key(account: Session?) = account?.let { "${it.userId} ${it.server}" }.orEmpty()
 
     private fun prefs(context: Context) = context.getSharedPreferences("heimdall", Context.MODE_PRIVATE)
 }
