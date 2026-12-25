@@ -22,8 +22,8 @@ process.env.PRESENCE_GRACE_MS = '400';
 describe('privacy and last seen', () => {
   let t: TestApp;
   const sockets: { socket: { disconnect(): void } }[] = [];
-  const open = async (account: Account) => {
-    const client = await connect(t.base, account);
+  const open = async (account: Account, auth = {}) => {
+    const client = await connect(t.base, account, auth);
     sockets.push(client);
     return client;
   };
@@ -58,14 +58,17 @@ describe('privacy and last seen', () => {
       photoVisibility: 'everyone',
       groupAddPolicy: 'contacts',
       theme: 'system',
+      textSize: 'default',
     });
     const changed = await ask(me.socket, 'settings.update', {
       lastSeenVisibility: 'nobody',
       groupAddPolicy: 'everyone',
       theme: 'dark',
+      textSize: 'large',
     });
     expect(changed.settings).toMatchObject({
       theme: 'dark',
+      textSize: 'large',
       lastSeenVisibility: 'nobody',
       photoVisibility: 'everyone',
       groupAddPolicy: 'everyone',
@@ -74,6 +77,7 @@ describe('privacy and last seen', () => {
       { lastSeenVisibility: 'friends' },
       { groupAddPolicy: 'nobody' },
       { theme: 'sepia' },
+      { textSize: 'huge' },
     ]) {
       expect((await ask(me.socket, 'settings.update', bad)).ok).toBe(false);
     }
@@ -222,5 +226,111 @@ describe('privacy and last seen', () => {
     await ask(ca.socket, 'settings.update', { lastSeenVisibility: 'contacts' });
     expect(await back).toEqual({ userId: hal.id, online: true });
     expect(await again).toEqual([ivo.id]);
+  });
+
+  describe('presence.watch', () => {
+    const watching = (account: Account) => open(account, { presence: 'watch' });
+    const watch = (c: Awaited<ReturnType<typeof open>>, ...userIds: number[]) =>
+      ask(c.socket, 'presence.watch', { userIds });
+
+    it('tells a watching connection only about the people it watches', async () => {
+      const ada = await register(t.base, 'ada.watch');
+      const ben = await register(t.base, 'ben.watch');
+      const cal = await register(t.base, 'cal.watch');
+      const { ca, cb } = await befriend(ada, ben);
+      const { cb: cc } = await befriend(ada, cal);
+      const w = await watching(ada);
+      expect(w.events.some((e) => e.name === 'onlineUsers')).toBe(false);
+      expect((await watch(w, ben.id)).presence).toEqual([
+        { userId: ben.id, online: true, lastSeenAt: null },
+      ]);
+
+      // Both leave: this connection hears about Ben alone, the older kind about both.
+      cb.socket.disconnect();
+      cc.socket.disconnect();
+      await pause(100);
+      // Within the grace period nobody has left yet.
+      expect((await watch(w, ben.id)).presence[0].online).toBe(true);
+      await pause(800);
+      expect(presence(w)).toEqual([
+        {
+          userId: ben.id,
+          online: false,
+          lastSeenAt: expect.any(String),
+        },
+      ]);
+      expect(
+        presence(ca)
+          .map((p) => p.userId)
+          .sort(),
+      ).toEqual([ben.id, cal.id].sort());
+      const [asked] = (await watch(w, ben.id)).presence;
+      expect(asked).toEqual(presence(w)[0]);
+
+      // Back again, then no longer watched.
+      const back = once(w.socket, 'presence');
+      const ben2 = await open(ben);
+      expect(await back).toEqual({ userId: ben.id, online: true });
+      await ask(w.socket, 'presence.unwatch', { userIds: [ben.id] });
+      ben2.socket.disconnect();
+      await pause(900);
+      expect(presence(w)).toHaveLength(2);
+    });
+
+    it('says nothing about strangers, until they become contacts', async () => {
+      const dee = await register(t.base, 'dee.watch');
+      const eli = await register(t.base, 'eli.watch');
+      const w = await watching(dee);
+      expect(await watch(w, eli.id, dee.id)).toEqual({
+        ok: true,
+        presence: [],
+      });
+      const early = await open(eli);
+      early.socket.disconnect();
+      await pause(900);
+      expect(presence(w)).toEqual([]);
+
+      const changed = once(w.socket, 'presence.changed');
+      await befriend(dee, eli);
+      await changed;
+      expect((await watch(w, eli.id)).presence).toEqual([
+        { userId: eli.id, online: true, lastSeenAt: null },
+      ]);
+    });
+
+    it('stops at once when someone hides their last seen or blocks you', async () => {
+      const fay = await register(t.base, 'fay.watch');
+      const gus = await register(t.base, 'gus.watch');
+      const { cb } = await befriend(fay, gus);
+      const w = await watching(fay);
+      await watch(w, gus.id);
+      const hidden = once(w.socket, 'presence');
+      await ask(cb.socket, 'settings.update', { lastSeenVisibility: 'nobody' });
+      expect(await hidden).toEqual({ userId: gus.id, online: false });
+      expect((await watch(w, gus.id)).presence).toEqual([]);
+      const shown = once(w.socket, 'presence');
+      await ask(cb.socket, 'settings.update', {
+        lastSeenVisibility: 'contacts',
+      });
+      expect(await shown).toEqual({ userId: gus.id, online: true });
+
+      const changed = once(w.socket, 'presence.changed');
+      await ask(cb.socket, 'user.block', { userId: fay.id });
+      await changed;
+      expect((await watch(w, gus.id)).presence).toEqual([]);
+      const heard = presence(w).length;
+      cb.socket.disconnect();
+      await pause(900);
+      expect(presence(w)).toHaveLength(heard);
+    });
+
+    it('refuses to watch more than 500 people, over several requests too', async () => {
+      const w = await watching(await register(t.base, 'hugo.watch'));
+      const ids = Array.from({ length: 501 }, (_, i) => 900_000 + i);
+      expect((await watch(w, ...ids)).ok).toBe(false);
+      expect((await watch(w, ...ids.slice(1))).ok).toBe(true);
+      expect((await watch(w, ids[0])).ok).toBe(false);
+      expect((await watch(w, ids[1])).ok).toBe(true);
+    });
   });
 });

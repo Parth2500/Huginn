@@ -34,7 +34,7 @@
                 (mousedown)="$event.preventDefault()" (click)="choose(row)">
                 @switch (row.kind) {
                   @case ('person') {
-                    <app-avatar [user]="row.user" [online]="!!onlineIds()?.has(row.user.Id!)"></app-avatar>
+                    <app-avatar [user]="row.user" [appWatchPresence]="row.user.Id" [online]="!!onlineIds()?.has(row.user.Id!)"></app-avatar>
                     <span class="lines">
                       <span class="name">{{ row.user | displayName }}</span>
                       <span class="sub">&#64;{{ row.user.username }}{{ onlineIds()?.has(row.user.Id!) ? ' · online' : '' }}</span>

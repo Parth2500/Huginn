@@ -29,7 +29,7 @@ import { IconComponent } from '../../../shared/icon/icon.component';
 import { InitialsPipe, TonePipe } from '../../../shared/pipes/avatar.pipes';
 import { DisplayNamePipe } from '../../../shared/pipes/display-name.pipe';
 import { DevicePrefs } from 'src/app/core/device-prefs.service';
-import { keepPresence } from '../../helpers/presence';
+import { keepPresence, watchPresence } from '../../helpers/presence';
 import { IS_MAC } from '../../helpers/shortcuts';
 import { chatPartner, chatTitle, composerNotice, draftTarget, isRequest, personName, systemText } from '../../helpers/chat-display';
 import { RequestActionsComponent } from '../request-actions/request-actions.component';
@@ -312,6 +312,9 @@ export class ChatRoomComponent implements AfterViewInit {
 
   constructor() {
     const destroyRef = inject(DestroyRef);
+
+    // "2 of 4 others online" counts everyone in the group.
+    watchPresence(computed(() => (this.chat().kind === 'group' ? this.otherMembers().map((u) => u.Id!) : [])));
 
     // Opening a chat (and switching between chats) resets the view and asks for the latest page.
     // A draft becoming its real chat is the same conversation: the composer keeps its text.

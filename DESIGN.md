@@ -584,6 +584,7 @@ Quiet, solid and compact.
 - On a phone the list is the first screen (52px rows with a chevron) and each section is its own, titled in the header. The tab bar stays; You returns to the list. Focus follows the screen.
 - **Rows:** hairline, 10px radius, 12px 14px padding: an 18-20px muted icon, a 600 name over a 14px muted explanation, and the control at the end (switch, select or button).
 - **Choice:** the same row with the name and explanation above native radio buttons (18px, indigo) in a line that wraps; 44px targets on a phone.
+- **Text size:** Small, Default or Large sets the message text, the composer and the message details to 13, 15 or 18px, and sender names and quotes to 12, 13 or 15px (`--msg-text`, `--msg-text-2`). Times, ticks and the rest of the app keep their size; browser zoom enlarges everything.
 - **Saved:** changes save at once. A 13px success "Saved" with a check shows beside the control for 2 seconds. A refused change puts the control back and a toast says why. Offline, a raised strip says settings can be changed when the connection is back; before the settings have loaded, the section says so instead of showing defaults.
 - **Keyboard shortcuts:** a hairline list with 13px 600 keys in Surface Raised boxes at 6px radius, hidden on phones.
 

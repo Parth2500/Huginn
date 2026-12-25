@@ -20,6 +20,8 @@ const config: SocketIoConfig = {
 export class CustomSocketService extends Socket {
   constructor() {
     super(config, inject(ApplicationRef));
+    // Hear only about the people on screen (`presence.watch`), not about every contact.
+    this.ioSocket.auth = { presence: 'watch' };
   }
 
   private userId: number | undefined;

@@ -101,3 +101,6 @@ img.avatar { object-fit: cover; }
 @media (min-width: 1200px) {
   .listing .jump-wrap { margin-right: 320px; }
 }
+
+/* The composer writes in the size messages are read in. */
+textarea { font-size: var(--msg-text); }

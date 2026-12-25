@@ -1,5 +1,5 @@
 import { Page, WebSocketRoute, expect, test } from '@playwright/test';
-import { befriend, bubble, chatRow, join, openApp, openChatWith, openSettings, sendTo } from './helpers';
+import { befriend, bubble, chatRow, join, openApp, openChatWith, openSettings, reload, sendTo } from './helpers';
 
 /** Privacy, last seen and settings (product-spec.md §5.4 and §7), between real browsers. */
 
@@ -30,6 +30,52 @@ test('last seen shows once someone has really left, in the chat and on their pro
   await expect(status(fresh)).toHaveText(/last seen today at/);
   await fresh.getByRole('button', { name: `View profile of ${friend.username}` }).first().click();
   await expect(fresh.locator('.presence')).toHaveText(/^Last seen today at \d\d:\d\d$/);
+});
+
+test('an open chat follows someone leaving and coming back, and so does the list', async ({ browser }) => {
+  const me = await join(browser, 'ida');
+  const friend = await join(browser, 'jon', DESKTOP);
+  await befriend(friend, me);
+  await expect(status(me.page)).toHaveText(`@${friend.username} · online`);
+  await friend.page.context().close();
+  await expect(status(me.page)).toHaveText(/last seen today at/);
+
+  await openApp(browser, friend.username, DESKTOP);
+  await expect(status(me.page)).toHaveText(`@${friend.username} · online`);
+  await leaveChat(me.page);
+  await expect(chatRow(me.page, friend).locator('.avatar')).toHaveClass(/online/);
+  // Reconnecting starts over with the server.
+  await reload(me.page);
+  await expect(chatRow(me.page, friend).locator('.avatar')).toHaveClass(/online/);
+});
+
+test('the People tab moves someone to Online now when they come, and back when they leave', async ({ browser }, info) => {
+  test.skip(info.project.name !== 'phone', 'The desktop layout has no People tab.');
+  const me = await join(browser, 'mia');
+  const friend = await join(browser, 'ned', DESKTOP);
+  await befriend(friend, me);
+  await leaveChat(me.page);
+  await me.page.getByRole('button', { name: 'People', exact: true }).click();
+  const online = me.page.getByRole('list', { name: 'Online now' });
+  await expect(online).toContainText(friend.username);
+  await friend.page.context().close();
+  await expect(online).toHaveCount(0);
+  await openApp(browser, friend.username, DESKTOP);
+  await expect(online).toContainText(friend.username);
+});
+
+test('blocking and unblocking takes your online status away and gives it back at once', async ({ browser }) => {
+  const me = await join(browser, 'kai');
+  const friend = await join(browser, 'leo', DESKTOP);
+  await befriend(friend, me);
+  await expect(status(friend.page)).toHaveText(`@${me.username} · online`);
+  await me.page.getByRole('button', { name: `View profile of ${friend.username}` }).first().click();
+  const profile = me.page.locator('app-profile-panel');
+  await profile.getByRole('button', { name: /^Block/ }).click();
+  await me.page.locator('app-block-dialog').getByRole('button', { name: /^Block/ }).click();
+  await expect(status(friend.page)).toHaveText(`@${me.username}`);
+  await profile.getByRole('button', { name: /^Unblock/ }).click();
+  await expect(status(friend.page)).toHaveText(`@${me.username} · online`);
 });
 
 test('hiding last seen hides it both ways at once, and showing it brings it back', async ({ browser }) => {
@@ -128,6 +174,30 @@ test('Enter to send off: Enter starts a line and Ctrl+Enter sends', async ({ bro
   await composer.press('Control+Enter');
   await expect(bubble(me.page, 'two')).toBeVisible();
   await expect(composer).toHaveValue('');
+});
+
+test('text size changes messages and the composer, everywhere, and survives a reload', async ({ browser }) => {
+  const me = await join(browser, 'tia');
+  const friend = await join(browser, 'ugo', DESKTOP);
+  await sendTo(me, friend, 'how big is this');
+  const other = await openApp(browser, me.username);
+  await openChatWith(other, friend);
+  const size = (px: string) => expect(bubble(other, 'how big is this').locator('.text')).toHaveCSS('font-size', px);
+  await size('15px');
+
+  await openSettings(me.page, 'Chats');
+  await expect(choice(me.page, 'Text size', 'Default')).toBeChecked();
+  await choice(me.page, 'Text size', 'Large').click();
+  await expect(me.page.getByText('Saved')).toBeVisible();
+  await size('18px');
+  await expect(other.getByLabel(`Message ${friend.username}`)).toHaveCSS('font-size', '18px');
+  await choice(me.page, 'Text size', 'Small').click();
+  await size('13px');
+
+  // Set before the app itself has loaded.
+  await me.page.route('**/main*.js', (route) => route.abort());
+  await me.page.reload();
+  expect(await me.page.evaluate(() => document.documentElement.dataset['textSize'])).toBe('small');
 });
 
 test('devices: sign one out, then all the others', async ({ browser }) => {

@@ -88,6 +88,7 @@ export interface ChatPreferences {
   /** Strangers' first messages wait to be accepted (§2.3). */
   messageRequests: boolean;
   theme: 'system' | 'light' | 'dark';
+  textSize: 'small' | 'default' | 'large';
 }
 
 @Injectable()
@@ -1252,7 +1253,7 @@ export class ChatsService {
     manager: EntityManager = this.dataSource.manager,
   ): Promise<ChatPreferences> {
     const [row]: ChatPreferences[] = await manager.query(
-      `SELECT "keepArchived", "enterToSend", "messageRequests", theme FROM user_settings WHERE "userId" = $1`,
+      `SELECT "keepArchived", "enterToSend", "messageRequests", theme, "textSize" FROM user_settings WHERE "userId" = $1`,
       [userId],
     );
     return (
@@ -1261,6 +1262,7 @@ export class ChatsService {
         enterToSend: true,
         messageRequests: true,
         theme: 'system',
+        textSize: 'default',
       }
     );
   }
@@ -1292,6 +1294,15 @@ export class ChatsService {
       [userId],
     );
     return row?.lastSeenAt ?? null;
+  }
+
+  async lastSeenAmong(userIds: number[]): Promise<Map<number, Date | null>> {
+    const rows: { Id: number; lastSeenAt: Date | null }[] =
+      await this.dataSource.query(
+        `SELECT "Id", "lastSeenAt" FROM "user" WHERE "Id" = ANY($1)`,
+        [userIds],
+      );
+    return new Map(rows.map((row) => [Number(row.Id), row.lastSeenAt]));
   }
 
   async readReceipts(userId: number): Promise<boolean> {
