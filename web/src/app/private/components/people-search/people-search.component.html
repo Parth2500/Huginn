@@ -17,7 +17,7 @@
         [class.active]="i === active" [class.disabled]="isDisabled(user)" [attr.aria-selected]="i === active"
         [attr.aria-disabled]="isDisabled(user) || null" (mousedown)="$event.preventDefault()"
         (mouseenter)="active = i" (click)="choose(user)">
-        <app-avatar [user]="user" size="sm" [online]="!!onlineIds()?.has(user.Id!)"></app-avatar>
+        <app-avatar [user]="user" size="sm" [appWatchPresence]="user.Id" [online]="!!onlineIds()?.has(user.Id!)"></app-avatar>
         <span class="who">
           <span class="name">{{ user | displayName }}</span>
           <span class="sub">@{{ user.username }}{{ isDisabled(user) ? ' · ' + disabledReason() : onlineIds()?.has(user.Id!) ? ' · online' : '' }}</span>

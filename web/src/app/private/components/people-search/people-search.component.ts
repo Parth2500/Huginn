@@ -19,6 +19,7 @@ import { IconComponent } from '../../../shared/icon/icon.component';
 
 import { AvatarComponent } from '../../../shared/avatar/avatar.component';
 import { DisplayNamePipe } from '../../../shared/pipes/display-name.pipe';
+import { WatchPresenceDirective } from '../../helpers/watch-presence.directive';
 
 type SearchState = 'idle' | 'searching' | 'results' | 'empty' | 'error';
 
@@ -35,7 +36,8 @@ let nextId = 0;
     FormsModule,
     ReactiveFormsModule,
     AvatarComponent,
-    DisplayNamePipe
+    DisplayNamePipe,
+    WatchPresenceDirective
 ],
 })
 export class PeopleSearchComponent implements OnInit, OnDestroy {

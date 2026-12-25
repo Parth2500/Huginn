@@ -181,6 +181,7 @@ export interface ChatCursor {
 
 export type Visibility = 'everyone' | 'contacts' | 'nobody';
 export type Theme = 'system' | 'light' | 'dark';
+export type TextSize = 'small' | 'default' | 'large';
 
 /** Your settings (settings.get / settings.update / settings), the same on every device. */
 export interface Settings extends NotificationSettings {
@@ -195,6 +196,8 @@ export interface Settings extends NotificationSettings {
   keepArchived: boolean;
   enterToSend: boolean;
   theme: Theme;
+  /** How large messages and the composer's text are. */
+  textSize: TextSize;
 }
 
 export interface NotificationSettings {

@@ -49,6 +49,15 @@ const userChannel = (userId: number) => `user:${userId}`;
 const chatChannel = (chatId: number) => `chat:${chatId}`;
 /** Every socket signed in with one session, so signing out disconnects them all. */
 const sessionChannel = (sessionId: string) => `session:${sessionId}`;
+/** Sockets looking at one person's presence (`presence.watch`). */
+const watchChannel = (userId: number) => `watch:${userId}`;
+/**
+ * Sockets that connected with `auth: { presence: 'watch' }`. They hear only about the people they
+ * watch; the others (Android, for now) still hear about all their contacts.
+ */
+const WATCHERS = 'presence:watchers';
+/** People one socket may watch: the largest group (256) and the rows around it. */
+const MAX_WATCHED = 500;
 /** A person only counts as offline after this long without a connection (architecture §6.1). */
 const PRESENCE_GRACE_MS = Number(process.env.PRESENCE_GRACE_MS ?? 60_000);
 
@@ -126,6 +135,10 @@ export class ChatGateway
       socket.data.sessionId = session.id;
       await socket.join(sessionChannel(session.id));
       const wasOnline = await this.isOnline(user.Id);
+      const watches = socket.handshake.auth?.presence === 'watch';
+      if (watches) {
+        await socket.join(WATCHERS);
+      }
       await socket.join(userChannel(user.Id));
 
       // Back within the grace period: nobody was told they left, so nobody is told they are back.
@@ -135,12 +148,11 @@ export class ChatGateway
       const contacts = await this.chats.contactIds(user.Id);
       const audience = await this.chats.presenceAudience(user.Id, contacts);
       // Who may see you is who you may see (reciprocal), so the audience is also who you hear about.
-      socket.emit('onlineUsers', await this.onlineAmong(audience));
+      if (!watches) {
+        socket.emit('onlineUsers', await this.onlineAmong(audience));
+      }
       if (!wasOnline && !returned) {
-        this.toUsers(audience).emit('presence', {
-          userId: user.Id,
-          online: true,
-        });
+        await this.tellPresence(audience, { userId: user.Id, online: true });
       }
       socket.emit('hello', {
         protocol: PROTOCOL_VERSION,
@@ -192,7 +204,7 @@ export class ChatGateway
       }
       await this.chats.recordLastSeen(userId, left);
       const audience = await this.chats.presenceAudience(userId);
-      this.toUsers(audience).emit('presence', {
+      await this.tellPresence(audience, {
         userId,
         online: false,
         lastSeenAt: left,
@@ -204,6 +216,28 @@ export class ChatGateway
     }
   }
 
+  /** Someone came or went: tells those of `audience` who are looking at them. */
+  private async tellPresence(
+    audience: number[],
+    presence: { userId: number; online: boolean; lastSeenAt?: Date },
+  ) {
+    if (audience.length === 0) {
+      return;
+    }
+    this.server
+      .to(audience.map(userChannel))
+      .except(WATCHERS)
+      .emit('presence', presence);
+    const may = new Set(audience);
+    for (const socket of await this.server
+      .in(watchChannel(presence.userId))
+      .fetchSockets()) {
+      if (may.has((socket.data?.user as IUser | undefined)?.Id)) {
+        socket.emit('presence', presence);
+      }
+    }
+  }
+
   /** Whether `viewer` may see `target`'s online status and last seen, and what it is. */
   private async presenceOf(viewerId: number, targetId: number) {
     if (
@@ -212,7 +246,7 @@ export class ChatGateway
     ) {
       return {};
     }
-    const online = await this.isOnline(targetId);
+    const online = (await this.onlineAmong([targetId])).length > 0;
     return {
       online,
       lastSeenAt: online ? null : await this.chats.lastSeenAt(targetId),
@@ -224,6 +258,50 @@ export class ChatGateway
     return this.handle(socket, async (user) =>
       this.presenceOf(user.Id, Number(request?.userId)),
     );
+  }
+
+  /**
+   * Hear when these people come and go, until `presence.unwatch` or the connection ends. Returns
+   * how they are now, leaving out anyone whose presence isn't shared. Watching them is still
+   * remembered: after `presence.changed`, ask again.
+   */
+  @SubscribeMessage('presence.watch')
+  onPresenceWatch(socket: Socket, request: { userIds?: unknown }) {
+    return this.handle(socket, async (user) => {
+      const ids = userIdsOf(request);
+      const channels = new Set([...socket.rooms, ...ids.map(watchChannel)]);
+      const watched = [...channels].filter((c) => c.startsWith('watch:'));
+      if (watched.length > MAX_WATCHED) {
+        throw new ChatRuleError(
+          `You can watch up to ${MAX_WATCHED} people at once.`,
+        );
+      }
+      await socket.join(ids.map(watchChannel));
+      // Who may see you is who you may see.
+      const audience = new Set(await this.chats.presenceAudience(user.Id));
+      const shown = ids.filter((id) => audience.has(id));
+      const lastSeen = await this.chats.lastSeenAmong(shown);
+      const online = new Set(await this.onlineAmong(shown));
+      return {
+        presence: shown.map((userId) => ({
+          userId,
+          online: online.has(userId),
+          lastSeenAt: online.has(userId)
+            ? null
+            : (lastSeen.get(userId) ?? null),
+        })),
+      };
+    });
+  }
+
+  @SubscribeMessage('presence.unwatch')
+  onPresenceUnwatch(socket: Socket, request: { userIds?: unknown }) {
+    return this.handle(socket, async () => {
+      for (const id of userIdsOf(request)) {
+        await socket.leave(watchChannel(id));
+      }
+      return {};
+    });
   }
 
   /** Updates since the device's last applied sequence number. */
@@ -308,11 +386,10 @@ export class ChatGateway
   @SubscribeMessage('user.block')
   onUserBlock(socket: Socket, request: { userId?: unknown }) {
     return this.handle(socket, async (user) => {
-      const { updates } = await this.chats.block(
-        user.Id,
-        Number(request?.userId),
-      );
+      const otherId = Number(request?.userId);
+      const { updates } = await this.chats.block(user.Id, otherId);
       this.publish(updates);
+      this.toUsers([user.Id, otherId]).emit('presence.changed');
       return {};
     });
   }
@@ -320,11 +397,10 @@ export class ChatGateway
   @SubscribeMessage('user.unblock')
   onUserUnblock(socket: Socket, request: { userId?: unknown }) {
     return this.handle(socket, async (user) => {
-      const { updates } = await this.chats.unblock(
-        user.Id,
-        Number(request?.userId),
-      );
+      const otherId = Number(request?.userId);
+      const { updates } = await this.chats.unblock(user.Id, otherId);
       this.publish(updates);
+      this.toUsers([user.Id, otherId]).emit('presence.changed');
       return {};
     });
   }
@@ -504,6 +580,7 @@ export class ChatGateway
         enterToSend,
         messageRequests,
         theme,
+        textSize,
         lastSeenVisibility,
         photoVisibility,
         groupAddPolicy,
@@ -536,6 +613,12 @@ export class ChatGateway
       ) {
         throw new ChatRuleError('Choose the system, light or dark theme.');
       }
+      if (
+        textSize !== undefined &&
+        !['small', 'default', 'large'].includes(textSize as string)
+      ) {
+        throw new ChatRuleError('Choose small, default or large text.');
+      }
       const before = await this.chats.presenceAudience(user.Id);
       await this.chats.setPrivacy(user.Id, privacy);
       if (lastSeenVisibility !== undefined) {
@@ -551,6 +634,13 @@ export class ChatGateway
           user.Id,
           'theme',
           theme as ChatPreferences['theme'],
+        );
+      }
+      if (textSize !== undefined) {
+        await this.chats.setChatFlag(
+          user.Id,
+          'textSize',
+          textSize as ChatPreferences['textSize'],
         );
       }
       for (const [key, on] of flags) {
@@ -808,15 +898,19 @@ export class ChatGateway
    */
   private async refreshPresence(userId: number, before: number[]) {
     const after = await this.chats.presenceAudience(userId);
-    this.toUsers(before.filter((id) => !after.includes(id))).emit('presence', {
-      userId,
-      online: false,
-    });
-    this.toUsers(after.filter((id) => !before.includes(id))).emit('presence', {
-      userId,
-      online: true,
-    });
-    this.toUsers([userId]).emit('onlineUsers', await this.onlineAmong(after));
+    await this.tellPresence(
+      before.filter((id) => !after.includes(id)),
+      { userId, online: false },
+    );
+    await this.tellPresence(
+      after.filter((id) => !before.includes(id)),
+      { userId, online: true },
+    );
+    this.server
+      .to(userChannel(userId))
+      .except(WATCHERS)
+      .emit('onlineUsers', await this.onlineAmong(after));
+    this.toUsers([userId]).emit('presence.changed');
   }
 
   /** Runs a request handler and turns its result into an acknowledgement. */
@@ -1014,7 +1108,8 @@ export class ChatGateway
   private async onlineAmong(userIds: number[]): Promise<number[]> {
     const online: number[] = [];
     for (const id of userIds) {
-      if (await this.isOnline(id)) {
+      // Someone who just left still counts as online until the grace period ends.
+      if (this.leaving.has(id) || (await this.isOnline(id))) {
         online.push(id);
       }
     }
@@ -1038,6 +1133,7 @@ export class ChatGateway
     for (const id of userIds) {
       this.server
         .to(userChannel(id))
+        .except(WATCHERS)
         .emit(
           'presenceBatch',
           showing(id)
@@ -1045,6 +1141,7 @@ export class ChatGateway
             : [],
         );
     }
+    this.toUsers(userIds).emit('presence.changed');
   }
 
   private userOf(socket: Socket): IUser | undefined {
@@ -1065,6 +1162,12 @@ export class ChatGateway
     });
     socket.disconnect();
   }
+}
+
+function userIdsOf(request: { userIds?: unknown }): number[] {
+  return Array.isArray(request?.userIds)
+    ? [...new Set(request.userIds.map(Number))].filter(Number.isInteger)
+    : [];
 }
 
 /** Exactly one recognised change, with a valid value; anything else is refused. */

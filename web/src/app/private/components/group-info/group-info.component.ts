@@ -27,6 +27,7 @@ import { personMatches } from '../../helpers/local-search';
 import { ChatService } from '../../services/chat.service';
 import { squareAvatar } from '../../services/profile.service';
 import { SelectUsersComponent } from '../select-users/select-users.component';
+import { WatchPresenceDirective } from '../../helpers/watch-presence.directive';
 
 /** Longer member lists get a search field (product-spec.md §4.2). */
 const SEARCHABLE_FROM = 11;
@@ -54,6 +55,7 @@ interface Question {
     DatePipe,
     AvatarComponent,
     IconComponent,
+    WatchPresenceDirective,
     DisplayNamePipe,
     InitialsPipe,
     TonePipe,

@@ -93,10 +93,15 @@ export function api(
 }
 
 /** A connected socket that records every event it receives, ready once the server says hello. */
-export async function connect(base: string, account: Account) {
+export async function connect(
+  base: string,
+  account: Account,
+  auth: Record<string, string> = {},
+) {
   const socket: Socket = io(base, {
     extraHeaders: { cookie: account.cookie },
     transports: ['websocket'],
+    auth,
   });
   const events: { name: string; data: any }[] = [];
   socket.onAny((name, data) => events.push({ name, data }));
