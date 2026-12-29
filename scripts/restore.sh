@@ -73,6 +73,13 @@ sql "$scratch" <<'SQL'
 BEGIN;
 DELETE FROM user_update;
 UPDATE "user" SET "updateSeq" = "updateSeq" + 1000000;
+-- One-time keys handed out since the backup would be handed out twice. Devices upload new ones.
+-- Older backups don't have the table.
+DO $$ BEGIN
+  IF to_regclass('key_package') IS NOT NULL THEN
+    UPDATE key_package SET package = NULL;
+  END IF;
+END $$;
 COMMIT;
 SQL
 

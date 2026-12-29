@@ -50,6 +50,9 @@ describe('metrics', () => {
       await connect(t.base, ana),
       await connect(t.base, ben),
     ];
+    // A phone that a push woke: nobody is looking at it.
+    const cleo = await register(t.base, 'metrics_cleo');
+    tabs.push(await connect(t.base, cleo, { mode: 'quiet' }));
     const text = await read();
     expect(value(text, 'huginn_connected_sockets')).toBe(3);
     expect(value(text, 'huginn_people_online')).toBe(2);

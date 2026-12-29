@@ -607,7 +607,7 @@ name or message content.
 
 | Metric | What it tells you |
 |---|---|
-| `huginn_connected_sockets`, `huginn_people_online` | Signed-in connections, and the people behind them |
+| `huginn_connected_sockets`, `huginn_people_online` | Signed-in connections, and the people behind them. A phone that a push woke only to fetch a message (`mode: 'quiet'`) isn't counted |
 | `huginn_realtime_request_seconds{event, outcome}` | Time to answer each realtime request. For `message.send` it includes handing the message to every connected recipient. `refused` is a rule saying no; `error` is a fault |
 | `huginn_http_request_seconds{method, route, status}` | The same for HTTP. `route="none"` never reached a route (no session, or no such address) |
 | `huginn_db_query_seconds{kind}`, `huginn_db_query_errors_total{kind}` | Time in Postgres (whole milliseconds), and failed queries |
@@ -619,6 +619,8 @@ name or message content.
 restores into a new database first, then swaps it in, so a bad backup changes nothing. A device
 may have seen updates newer than the backup, so a restore empties the update log (§5) and moves
 everyone's `seq` past any position a device could hold: each one is told to reset, and loads
-afresh. CI makes and restores a real backup on every change (`scripts/test/backup-test.sh`).
+afresh. It also withdraws the one-time key packages (§7.3), since some were used after the backup;
+devices upload new ones when they connect. A device whose MLS group is ahead of the restored one
+joins again by itself. CI makes and restores a real backup on every change (`scripts/test/backup-test.sh`).
 
 Not built yet: tracing and alerts.

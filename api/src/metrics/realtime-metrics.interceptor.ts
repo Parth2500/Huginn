@@ -5,7 +5,7 @@ import {
   NestInterceptor,
 } from '@nestjs/common';
 import { tap } from 'rxjs';
-import { Ack, UNEXPECTED_ERROR } from 'src/chat/chat.types';
+import { Ack } from 'src/chat/chat.types';
 import { MetricsService } from './metrics.service';
 
 /** Times every realtime request, by event name. */
@@ -22,11 +22,7 @@ export class RealtimeMetricsInterceptor implements NestInterceptor {
     return next.handle().pipe(
       tap((ack) => {
         const outcome =
-          ack.ok === true
-            ? 'ok'
-            : ack.error === UNEXPECTED_ERROR
-              ? 'error'
-              : 'refused';
+          ack.ok === true ? 'ok' : ack.code === 'failed' ? 'error' : 'refused';
         this.metrics.answered(
           event,
           outcome,

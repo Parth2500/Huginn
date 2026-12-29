@@ -8,6 +8,7 @@ services:
     command: node dist/main
     environment:
       SESSION_COOKIE_SECURE: 'false'
+      ENCRYPTED_CHATS: 'true'
     ports: !override
       - 127.0.0.1:3900:3000
       - 127.0.0.1:3901:9464

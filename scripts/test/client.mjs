@@ -1,6 +1,6 @@
 // The people in backup-test.sh: node client.mjs <state file> before | after | restored
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
@@ -8,9 +8,9 @@ const { io } = createRequire(new URL('../../api/package.json', import.meta.url))
 const base = 'http://localhost:3900';
 const [, , stateFile, step] = process.argv;
 
-const post = (path, body, cookie = '') =>
+const post = (path, body, cookie = '', method = 'POST') =>
   fetch(`${base}/api${path}`, {
-    method: 'POST',
+    method,
     headers: { 'content-type': 'application/json', cookie },
     body: JSON.stringify(body),
   });
@@ -39,6 +39,7 @@ async function connect(cookie) {
   return { ask, hello, close: () => socket.close() };
 }
 
+const bytes = () => randomBytes(60).toString('base64');
 const send = (c, to, text) =>
   c.ask('message.send', { clientMessageId: randomUUID(), text, ...to });
 
@@ -75,6 +76,23 @@ if (step === 'before') {
   const { chatId } = await send(c, { toUserId: frigg.id }, 'Memory flies out — ᚺᚢᚷᛁᚾᚾ 🐦‍⬛');
   await send(c, { chatId }, "It's back; \\n 'quoted'");
   const { messages } = await c.ask('messages.page', { chatId });
+  // An encrypted chat (Notes to self), as far as the server can tell, and a one-time key.
+  const secret = randomBytes(32).toString('base64url');
+  assert.ok((await post('/encryption/device', { secret }, odin.cookie, 'PUT')).ok);
+  const packages = [bytes()];
+  assert.ok((await post('/encryption/key-packages', { packages }, odin.cookie)).ok);
+  const { chat } = await c.ask('mls.create', {
+    toUserId: odin.id,
+    groupId: randomUUID(),
+    deviceIds: [],
+    groupInfo: bytes(),
+  });
+  await c.ask('message.send', {
+    clientMessageId: randomUUID(),
+    chatId: chat.id,
+    ciphertext: bytes(),
+    epoch: 1,
+  });
   c.close();
   writeFileSync(stateFile, JSON.stringify({ odin, chatId, messages }));
 } else if (step === 'after') {

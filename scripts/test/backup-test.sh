@@ -29,16 +29,32 @@ fail() { die "test failed: $*"; }
 client() { node "$here/client.mjs" "$work/state.json" "$1"; }
 sums_of_photos() { compose exec -T api sh -c 'cd uploads && find . -type f | sort | xargs sha256sum'; }
 
+# A line per table with a checksum of its rows, so a table added later is covered too. Left out:
+# what a restore changes on purpose.
+tables() {
+  sql huginn <<'SQL'
+SELECT format('SELECT %L, count(*), md5(string_agg(%s, %L ORDER BY %s)) FROM %I t;',
+  relname, r, chr(10), r, relname)
+FROM pg_class CROSS JOIN LATERAL (SELECT CASE relname
+    WHEN 'user' THEN $$(to_jsonb(t) - 'updateSeq')::text$$
+    WHEN 'key_package' THEN $$(to_jsonb(t) - 'package')::text$$
+    ELSE $$to_jsonb(t)::text$$ END AS r) AS x
+WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace AND relname <> 'user_update'
+ORDER BY relname \gexec
+SQL
+}
+
 compose down --volumes --timeout 1
 compose up -d postgres api
 client before
 photos=$(sums_of_photos)
+rows=$(tables)
 [[ -n $photos ]] || fail 'there is no photo to back up'
 
 echo '--- a backup can be checked without touching anything'
 backup=$("$root/scripts/backup.sh")
 [[ $(stat -c %a "$backup") == 700 ]] || fail 'others can read the backup'
-[[ $("$root/scripts/restore.sh" --check latest) == *'2 people, 1 chats, 2 messages'*'1 photos'* ]] ||
+[[ $("$root/scripts/restore.sh" --check latest) == *'2 people, 2 chats, 3 messages'*'1 photos'* ]] ||
   fail '--check'
 
 echo '--- a damaged backup is refused'
@@ -53,6 +69,12 @@ echo '--- everything written before the backup comes back'
 client after # changes and adds things the restore must undo
 compose exec -T api sh -c 'rm -r uploads/avatars'
 "$root/scripts/restore.sh" --yes "$backup"
+restored=$(tables)
+diff <(echo "$rows") <(echo "$restored") || fail 'some rows differ'
+for table in message mls_group key_package session; do
+  grep -q "^$table|[1-9]" <<<"$restored" || fail "the test wrote nothing to $table"
+done
+[[ $(sql huginn <<<'SELECT count(package) FROM key_package') == 0 ]] || fail 'a used key can be handed out'
 client restored
 [[ $(sums_of_photos) == "$photos" ]] || fail 'the photos differ'
 databases=$(sql postgres <<<"SELECT datname FROM pg_database WHERE datname LIKE 'huginn%' ORDER BY 1")

@@ -141,16 +141,17 @@ export class MetricsService implements OnApplicationBootstrap, OnModuleDestroy {
       });
     const signedIn = () =>
       [...(this.realtime()?.sockets.sockets.values() ?? [])]
+        .filter((socket) => !socket.data?.quiet)
         .map((socket) => (socket.data?.user as IUser | undefined)?.Id)
         .filter((id) => id !== undefined);
     gauge(
       'huginn_connected_sockets',
-      'Signed-in realtime connections.',
+      'Signed-in realtime connections, without phones that a push woke for a moment.',
       () => signedIn().length,
     );
     gauge(
       'huginn_people_online',
-      'People with at least one connection.',
+      'People with at least one such connection.',
       () => new Set(signedIn()).size,
     );
     const pool = () =>
