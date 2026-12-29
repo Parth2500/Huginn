@@ -15,6 +15,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -35,13 +38,18 @@ enum class Status { CONNECTING, ONLINE, OFFLINE, SIGNED_OUT, UPDATE_NEEDED }
 private const val PROTOCOL = 1
 private const val RETRY_MS = 5_000L
 private const val DELIVERED_BATCH_MS = 500L
+private const val SEND_TRIES = 3
 /** Rows come and go in bursts (scrolling, opening a chat): watch who is left once it settles. */
 private const val WATCH_BATCH_MS = 50L
 /** As many people as the server lets one connection watch. */
 private const val MAX_WATCHED = 500
 
-/** Raise when a stored model changes shape or gains a field: the cache is then loaded afresh. */
-const val CACHE_VERSION = 4L
+/**
+ * Raise when a stored model changes shape or gains a field: the cache is then loaded afresh.
+ * shortcut: that forgets `lastSeq`, so encrypted messages this phone hadn't fetched yet stay
+ * unreadable. Once encrypted chats are in use, keep `lastSeq` when raising this.
+ */
+const val CACHE_VERSION = 5L
 
 /** Drops a cache written by another version, keeping unsent messages. Returns the version now stored. */
 suspend fun upgradeCache(store: ChatStore, stored: Long?): Long {
@@ -58,7 +66,15 @@ class SyncEngine(
     private val transport: Transport,
     private val meId: Long,
     private val scope: CoroutineScope,
+    /** Null where encrypted chats can't be read. */
+    private val encryption: Encryption? = null,
 ) {
+    /** Held while updates are worked through or keys change: each update is decrypted once, in order. */
+    private val feed = Mutex()
+    private val _encryptNew = MutableStateFlow(false)
+    /** Whether the server wants new chats encrypted, so a chat that isn't should say so. */
+    val encryptNew: StateFlow<Boolean> = _encryptNew
+
     private val _status = MutableStateFlow(Status.OFFLINE)
     val status: StateFlow<Status> = _status
 
@@ -101,21 +117,41 @@ class SyncEngine(
     private val _signals = MutableSharedFlow<JsonObject>(extraBufferCapacity = 64)
     /** WebRTC offers, answers and candidates from the other person in [calls]. */
     val signals: SharedFlow<JsonObject> = _signals
-    private val quiet = mutableMapOf<Long, Job>()
+    private val typingEnds = mutableMapOf<Long, Job>()
     private var typed: Job? = null
     private val delivered = mutableMapOf<Long, Long>()
     private var deliveredJob: Job? = null
 
-    fun start() {
-        if (session != null) return
+    private var quiet = false
+
+    /** [quiet]: see [Transport.connect]. A normal start takes over from a quiet one, never the other way. */
+    fun start(quiet: Boolean = false) {
+        if (session != null) {
+            if (quiet || !this.quiet) return
+            stop()
+        }
+        this.quiet = quiet
         val running = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext.job))
         session = running
         _status.value = Status.CONNECTING
         running.launch {
             store.failSending()
             launch { transport.events.collect { handle(it) } }
-            transport.connect()
+            transport.connect(quiet)
         }
+    }
+
+    /** The words of a message a push announced, fetched and decrypted. Null if that takes longer than [within]. */
+    suspend fun fetch(messageId: Long, within: Long): String? {
+        // An earlier push's fetch may have brought it along.
+        store.message(messageId)?.text?.let { return it }
+        start(quiet = true)
+        val text = withTimeoutOrNull(within) {
+            _status.first { it == Status.ONLINE }
+            store.message(messageId)?.takeIf { !it.deleted }?.text
+        }
+        if (quiet) stop()
+        return text
     }
 
     fun stop() {
@@ -159,7 +195,7 @@ class SyncEngine(
 
     private suspend fun keepPage(reply: JsonObject) {
         val messages = reply["messages"]?.let { decode(ListSerializer(Message.serializer()), it) }.orEmpty()
-        store.transaction { store.putMessages(messages) }
+        store.transaction { store.putMessages(messages.map { reveal(it) }) }
     }
 
     fun send(chatId: Long, text: String, replyTo: Long? = null) {
@@ -174,7 +210,11 @@ class SyncEngine(
 
     /** Changes the text of your own message. Returns why not, or null when done. */
     suspend fun edit(messageId: Long, text: String): String? {
-        val reply = transport.request("message.edit", data { put("messageId", messageId); put("text", text.trim()) })
+        val old = store.message(messageId)
+        if (old == null && encryption != null) return "That message isn't on this phone any more."
+        val reply = transmit("message.edit", old?.let { store.chat(it.chatId) }, text.trim(), { sealEdit(it, old!!, text.trim()) }) {
+            put("messageId", messageId)
+        }
         val message = reply.getOrElse { return it.message }.getValue("message")
         store.transaction { write("message.edited", data { put("message", message) }) }
         return null
@@ -203,13 +243,21 @@ class SyncEngine(
     suspend fun openDirect(userId: Long): Result<Long?> =
         transport.request("direct.open", data { put("userId", userId) }).mapCatching { reply ->
             val chat = reply["chat"]?.takeUnless { it is JsonNull }?.let { decode(Chat.serializer(), it) }
-            chat?.also { store.transaction { store.putChats(listOf(it)) } }?.id
+            chat?.also { saveChats(listOf(it)) }?.id
         }
 
     /** Sends the message that creates a direct chat. Returns the new chat's id.
      *  Trying again with the same [clientMessageId] can't send it twice. */
-    suspend fun sendFirst(userId: Long, text: String, clientMessageId: String): Result<Long> =
-        transport.request("message.send", data {
+    suspend fun sendFirst(userId: Long, text: String, clientMessageId: String): Result<Long> {
+        val chat = attempt { encryptedWith(userId) }.getOrElse { return Result.failure(it) }
+        if (chat?.mls != null) {
+            // From here it's a message like any other: if it fails, the chat shows it with a retry.
+            val pending = Pending(clientMessageId, chat.id, text.trim(), Instant.now().toString(), failed = false)
+            store.putPending(pending)
+            deliver(pending)
+            return Result.success(chat.id)
+        }
+        return transport.request("message.send", data {
             put("toUserId", userId)
             put("clientMessageId", clientMessageId)
             put("text", text.trim())
@@ -219,6 +267,17 @@ class SyncEngine(
             runCatching { fetchChat(chatId) }
             chatId
         }
+    }
+
+    /** The chat with someone if it exists, or a new encrypted one. Null: it has to start as a plain chat. */
+    private suspend fun encryptedWith(userId: Long): Chat? {
+        val encryption = encryption ?: return null
+        val known = store.chats().first().find { chat ->
+            if (userId == meId) chat.kind == "self" else chat.kind == "direct" && chat.members.any { it.id == userId }
+        }
+        if (known != null || !_encryptNew.value) return known
+        return feed.withLock { encryption.create(userId) }?.also { saveChats(listOf(it)) }
+    }
 
     /** Pin, archive, mute, read, clear or delete. The result arrives as updates. Returns why not, or null. */
     suspend fun changeState(chatIds: List<Long>, change: ChatChange): String? =
@@ -397,7 +456,7 @@ class SyncEngine(
             put("memberIds", JsonArray(memberIds.map(::JsonPrimitive)))
         }).mapCatching { reply ->
             val chat = decode(Chat.serializer(), reply.getValue("chat"))
-            store.transaction { store.putChats(listOf(chat)) }
+            saveChats(listOf(chat))
             chat.id
         }
 
@@ -453,22 +512,22 @@ class SyncEngine(
     suspend fun discard(clientMessageId: String) = store.transaction { store.removePending(clientMessageId) }
 
     private fun isTyping(user: User) {
-        quiet.remove(user.id)?.cancel()
+        typingEnds.remove(user.id)?.cancel()
         _typing.value += user.id to personName(user)
-        quiet[user.id] = scope.launch {
+        typingEnds[user.id] = scope.launch {
             delay(3_500)
             _typing.value -= user.id
         }
     }
 
     private fun stoppedTyping(userId: Long) {
-        quiet.remove(userId)?.cancel()
+        typingEnds.remove(userId)?.cancel()
         _typing.value -= userId
     }
 
     private fun clearTyping() {
-        quiet.values.forEach { it.cancel() }
-        quiet.clear()
+        typingEnds.values.forEach { it.cancel() }
+        typingEnds.clear()
         _typing.value = emptyMap()
         typed?.cancel()
     }
@@ -483,12 +542,15 @@ class SyncEngine(
     }
 
     private suspend fun deliver(pending: Pending) {
-        val reply = transport.request("message.send", data {
-            put("chatId", pending.chatId)
-            put("clientMessageId", pending.clientMessageId)
-            put("text", pending.text)
-            pending.replyTo?.let { put("replyToMessageId", it) }
-        })
+        // Whether it must be encrypted has to be known first.
+        val chat = attempt { store.chat(pending.chatId) ?: encryption?.let { fetchChat(pending.chatId) } }
+        val reply = if (chat.isFailure) Result.failure(chat.exceptionOrNull()!!) else {
+            transmit("message.send", chat.getOrNull(), pending.text, { seal(it, pending) }) {
+                put("chatId", pending.chatId)
+                put("clientMessageId", pending.clientMessageId)
+                pending.replyTo?.let { put("replyToMessageId", it) }
+            }
+        }
         val message = reply.getOrNull()?.get("message")?.let { decode<Message>(it) }
         store.transaction {
             if (message != null) {
@@ -498,6 +560,44 @@ class SyncEngine(
                 store.pending(pending.clientMessageId)?.let { store.putPending(it.copy(failed = true)) }
             }
         }
+    }
+
+    /** Sends text the way [chat] needs it: encrypted for whoever is in it now, or plain. */
+    private suspend fun transmit(
+        event: String,
+        chat: Chat?,
+        text: String,
+        seal: suspend Encryption.(Chat) -> Sealed,
+        build: JsonObjectBuilder.() -> Unit,
+    ): Result<JsonObject> {
+        if (chat?.mls == null) return transport.request(event, data { build(); put("text", text) })
+        return attempt {
+            val encryption = encryption ?: error("This chat is encrypted. Update Huginn to write in it.")
+            repeat(SEND_TRIES) {
+                val sealed = feed.withLock { encryption.seal(chat) }
+                val reply = transport.request(event, data {
+                    build()
+                    put("ciphertext", sealed.ciphertext)
+                    put("epoch", sealed.epoch)
+                })
+                if ((reply.exceptionOrNull() as? Refused)?.code != "epoch") return reply
+                // The keys changed meanwhile: catch up with that, and encrypt again.
+                feed.withLock {
+                    val now = encryption.serverEpoch(chat.id)
+                    catchUp()
+                    if (now != null) encryption.settle(mapOf(chat.id to now))
+                }
+            }
+            error("Couldn't encrypt this message. Try again.")
+        }
+    }
+
+    private inline fun <T> attempt(block: () -> T): Result<T> = try {
+        Result.success(block())
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (e: Exception) {
+        Result.failure(e)
     }
 
     private suspend fun handle(event: ServerEvent) {
@@ -547,7 +647,7 @@ class SyncEngine(
         retry = session?.launch {
             delay(RETRY_MS)
             transport.disconnect()
-            transport.connect()
+            transport.connect(quiet)
         }
     }
 
@@ -555,25 +655,32 @@ class SyncEngine(
         retry?.cancel()
         if (hello.protocol != PROTOCOL) return end(Status.UPDATE_NEEDED)
         _status.value = Status.CONNECTING
-        val last = store.lastSeq()
-        // Behind what we have means the server was restored from a backup: start over.
-        if (last == null || hello.seq < last) {
-            load(hello.seq)
-        } else {
-            catchUp()
-            refreshChats()
+        feed.withLock {
+            encryption?.disconnected()
+            _encryptNew.value = hello.encryption
+            // Plain chats work without it. An encrypted message asks again, and waits until it works.
+            if (hello.encryption) attempt { encryption?.joinWaiting() }
+            val last = store.lastSeq()
+            // Behind what we have means the server was restored from a backup: start over.
+            if (last == null || hello.seq < last) {
+                settle(load(hello.seq))
+            } else {
+                catchUp()
+                settle(refreshChats())
+            }
         }
         _status.value = Status.ONLINE
+        reportUndelivered()
+        if (quiet) return // The server answers nothing else on such a connection.
         // On its own, so a slow answer holds nothing up; without one the last known settings stay.
         session?.launch { loadSettings() }
         // The server starts every connection watching nobody.
         session?.launch { rewatch() }
         checkCall()
-        reportUndelivered()
         refreshOpenChat()
     }
 
-    private suspend fun onLive(update: Update) {
+    private suspend fun onLive(update: Update): Unit = feed.withLock {
         val last = store.lastSeq() ?: return
         when {
             update.seq <= last -> return
@@ -582,15 +689,27 @@ class SyncEngine(
         }
     }
 
+    /** Joins the groups of encrypted chats this phone isn't in, or lost track of. */
+    private suspend fun settle(chats: List<Chat>) {
+        val encryption = encryption ?: return
+        val epochs = chats.mapNotNull { chat -> chat.mls?.let { chat.id to it.epoch } }.toMap()
+        if (epochs.isEmpty() || !encryption.behind(epochs)) return
+        // What it misses may just be on its way: joining again would make those messages unreadable.
+        catchUp()
+        encryption.settle(epochs)
+    }
+
     /** The whole chat list, from sequence [seq] on. Nothing is replaced until it all arrived. */
-    private suspend fun load(seq: Long) {
+    private suspend fun load(seq: Long): List<Chat> {
         val chats = allChats()
         store.transaction {
+            val revealed = chats.map { reveal(it) }
             store.clearSynced()
-            store.putChats(chats)
+            store.putChats(revealed)
             store.setLastSeq(seq)
         }
         noteMe(chats)
+        return chats
     }
 
     private suspend fun allChats(): List<Chat> {
@@ -607,16 +726,17 @@ class SyncEngine(
     }
 
     /** Names and photos that changed while away aren't replayed, so the list is asked for again. */
-    private suspend fun refreshChats() {
+    private suspend fun refreshChats(): List<Chat> {
         val chats = try {
             allChats()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            return // the stored list will do until the next connect
+            return emptyList() // the stored list will do until the next connect
         }
-        store.transaction { store.putChats(chats) }
+        saveChats(chats)
         noteMe(chats)
+        return chats
     }
 
     private fun noteMe(chats: List<Chat>) {
@@ -640,7 +760,7 @@ class SyncEngine(
             val reply = request("sync") { put("sinceSeq", since) }
             val seq = reply.getValue("seq").jsonPrimitive.long
             if (reply.getValue("reset").jsonPrimitive.boolean) {
-                load(seq)
+                settle(load(seq))
                 refreshOpenChat()
                 return
             }
@@ -658,6 +778,7 @@ class SyncEngine(
 
     /** One update and its `seq`, written together; requests it calls for go out afterwards. */
     private suspend fun apply(update: Update) {
+        encryption?.prepare(update)
         val after = store.transaction {
             val after = write(update.type, update.data)
             store.setLastSeq(update.seq)
@@ -670,13 +791,14 @@ class SyncEngine(
         fun chatId() = data.getValue("chatId").jsonPrimitive.long
         fun message() = decode<Message>(data.getValue("message"))
         when (type) {
-            "chat.new" -> store.putChats(listOf(decode<Chat>(data.getValue("chat"))))
+            "chat.new" -> store.putChats(listOf(reveal(decode<Chat>(data.getValue("chat")))))
             "chat.removed" -> store.removeChat(chatId())
             "message.new" -> {
                 val message = message()
                 val mine = message.sender?.id == meId
                 message.sender?.let { stoppedTyping(it.id) }
-                val looking = openChat == message.chatId
+                // A chat left open in the background isn't being read.
+                val looking = !quiet && openChat == message.chatId
                 val known = add(message, countUnread = !mine && !looking)
                 if (!mine) queueDelivered(message.chatId, message.id)
                 return {
@@ -685,7 +807,9 @@ class SyncEngine(
                 }
             }
             "message.edited", "message.deleted" -> {
-                val message = message()
+                if (type == "message.deleted") store.removePlain(listOf(message().id))
+                // An edit this phone can't read mustn't pass off the old text as the new one.
+                val message = reveal(message(), keepOld = false)
                 // Only what's already here: a lone old message would leave a hole in the history.
                 if (store.message(message.id) != null) store.putMessages(listOf(message))
                 val chat = store.chat(message.chatId)
@@ -724,7 +848,8 @@ class SyncEngine(
     }
 
     /** Stores a message and moves its chat up. False when the chat isn't known here. */
-    private suspend fun add(message: Message, countUnread: Boolean): Boolean {
+    private suspend fun add(received: Message, countUnread: Boolean): Boolean {
+        val message = reveal(received)
         store.putMessages(listOf(message))
         val chat = store.chat(message.chatId) ?: return false
         if ((chat.lastMessage?.id ?: 0) < message.id) {
@@ -737,14 +862,51 @@ class SyncEngine(
         return true
     }
 
-    private suspend fun fetchChat(chatId: Long) {
+    /** Whatever words the server put with it aren't the sender's. */
+    private fun unreadable(message: Message) = message.copy(text = null, replyTo = message.replyTo?.copy(excerpt = null))
+
+    private suspend fun fetchChat(chatId: Long): Chat {
         val reply = request("chat.get") { put("chatId", chatId) }
-        store.putChats(listOf(decode<Chat>(reply.getValue("chat"))))
+        return decode<Chat>(reply.getValue("chat")).also { saveChats(listOf(it)) }
+    }
+
+    private suspend fun saveChats(chats: List<Chat>) = store.transaction { store.putChats(chats.map { reveal(it) }) }
+
+    /** A chat from the server with its last message readable. Once encrypted, it stays encrypted. */
+    private suspend fun reveal(chat: Chat): Chat {
+        val mls = chat.mls ?: store.chat(chat.id)?.mls
+        return chat.copy(lastMessage = chat.lastMessage?.let { reveal(it, encrypted = mls != null) }, mls = mls)
+    }
+
+    /**
+     * An encrypted message from the server with the text this phone kept of it. Only the updates
+     * decrypt, so one that is ahead of them shows what it said before, with [keepOld].
+     */
+    private suspend fun reveal(message: Message, keepOld: Boolean = true, encrypted: Boolean? = null): Message {
+        if (message.ciphertext == null) {
+            // Plain words in an encrypted chat are the server's, not the sender's.
+            val forged = message.text != null && (encrypted ?: (store.chat(message.chatId)?.mls != null))
+            return if (forged) unreadable(message.copy(ciphertext = "")) else message
+        }
+        val hash = hashOf(message.ciphertext)
+        // The same ciphertext under another message, chat or name is a trick of the server's.
+        val plain = store.plain(hash)?.takeIf { it.chatId == message.chatId && it.senderId == message.sender?.id }?.takeIf {
+            if (it.messageId != null) it.messageId == message.id else it.clientMessageId == message.clientMessageId
+        }
+        if (plain == null) {
+            val old = if (keepOld) store.message(message.id) ?: store.chat(message.chatId)?.lastMessage?.takeIf { it.id == message.id } else null
+            return if (old?.text == null) unreadable(message) else message.copy(text = old.text, replyTo = old.replyTo, ciphertext = null)
+        }
+        if (plain.messageId == null) store.putPlain(plain.copy(messageId = message.id))
+        val reply = message.replyTo?.let { quoted ->
+            quoted.copy(excerpt = plain.excerpt.takeUnless { store.message(quoted.id)?.deleted == true })
+        }
+        return message.copy(text = plain.text, replyTo = reply, ciphertext = null)
     }
 
     /** Asks for the open chat's newest page, which also rejoins it after a reconnect. */
     private suspend fun refreshOpenChat() {
-        val chatId = openChat ?: return
+        val chatId = openChat?.takeIf { !quiet } ?: return
         val reply = transport.request("chat.open", data { put("chatId", chatId) }).getOrNull() ?: return
         keepPage(reply)
         if (openChat != chatId) return

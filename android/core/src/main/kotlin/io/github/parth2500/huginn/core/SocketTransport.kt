@@ -13,6 +13,8 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
@@ -21,12 +23,12 @@ import org.json.JSONObject
 private const val ACK_TIMEOUT_MS = 10_000L
 
 /** The app sends the session cookie and no Origin, which the server accepts from non-browsers. */
-private fun socketOptions(session: Session) = IO.Options().apply {
+private fun socketOptions(session: Session, quiet: Boolean) = IO.Options().apply {
     path = "/socket.io"
     transports = arrayOf(WebSocket.NAME, Polling.NAME)
     extraHeaders = mapOf("Cookie" to listOf(session.cookie))
     // Hear only about the people on screen (`presence.watch`), not about every contact.
-    auth = mapOf("presence" to "watch")
+    auth = if (quiet) mapOf("mode" to "quiet") else mapOf("presence" to "watch")
     forceNew = true
 }
 
@@ -35,12 +37,16 @@ class SocketTransport(private val session: Session) : Transport {
     override val events: Flow<ServerEvent> = channel.receiveAsFlow()
     private var socket: Socket? = null
 
-    override fun connect() {
+    override fun connect(quiet: Boolean) {
         disconnect()
-        socket = IO.socket(session.server, socketOptions(session)).apply {
+        socket = IO.socket(session.server, socketOptions(session, quiet)).apply {
             on("hello") { args ->
                 read(args)?.let {
-                    emitEvent(ServerEvent.Hello(it.getValue("protocol").jsonPrimitive.long.toInt(), it.getValue("seq").jsonPrimitive.long))
+                    emitEvent(ServerEvent.Hello(
+                        it.getValue("protocol").jsonPrimitive.long.toInt(),
+                        it.getValue("seq").jsonPrimitive.long,
+                        it["encryption"]?.jsonPrimitive?.booleanOrNull == true,
+                    ))
                 }
             }
             on("update") { args ->
@@ -126,7 +132,8 @@ class SocketTransport(private val session: Session) : Transport {
                         when {
                             reply == null -> failure("Bad reply")
                             reply["ok"]?.jsonPrimitive?.boolean == true -> Result.success(reply)
-                            else -> failure(reply["error"]?.jsonPrimitive?.content ?: "Refused")
+                            reply["code"]?.jsonPrimitive?.contentOrNull == "failed" -> failure(reply["error"]?.jsonPrimitive?.content ?: "Failed")
+                            else -> Result.failure(Refused(reply["error"]?.jsonPrimitive?.content ?: "Refused", reply["code"]?.jsonPrimitive?.contentOrNull))
                         },
                     )
                 })

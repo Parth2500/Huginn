@@ -3,8 +3,12 @@ package io.github.parth2500.huginn.core
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.json.JsonObject
 
+/** The server said no, so asking again won't help. Any other failure leaves open whether it happened. */
+class Refused(message: String, val code: String? = null) : Exception(message)
+
 sealed interface ServerEvent {
-    data class Hello(val protocol: Int, val seq: Long) : ServerEvent
+    /** [encryption]: new chats are encrypted when everyone in them has keys. */
+    data class Hello(val protocol: Int, val seq: Long, val encryption: Boolean = false) : ServerEvent
     data class Live(val update: Update) : ServerEvent
     /** Someone's name or photo changed; not numbered, so never replayed. */
     data class UserUpdated(val user: User) : ServerEvent
@@ -28,9 +32,10 @@ sealed interface ServerEvent {
 interface Transport {
     /** Buffered: nothing is dropped while the collector is busy. */
     val events: Flow<ServerEvent>
-    fun connect()
+    /** [quiet]: only to fetch and decrypt for a notification. Not online, and nothing comes in live. */
+    fun connect(quiet: Boolean = false)
     fun disconnect()
 
-    /** Waits 10 s for the acknowledgement. `{ok:false,error}` is a failure carrying `error`. */
+    /** Waits 10 s for the acknowledgement. `{ok:false,error}` is a [Refused] carrying `error`. */
     suspend fun request(event: String, data: JsonObject): Result<JsonObject>
 }
