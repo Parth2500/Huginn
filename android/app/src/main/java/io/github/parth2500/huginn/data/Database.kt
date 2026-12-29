@@ -29,6 +29,18 @@ data class PendingRow(
     val replyTo: Long? = null,
 )
 
+/** See [io.github.parth2500.huginn.core.Plain]. */
+@Entity(tableName = "plain", indices = [Index("messageId"), Index("chatId")])
+data class PlainRow(
+    @PrimaryKey val hash: String,
+    val chatId: Long,
+    val senderId: Long,
+    val messageId: Long?,
+    val clientMessageId: String?,
+    val text: String,
+    val excerpt: String?,
+)
+
 @Entity(tableName = "meta")
 data class MetaRow(@PrimaryKey val key: String, val value: Long)
 
@@ -49,6 +61,14 @@ interface HuginnDao {
     @Query("DELETE FROM message WHERE chatId = :chatId AND id <= :upTo") suspend fun clearUpTo(chatId: Long, upTo: Long)
     @Query("DELETE FROM message") suspend fun removeAllMessages()
 
+    @Query("SELECT * FROM plain WHERE hash = :hash") suspend fun plain(hash: String): PlainRow?
+    @Upsert suspend fun putPlain(row: PlainRow)
+    @Query("DELETE FROM plain WHERE clientMessageId = :clientMessageId AND messageId IS NULL") suspend fun removeTries(clientMessageId: String)
+    @Query("DELETE FROM plain WHERE messageId IN (:ids)") suspend fun removePlain(ids: List<Long>)
+    @Query("DELETE FROM plain WHERE chatId = :chatId AND messageId <= :upTo") suspend fun clearPlainUpTo(chatId: Long, upTo: Long)
+    @Query("DELETE FROM plain WHERE chatId = :chatId") suspend fun removeChatPlain(chatId: Long)
+    @Query("DELETE FROM plain") suspend fun removeAllPlain()
+
     // rowid keeps the order they were written.
     @Query("SELECT * FROM pending WHERE chatId = :chatId ORDER BY rowid") fun pending(chatId: Long): Flow<List<PendingRow>>
     @Query("SELECT * FROM pending WHERE clientMessageId = :id") suspend fun pendingById(id: String): PendingRow?
@@ -62,7 +82,7 @@ interface HuginnDao {
     @Query("DELETE FROM meta WHERE `key` = :key") suspend fun removeMeta(key: String)
 }
 
-@Database(entities = [ChatRow::class, MessageRow::class, PendingRow::class, MetaRow::class], version = 2, exportSchema = true, autoMigrations = [AutoMigration(from = 1, to = 2)])
+@Database(entities = [ChatRow::class, MessageRow::class, PendingRow::class, PlainRow::class, MetaRow::class], version = 3, exportSchema = true, autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)])
 abstract class HuginnDatabase : RoomDatabase() {
     abstract fun dao(): HuginnDao
 }

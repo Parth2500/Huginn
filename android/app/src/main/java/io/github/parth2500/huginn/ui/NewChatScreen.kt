@@ -51,6 +51,9 @@ import io.github.parth2500.huginn.core.ChatStore
 import io.github.parth2500.huginn.core.Session
 import io.github.parth2500.huginn.core.SyncEngine
 import io.github.parth2500.huginn.core.User
+import io.github.parth2500.huginn.core.NoKeysLeft
+import io.github.parth2500.huginn.core.Refused
+import io.github.parth2500.huginn.core.WrongDevices
 import io.github.parth2500.huginn.core.personName
 import io.github.parth2500.huginn.core.pictureUrl
 import java.util.UUID
@@ -199,7 +202,11 @@ fun NewChatScreen(
                         scope.launch {
                             engine.sendFirst(chosen.id, message, sendId)
                                 .onSuccess { Drafts[draft] = ""; onOpen(it) }
-                                .onFailure { problem = "Not sent. Check your connection and try again." }
+                                .onFailure { why ->
+                                    // The server's or the encryption's own words say more than a guess.
+                                    problem = why.message?.takeIf { why is Refused || why is WrongDevices || why is NoKeysLeft }
+                                        ?: "Not sent. Check your connection and try again."
+                                }
                             busy = false
                         }
                     },

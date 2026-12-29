@@ -100,7 +100,13 @@ data class Message(
     val deleted: Boolean = false,
     val deletedById: Long? = null,
     val replyTo: Reply? = null,
+    /** An encrypted message this phone couldn't read (yet); once read, [text] is set instead. */
+    val ciphertext: String? = null,
 )
+
+/** The MLS group of an encrypted chat, and its epoch when the server sent this. */
+@Serializable
+data class MlsInfo(val groupId: String, val epoch: Long)
 
 /** What a reply quotes; no excerpt once the original is deleted. */
 @Serializable
@@ -169,6 +175,8 @@ data class Chat(
     val avatarUrl: String? = null,
     val description: String? = null,
     val createdAt: String? = null,
+    /** Set when the chat is encrypted, which never changes. */
+    val mls: MlsInfo? = null,
 )
 
 @Serializable
