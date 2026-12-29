@@ -143,6 +143,14 @@ export const accept = (socket: Socket, chatId: number) =>
 
 export const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** What a clock in `zone` shows some hours from now, as "HH:MM". */
+export const clockIn = (zone: string, hours: number) =>
+  new Date(Date.now() + hours * 3_600_000).toLocaleTimeString('en-GB', {
+    timeZone: zone,
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+
 /** Lets anyone add these people to groups (the default is Contacts, so strangers can't). */
 export async function openToGroups(base: string, ...accounts: Account[]) {
   for (const account of accounts) {

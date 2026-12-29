@@ -46,6 +46,8 @@ jobs:
       - run: pnpm run build
       - run: pnpm test
       - run: pnpm run test:e2e
+      - name: Back up and restore a throwaway Huginn
+        run: ../scripts/test/backup-test.sh
 
   web:
     name: Web (build and tests)

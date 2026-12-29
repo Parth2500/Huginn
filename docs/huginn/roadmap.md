@@ -173,7 +173,7 @@ storage quotas, and thumbnails made on the device.
 ## Phase 4: Expression (nice to have)
 
 Reactions, forwarding (with "forwarded many times"), saved messages, @mentions, polls, pinned
-messages, invite links, scheduled quiet hours.
+messages, invite links, scheduled quiet hours (✓ done 2026-12-30, [#33](https://github.com/Parth2500/Huginn/issues/33); setting the times on Android is left).
 
 ## Phase 5: Production
 
@@ -182,7 +182,7 @@ messages, invite links, scheduled quiet hours.
 - **Safety:** rate limits everywhere, reporting with moderation tools, abuse detection on
   metadata.
 - **Operations:** metrics, tracing, alerts, load tests to 100,000 sockets, backups with tested
-  restores.
+  restores. Metrics and backups are built ([architecture §13](architecture.md#13-operations)).
 - **Compliance:** export my data, delete my account (with key destruction), and a privacy
   policy written from the real data flows.
 

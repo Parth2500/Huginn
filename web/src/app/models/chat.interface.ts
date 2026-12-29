@@ -245,6 +245,12 @@ export interface NotificationSettings {
   mentionsBreakMute: boolean;
   /** Do not disturb until this time; null when off. */
   dndUntil: string | null;
+  /** Do not disturb every day between these times ("HH:MM"), on quietZone's clock. */
+  quietHours: boolean;
+  quietStart: string;
+  quietEnd: string;
+  /** IANA time zone; null until quiet hours are first turned on. */
+  quietZone: string | null;
 }
 
 /**

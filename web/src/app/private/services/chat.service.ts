@@ -108,6 +108,10 @@ export class ChatService {
     groupNotifyMode: 'all',
     mentionsBreakMute: true,
     dndUntil: null,
+    quietHours: false,
+    quietStart: '22:00',
+    quietEnd: '07:00',
+    quietZone: null,
   });
   /** A new message worth telling you about. NotificationsService decides how. */
   readonly notify = new Subject<Notice>();

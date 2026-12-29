@@ -38,12 +38,14 @@ import { GroupChange, GroupsService } from './groups.service';
 import { MessageContent, MessagesService } from './messages.service';
 import { encryptionEnabled, MlsService } from './mls.service';
 import {
+  mayDisturb,
   Notice,
   NotificationRuleError,
   NotificationsService,
 } from 'src/notifications/notifications.service';
 import { PushSender } from 'src/notifications/push-sender';
 import { DeviceSender } from 'src/notifications/device-sender';
+import { MetricsService } from 'src/metrics/metrics.service';
 import { relayFor } from './turn';
 import { Addressed, UpdatesService } from './updates.service';
 
@@ -117,10 +119,12 @@ export class ChatGateway
     private readonly devices: DeviceSender,
     private readonly groups: GroupsService,
     private readonly calls: CallsService,
+    private readonly metrics: MetricsService,
     private readonly mls: MlsService,
   ) {}
 
   onModuleInit() {
+    this.metrics.realtime = () => this.server;
     this.subscriptions.push(
       this.userEvents.profileUpdated.subscribe(
         (user) => void this.onProfileUpdated(user),
@@ -1219,19 +1223,18 @@ export class ChatGateway
 
   /**
    * A push for a new call, so a closed or dozing app wakes; the app shows one ring per call id.
-   * None in do not disturb, and no name with previews off (product-spec.md §6.1).
+   * None in do not disturb or quiet hours, and no name with previews off (product-spec.md §6.1).
    */
   private async pushRing(calleeId: number, callId: number, name: string) {
     try {
-      const { dndUntil, notifyPreviews } =
-        await this.notifications.settings(calleeId);
-      if (dndUntil && dndUntil.getTime() > Date.now()) {
+      const settings = await this.notifications.settings(calleeId);
+      if (!mayDisturb(settings)) {
         return;
       }
       await this.pushToDevices(calleeId, {
         type: 'call',
         callId: `${callId}`,
-        ...(notifyPreviews && { name }),
+        ...(settings.notifyPreviews && { name }),
       });
     } catch (error) {
       this.logger.error(
@@ -1250,7 +1253,9 @@ export class ChatGateway
         [userId],
         [],
       )) {
-        if ((await this.devices.send(token, data)) === 'gone') {
+        const outcome = await this.devices.send(token, data);
+        this.metrics.pushed('android', outcome);
+        if (outcome === 'gone') {
           await this.notifications.forgetDevice(token);
         }
       }
@@ -1370,6 +1375,7 @@ export class ChatGateway
           sound: notice.sound,
           unread: unread.get(target.userId) ?? 0,
         });
+        this.metrics.pushed('web', outcome);
         if (outcome === 'gone') {
           await this.notifications.forget(target.endpoint);
         }
@@ -1400,6 +1406,7 @@ export class ChatGateway
           ...(notice.encrypted ? { encrypted: 'true' } : {}),
         };
         const outcome = await this.devices.send(token, data);
+        this.metrics.pushed('android', outcome);
         if (outcome === 'gone') {
           await this.notifications.forgetDevice(token);
         }
