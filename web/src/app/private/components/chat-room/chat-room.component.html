@@ -187,7 +187,7 @@
             (toggle)="togglePick(row.message.id)" (press)="startSelecting(row.message.id)"
             (retry)="retrySend(row.message)" (discard)="discardSend(row.message)"
             [canReply]="canWrite()" [actions]="!selecting() && !request() && row.message.id !== undefined && !row.message.deleted"
-            [canEdit]="canEdit(row.message)" [quoteName]="quoteName(row.message.replyTo?.senderId)"
+            [canEdit]="canEdit(row.message)" [quoteName]="row.message.replyTo ? quoteName(row.message.replyTo.senderId) : ''"
             [flash]="row.message.id !== undefined && flashId() === row.message.id"
             [find]="row.message.id !== undefined && search.matchIds().has(row.message.id) ? search.query() : null"
             [found]="row.message.id !== undefined && search.current()?.id === row.message.id"

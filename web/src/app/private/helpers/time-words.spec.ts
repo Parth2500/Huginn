@@ -1,4 +1,23 @@
-import { dayAndTime, deviceName } from './time-words';
+import { dayAndTime, deviceName, shortWhen } from './time-words';
+
+describe('shortWhen', () => {
+  const now = new Date(2026, 2, 1, 15, 0);
+  const said = (...at: [number, number, number, number, number]) => shortWhen(new Date(...at).toISOString(), now);
+  const words = (options: Intl.DateTimeFormatOptions, ...at: [number, number, number, number, number]) =>
+    new Intl.DateTimeFormat([], options).format(new Date(...at));
+
+  it('is a 24-hour time today, then Yesterday, then a short date', () => {
+    expect(said(2026, 2, 1, 0, 5)).toBe('00:05');
+    expect(said(2026, 2, 1, 14, 2)).toBe('14:02');
+    expect(said(2026, 1, 28, 0, 0)).toBe('Yesterday');
+    expect(said(2026, 1, 27, 23, 59)).toBe(words({ day: 'numeric', month: 'short' }, 2026, 1, 27, 23, 59));
+    expect(said(2025, 2, 1, 14, 2)).toBe(words({ day: 'numeric', month: 'short' }, 2025, 2, 1, 14, 2));
+  });
+
+  it('is empty for a chat with no messages', () => {
+    expect(shortWhen(undefined)).toBe('');
+  });
+});
 
 describe('dayAndTime', () => {
   const now = new Date(2026, 11, 24, 15, 0);

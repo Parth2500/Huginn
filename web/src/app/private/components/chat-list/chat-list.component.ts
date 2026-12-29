@@ -29,6 +29,7 @@ import {
   personName,
   systemText,
 } from '../../helpers/chat-display';
+import { shortWhen } from '../../helpers/time-words';
 import { ChatService } from '../../services/chat.service';
 import { ChatsStore } from '../../state/chats.store';
 import { DraftsStore } from '../../state/drafts.store';
@@ -719,22 +720,7 @@ export class ChatListComponent {
 
   /** Last activity: a time today, "Yesterday", or a short date. */
   activityLabel(chat: Chat): string {
-    const raw = chat.lastMessage?.createdAt;
-    if (!raw) {
-      return '';
-    }
-    const date = new Date(raw);
-    const now = new Date();
-    const yesterday = new Date();
-    yesterday.setDate(now.getDate() - 1);
-    if (date.toDateString() === now.toDateString()) {
-      // Same 24-hour format as the message bubbles.
-      return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-    }
-    if (date.toDateString() === yesterday.toDateString()) {
-      return 'Yesterday';
-    }
-    return date.toLocaleDateString([], { day: 'numeric', month: 'short' });
+    return shortWhen(chat.lastMessage?.createdAt);
   }
 
   /** A direct chat shows the other person, with their presence, as its avatar. */
