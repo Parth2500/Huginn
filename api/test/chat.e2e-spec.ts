@@ -101,6 +101,21 @@ describe('chats over Socket.IO', () => {
     expect(s.updates().filter((u) => u.type === 'message.new')).toHaveLength(1);
   });
 
+  it('stores a send once when two connections retry it at the same moment', async () => {
+    const [one, two] = [await open(maya), await open(maya)];
+    const request = {
+      toUserId: sam.id,
+      text: 'only once',
+      clientMessageId: randomUUID(),
+    };
+    const [a, b] = await Promise.all(
+      [one, two].map((c) => ask(c.socket, 'message.send', request)),
+    );
+    expect(a.error).toBeUndefined();
+    expect(b.error).toBeUndefined();
+    expect(a.message.id).toBe(b.message.id);
+  });
+
   it('keeps one sender’s burst of messages in the order they were sent', async () => {
     const m = await open(maya);
     const texts = Array.from({ length: 10 }, (_, i) => `burst ${i}`);
@@ -238,6 +253,19 @@ describe('chats over Socket.IO', () => {
       text: 'hi',
     });
     expect(noId.error).toContain('clientMessageId');
+  });
+
+  it('answers a request that comes before it has looked up the session', async () => {
+    for (let i = 0; i < 10; i++) {
+      const socket = io(t.base, {
+        extraHeaders: { cookie: maya.cookie },
+        transports: ['websocket'],
+      });
+      sockets.push({ socket });
+      // Sent with the connection itself, without waiting for hello.
+      const answer = await ask(socket, 'chats.folders');
+      expect(answer.error).toBeUndefined();
+    }
   });
 
   it('turns away a socket without a valid session', async () => {

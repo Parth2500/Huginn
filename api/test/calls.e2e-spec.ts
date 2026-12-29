@@ -490,4 +490,20 @@ describe('calls', () => {
       reason: 'missed',
     });
   });
+
+  it('answers many people calling at the same moment', async () => {
+    const pairs = await Promise.all(
+      Array.from({ length: 12 }, async (_, i) => {
+        const [a, b] = await Promise.all([
+          person(`rush_a${i}`),
+          person(`rush_b${i}`),
+        ]);
+        return { ...(await befriend(a, b)), b };
+      }),
+    );
+    const started = await Promise.all(
+      pairs.map(({ ca, b }) => ask(ca.socket, 'call.start', { userId: b.id })),
+    );
+    expect(started.map((s) => s.error)).toEqual(pairs.map(() => undefined));
+  });
 });
