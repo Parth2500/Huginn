@@ -83,6 +83,57 @@ describe('Running a group (1.7)', () => {
     expect((await view('member')).title).toBe('Launch crew');
   });
 
+  it("gives each person their own view of a change, not someone else's", async () => {
+    const created = await ask('owner', 'group.create', {
+      title: 'Views',
+      memberIds: [admin.id, member.id, late.id],
+    });
+    const id = created.chat.id;
+    const post = async (who: string) =>
+      (
+        await ask(who, 'message.send', {
+          chatId: id,
+          text: `from ${who}`,
+          clientMessageId: randomUUID(),
+        })
+      ).message.id;
+    await post('owner');
+    await post('admin');
+    await ask('member', 'chat.state', { chatIds: [id], clear: true });
+    await ask('member', 'chat.state', { chatIds: [id], mute: 'always' });
+    await post('owner');
+    await ask('admin', 'chat.state', { chatIds: [id], pin: true });
+    await ask('owner', 'group.role', {
+      chatId: id,
+      userId: admin.id,
+      role: 'admin',
+    });
+    await ask('owner', 'group.remove', { chatId: id, userId: late.id });
+
+    const announced = (who: string) =>
+      sockets[who]
+        .updates()
+        .filter((u) => u.type === 'chat.new' && u.data.chat.id === id)
+        .at(-1)?.data.chat;
+    for (const who of ['owner', 'admin', 'member', 'late']) {
+      const { chat } = await ask(who, 'chat.get', { chatId: id });
+      expect(announced(who)).toEqual(chat);
+    }
+    expect(announced('owner').unreadCount).toBe(0);
+    expect(announced('admin').unreadCount).toBe(1);
+    expect(announced('member').unreadCount).toBe(1);
+    expect(announced('late').members).toEqual([]);
+
+    // Added again, they keep what is theirs and start from here.
+    await ask('late', 'chat.state', { chatIds: [id], mute: 'always' });
+    await ask('owner', 'group.add', { chatId: id, userIds: [late.id] });
+    const back = (await ask('late', 'chat.get', { chatId: id })).chat;
+    expect(announced('late')).toEqual(back);
+    expect(back.me.mutedUntil).not.toBeNull();
+    expect(back.me.status).toBe('active');
+    expect(back.unreadCount).toBe(0);
+  });
+
   it('takes a group photo only from someone allowed to edit', async () => {
     const upload = (who: Account, bytes: number[]) => {
       const body = new FormData();

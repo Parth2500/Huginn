@@ -309,10 +309,14 @@ export class ChatGateway
 
   /** Whether `viewer` may see `target`'s online status and last seen, and what it is. */
   private async presenceOf(viewerId: number, targetId: number) {
-    if (
-      viewerId === targetId ||
-      !(await this.chats.presenceAudience(targetId)).includes(viewerId)
-    ) {
+    const audience =
+      viewerId === targetId
+        ? []
+        : await this.chats.presenceAudience(
+            targetId,
+            await this.chats.contactIds(targetId, [viewerId]),
+          );
+    if (audience.length === 0) {
       return {};
     }
     const online = (await this.onlineAmong([targetId])).length > 0;
@@ -347,7 +351,12 @@ export class ChatGateway
       }
       await socket.join(ids.map(watchChannel));
       // Who may see you is who you may see.
-      const audience = new Set(await this.chats.presenceAudience(user.Id));
+      const audience = new Set(
+        await this.chats.presenceAudience(
+          user.Id,
+          await this.chats.contactIds(user.Id, ids),
+        ),
+      );
       const shown = ids.filter((id) => audience.has(id));
       const lastSeen = await this.chats.lastSeenAmong(shown);
       const online = new Set(await this.onlineAmong(shown));

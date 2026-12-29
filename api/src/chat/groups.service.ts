@@ -163,11 +163,15 @@ export class GroupsService {
       }
       // New (and returning) members see history from here on.
       const from = ctx.chat.lastMessageId ?? 0;
-      for (const id of ids) {
-        const fresh = {
+      const joinedAt = new Date();
+      await ctx.manager.upsert(
+        ChatMember,
+        ids.map((id) => ({
+          chatId,
+          userId: id,
           status: 'active' as const,
           role: 'member' as const,
-          joinedAt: new Date(),
+          joinedAt,
           joinedAfterMessageId: from,
           lastReadMessageId: from,
           lastDeliveredMessageId: from,
@@ -178,14 +182,9 @@ export class GroupsService {
           pinnedAt: null,
           pinOrder: null,
           markedUnread: false,
-        };
-        const where = { chatId, userId: id };
-        if (await ctx.manager.exists(ChatMember, { where })) {
-          await ctx.manager.update(ChatMember, where, fresh);
-        } else {
-          await ctx.manager.insert(ChatMember, { ...where, ...fresh });
-        }
-      }
+        })),
+        ['chatId', 'userId'],
+      );
       return {
         events: [{ type: 'group.added', actorId: userId, userIds: ids }],
         joined: ids,

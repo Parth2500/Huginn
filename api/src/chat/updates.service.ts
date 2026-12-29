@@ -91,14 +91,36 @@ export class UpdatesService implements OnModuleInit, OnModuleDestroy {
       next.set(userId, seq + 1);
       addressed.push({ userId, update: { ...payload, seq } });
     }
-    await manager.insert(
-      UserUpdate,
-      addressed.map(({ userId, update }) => ({
-        userId,
-        seq: update.seq,
-        type: update.type,
-        data: update.data,
-      })),
+    // One message to a whole group is one payload: it goes to Postgres once, not once per person.
+    const payloads = new Map<
+      object,
+      { n: number; type: string; json: string }
+    >();
+    const order = addressed.map(({ update }) => {
+      let payload = payloads.get(update.data);
+      if (!payload) {
+        payload = {
+          n: payloads.size + 1,
+          type: update.type,
+          json: JSON.stringify(update.data),
+        };
+        payloads.set(update.data, payload);
+      }
+      return payload.n;
+    });
+    const unique = [...payloads.values()];
+    await manager.query(
+      `INSERT INTO user_update ("userId", seq, type, data)
+       SELECT e."userId", e.seq, p.type, p.data
+         FROM unnest($1::int[], $2::int[], $3::int[]) AS e("userId", seq, n)
+         JOIN unnest($4::text[], $5::jsonb[]) WITH ORDINALITY AS p(type, data, n) ON p.n = e.n`,
+      [
+        addressed.map((a) => a.userId),
+        addressed.map((a) => a.update.seq),
+        order,
+        unique.map((p) => p.type),
+        unique.map((p) => p.json),
+      ],
     );
     return addressed;
   }
