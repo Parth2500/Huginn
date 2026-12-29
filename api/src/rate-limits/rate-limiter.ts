@@ -28,6 +28,12 @@ const LIMITS = {
   },
   /** Sending and editing. */
   message: { burst: 60, every: 1, message: "You're sending too fast." },
+  /** Key changes of encrypted chats: each may store some 170 kB for every member. */
+  commit: {
+    burst: 60,
+    every: 1,
+    message: "You're changing encryption keys too fast.",
+  },
   /** First messages: how a spammer reaches strangers. */
   newChat: {
     burst: 20,

@@ -110,6 +110,18 @@ describe('encrypted chats', () => {
     });
   });
 
+  it('slows down a flood of key changes', async () => {
+    const eve = await person('mls.flood');
+    const { chat } = await create(eve, await person('mls.target'));
+    const replies = await Promise.all(
+      Array.from({ length: 80 }, () => commit(eve, chat.id, 0)),
+    );
+    expect(replies[0]).toMatchObject({ ok: true, accepted: false });
+    const refused = replies.filter((reply) => !reply.ok);
+    expect(refused.length).toBeGreaterThan(5);
+    expect(refused[0].retryAfter).toBe(1);
+  });
+
   it('starts a chat the other person sees with its first message, and stores no text', async () => {
     const [ann, bo] = [await person('mls.ann'), await person('mls.bo')];
     expect((ann.hello as any).encryption).toBe(true);

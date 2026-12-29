@@ -889,6 +889,7 @@ export class ChatGateway
   onMlsCommit(socket: Socket, request: Record<string, unknown>) {
     return this.handle(socket, (user) =>
       this.enqueue(socket, async () => {
+        this.limiter.take('commit', user.Id);
         const { updates, ...result } = await this.mls.commit(
           user.Id,
           socket.data.sessionId as string,

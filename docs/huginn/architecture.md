@@ -297,6 +297,7 @@ rate, set well above what a person does by hand:
 |---|---|---|---|
 | Any socket request | 600 | 50 a second | person |
 | `message.send` and `message.edit` | 60 | 1 a second | person |
+| `mls.commit` | 60 | 1 a second | person |
 | Starting a direct chat (a first message, or `mls.create`) | 20 | 1 every 3 minutes | person |
 | `typing` (dropped silently) | 10 | 1 a second | person |
 | Search and looking up a person (REST) | 30 | 2 a second | person |
