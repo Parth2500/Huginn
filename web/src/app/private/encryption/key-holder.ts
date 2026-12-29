@@ -20,6 +20,8 @@ export interface Keys {
 /** Copied there from the package by `angular.json`; the version keeps an old copy from being used. */
 const LIBRARY = '/core-crypto/12.0.0';
 const LOCK = 'huginn-keys';
+/** Where the library keeps its files, in the browser's private file system. */
+const FOLDER = 'core-crypto-sahpool';
 
 interface Running {
   resolve: (value: unknown) => void;
@@ -111,6 +113,27 @@ export class KeyHolder {
     this.end();
     this.release?.();
     this.release = undefined;
+  }
+
+  /** Deletes every key store in this browser, unless another tab is using them. */
+  async erase() {
+    if (!this.supported) {
+      return;
+    }
+    await navigator.locks.request(LOCK, { ifAvailable: true }, async (lock) => {
+      // The worker that just ended may hold on to its files for a moment.
+      for (let i = 0; lock && i < 10; i++) {
+        try {
+          await (await navigator.storage.getDirectory()).removeEntry(FOLDER, { recursive: true });
+          return;
+        } catch (error) {
+          if ((error as Error).name === 'NotFoundError') {
+            return;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+      }
+    });
   }
 
   private async acquire() {

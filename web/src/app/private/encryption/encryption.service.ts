@@ -93,6 +93,15 @@ export class Encryption {
     this.holder.close();
   }
 
+  /** After signing out: the key stores can't be opened any more, so they needn't take up room. */
+  async forget() {
+    // Someone else who uses this browser may still need theirs.
+    const others = await indexedDB.databases?.().catch(() => null);
+    if (others?.every(({ name }) => !name?.startsWith('huginn-'))) {
+      await this.holder.erase();
+    }
+  }
+
   /** A new connection may be a new sign-in, so the device is registered again when next needed. */
   disconnected() {
     this.device = null;

@@ -138,6 +138,10 @@ describe('encrypted chats', () => {
       id: sent.message.id,
       excerpt: null,
     });
+    // A device that comes online looks here for groups it isn't in.
+    const groups = [{ chatId, groupId, epoch: 1 }];
+    expect(await ask(ann.socket, 'mls.groups')).toMatchObject({ groups });
+    expect(await ask(bo.socket, 'mls.groups')).toMatchObject({ groups });
     const rows = await t.app
       .get(DataSource)
       .query(`SELECT body FROM message WHERE "chatId" = $1`, [chatId]);

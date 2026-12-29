@@ -209,6 +209,7 @@ export class ChatService {
     this.prefs.clear();
     if (id !== undefined) {
       await this.db.destroy(id);
+      await this.encryption.forget();
     }
   }
 
@@ -224,9 +225,7 @@ export class ChatService {
       ...change,
     });
     if (!result.ok) {
-      return result.error === 'offline'
-        ? OFFLINE
-        : result.error;
+      return result.error === 'offline' ? OFFLINE : result.error;
     }
     for (const { chatId, me, unreadCount } of result.results) {
       this.applyState(chatId, me, unreadCount);

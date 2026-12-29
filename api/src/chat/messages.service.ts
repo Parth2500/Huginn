@@ -510,10 +510,20 @@ export class MessagesService {
       }
       // The same lock as sending and commits, so the epoch can't change underneath.
       await this.chatsService.lockChats(manager, [message.chatId]);
-      const [current] = await manager.find(Message, {
+      // Locked and read again: deleted for everyone meanwhile, the new words mustn't be stored.
+      const current = await manager.findOneOrFail(Message, {
         where: { id: messageId },
-        select: { id: true, body: true, ciphertext: true },
+        select: {
+          id: true,
+          body: true,
+          ciphertext: true,
+          deletedForAllAt: true,
+        },
+        lock: { mode: 'pessimistic_write' },
       });
+      if (current.deletedForAllAt) {
+        throw new ChatRuleError("That message can't be edited.");
+      }
       // Announced twice, an encrypted edit couldn't be decrypted the second time.
       const changed = content.ciphertext
         ? !current.ciphertext?.equals(content.ciphertext)

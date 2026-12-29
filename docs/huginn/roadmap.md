@@ -146,13 +146,18 @@ and profile views.
 
 | # | Milestone | Includes |
 |---|---|---|
-| 2.1 | **Crypto core** | OpenMLS in a WASM web worker, device keys in IndexedDB, KeyPackage upload and refill, a device registry API |
+| 2.1 | **Crypto core** | core-crypto (MLS) in a WASM web worker, device keys in IndexedDB, KeyPackage upload and refill, a device registry API |
 | 2.2 | **Encrypted chats** | Every new chat is an MLS group. Text, edits, deletes, replies and system changes go as encrypted messages. Membership changes are MLS commits checked against permissions. |
 | 2.3 | **Encrypted notifications** | The service worker decrypts push payloads for previews, with a "New message" fallback |
 | 2.4 | **Devices** | Link a device by QR or short code, the linked devices list, remove a device |
 | 2.5 | **Trust** | Safety numbers, QR verification, verified badges, key-change notices, the encryption notice in every chat |
 | 2.6 | **Encrypted backup** | Recovery key or passphrase (Argon2id), encrypted history archive, restore on a new device |
 | 2.7 | **Review** | An external review of the MLS integration and key storage, plus CSP, SRI and reproducible-build hashes published |
+
+Where it stands: 2.1 and one-to-one chats and Notes to self of 2.2 are built on the server, Android
+and the web, behind `ENCRYPTED_CHATS`, which is off by default. Groups stay plain so far. Before
+turning it on: try it on real phones, and let Android keep `lastSeq` when its `CACHE_VERSION` is
+raised (see the note there), or messages it hadn't fetched yet stay unreadable.
 
 **Showpiece checkpoint B:** the database shows only ciphertext. Two browsers chat, a third
 device is linked and verified, and a removed device can't read new messages.

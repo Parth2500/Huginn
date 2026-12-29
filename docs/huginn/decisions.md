@@ -19,7 +19,7 @@ costs, and what would change it. Open questions follow at the end.
 - **Why:** it keeps the project demonstrable at every step. Production concerns that are cheap
   early (migrations, tests, rate limits, idempotency) are still done early.
 
-## D3. End-to-end encryption with MLS (RFC 9420), through OpenMLS in WASM
+## D3. End-to-end encryption with MLS (RFC 9420), through OpenMLS in core-crypto
 
 - **Decision:** one protocol for self, direct and group chats. Devices are group members.
 - **Why:**
@@ -27,6 +27,11 @@ costs, and what would change it. Open questions follow at the end.
   - It scales to large groups.
   - It supports multi-device natively.
   - It has a maintained Rust implementation that compiles to WebAssembly.
+- **The library:** Wire's core-crypto, which wraps OpenMLS and adds an encrypted key store and
+  bindings for both Kotlin and the browser, so neither app writes its own. It is GPL-3.0, which
+  applies to an app that ships it.
+  - Android uses 11.0.7 and the web 12.0.0. In browsers, 11 needs JavaScript Promise Integration,
+    which only the newest ones have; 12 doesn't. Both speak the same protocol.
 - **Alternatives considered:**
   - *Signal protocol:* proven, but libsignal has no supported browser build, and writing our own
     Double Ratchet is not acceptable risk.

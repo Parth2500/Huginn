@@ -113,4 +113,16 @@ describe('ChatsStore', () => {
     store.applyMessage(message(6, '2026-10-21T09:00:00Z'), false);
     expect(store.hasNewRequests()).toBe(true);
   });
+
+  it("keeps words an answer from the server comes without, but not an edit's old ones", () => {
+    const last = message(5, chat.createdAt);
+    const sealed = { ...last, text: null, ciphertext: 'AAAA' };
+    store.upsert([chat]);
+    store.upsert([{ ...chat, unreadCount: 0, lastMessage: sealed }]);
+    expect(store.get(9)).toMatchObject({ unreadCount: 0, lastMessage: { text: 'message 5', ciphertext: null } });
+    store.applyChanged(sealed);
+    expect(store.get(9)!.lastMessage!.text).toBeNull();
+    store.applyMessage(last, true);
+    expect(store.get(9)).toMatchObject({ unreadCount: 0, lastMessage: { text: 'message 5' } });
+  });
 });
