@@ -4,6 +4,12 @@ import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import io.github.parth2500.huginn.HuginnApp
 import io.github.parth2500.huginn.call.ringMissed
+import io.github.parth2500.huginn.core.plainText
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+
+/** Then it says "New message". Short, because a call's push waits for this one. */
+private const val FETCH_MS = 5_000L
 
 /** The server pushes only while this phone isn't connected (app closed or in the background). */
 class PushService : FirebaseMessagingService() {
@@ -19,7 +25,16 @@ class PushService : FirebaseMessagingService() {
                 app.ringEnded(callId)
                 ringMissed(this, callId)
             }
-            else -> notice(message.data)?.let { show(this, it) }
+            else -> {
+                val notice = notice(message.data) ?: return
+                val id = message.data["messageId"]?.toLongOrNull()
+                // This isn't the main thread, and the system lets the app work until this returns.
+                val text = if (message.data["encrypted"] == "true" && id != null) {
+                    runBlocking(Dispatchers.Main) { app.engine?.fetch(id, FETCH_MS) }
+                } else null
+                // Signed out meanwhile: nothing.
+                if (app.session != null) show(this, if (text == null) notice else notice.copy(body = plainText(text)))
+            }
         }
     }
 
