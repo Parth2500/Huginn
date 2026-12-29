@@ -50,7 +50,10 @@ export class KeyHolder {
   private keys: Keys | undefined;
   private opened: string | undefined;
   private release: (() => void) | undefined;
+  private acquiring: Promise<void> | undefined;
   private users = 0;
+  /** Goes up when someone signs out, so that work which was still waiting isn't done for the next. */
+  private session = 0;
   private calls = 0;
   private readonly running = new Map<number, Running>();
   private channel: BroadcastChannel | undefined;
@@ -62,9 +65,13 @@ export class KeyHolder {
 
   /** Waits for the key store, and keeps it at least until `work` is done. */
   async use<T>(work: () => Promise<T>): Promise<T> {
+    const { session } = this;
     this.users++;
     try {
       await this.acquire();
+      if (session !== this.session) {
+        throw new Error('Signed out');
+      }
       return await work();
     } finally {
       this.users--;
@@ -110,6 +117,7 @@ export class KeyHolder {
 
   /** Signed out: lets go of everything. */
   close() {
+    this.session++;
     this.end();
     this.release?.();
     this.release = undefined;
@@ -136,10 +144,16 @@ export class KeyHolder {
     });
   }
 
-  private async acquire() {
+  /** One request at a time: a second one would wait for the first, which this tab keeps. */
+  private acquire(): Promise<void> {
     if (this.release) {
-      return;
+      return Promise.resolve();
     }
+    this.acquiring ??= this.request().finally(() => (this.acquiring = undefined));
+    return this.acquiring;
+  }
+
+  private async request() {
     if (!this.channel) {
       this.channel = new BroadcastChannel(LOCK);
       this.channel.onmessage = () => void this.yieldIfWanted();

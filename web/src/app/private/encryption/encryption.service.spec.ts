@@ -146,6 +146,15 @@ describe('Encryption', () => {
     expect((await encryption.reveal([own]))[0].text).toBe('hello');
   });
 
+  it('forgets what your own message said before you edited it', async () => {
+    await encryption.seal(chat, { clientMessageId: 'mine', text: 'tpyo', chatId: 9 } as OutboxEntry);
+    const mine = message(5, null, { clientMessageId: 'mine', sender: { Id: 1, username: 'me' } });
+    const { ciphertext } = await encryption.sealEdit(chat, mine, 'typo');
+    const put = vi.spyOn(db, 'putPlain');
+    expect((await arrives(1, 'message.edited', { ...mine, ciphertext })).text).toBe('typo');
+    expect(put).toHaveBeenCalledWith(expect.objectContaining({ text: 'typo', messageId: 5 }), true);
+  });
+
   it("sends nothing while someone who isn't in the chat could read it", async () => {
     keys.in = [...keys.in, { userId: 3, deviceId: 30 }];
     await expect(encryption.seal(chat, { clientMessageId: 'mine', text: 'secret' } as OutboxEntry)).rejects.toThrow(CantSend);

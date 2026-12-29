@@ -301,13 +301,15 @@ export class ChatService {
   }
 
   /** Edits your own message (`message.edit`). Returns null, or why it couldn't be edited. */
-  async editMessage(messageId: number, text: string): Promise<string | null> {
-    const old = await this.db.getMessage(messageId);
-    const chat = old && this.chats.get(old.chatId);
+  async editMessage(old: ChatMessage, text: string): Promise<string | null> {
+    const chat = this.chats.get(old.chatId);
+    if (!chat) {
+      return "Couldn't save the change. Try again."; // it may be encrypted: never send plain words on a guess
+    }
     let result: Ack<{ message: ChatMessage }>;
     try {
-      result = await this.transmit('message.edit', chat, { messageId }, { text }, () =>
-        this.encryption.sealEdit(chat!, old!, text),
+      result = await this.transmit('message.edit', chat, { messageId: old.id }, { text }, () =>
+        this.encryption.sealEdit(chat, old, text),
       );
     } catch (error) {
       return error instanceof CantSend ? error.message : "Couldn't save the change. Try again.";
@@ -1000,7 +1002,15 @@ export class ChatService {
   /** A first message to someone: makes an encrypted chat for it, if that's how new ones are. */
   private async startsEncrypted(entry: OutboxEntry): Promise<boolean> {
     const { toUserId } = entry;
-    if (toUserId === undefined || !this.encryption.encryptNew()) {
+    if (toUserId === undefined) {
+      return false;
+    }
+    const encrypted = this.chats.encryptedWith(toUserId, toUserId === this.me?.Id);
+    if (encrypted) {
+      this.outbox.attachToChat(toUserId, encrypted.id); // also once new chats aren't encrypted any more
+      return true;
+    }
+    if (!this.encryption.encryptNew()) {
       return false;
     }
     const known = toUserId === this.me?.Id ? this.chats.selfChat() : this.chats.directWith(toUserId);
@@ -1025,6 +1035,9 @@ export class ChatService {
       }
     }
     const chat = chatId === undefined ? undefined : this.chats.get(chatId);
+    if (chatId !== undefined && !chat) {
+      return { ok: false, error: 'offline' };
+    }
     const { clientMessageId, toUserId, replyToMessageId } = entry;
     return this.transmit('message.send', chat, { clientMessageId, chatId, toUserId, replyToMessageId }, { text }, () =>
       this.encryption.seal(chat!, entry),

@@ -269,7 +269,11 @@ export class Encryption {
   private async read(message: ChatMessage, edit: boolean) {
     const ciphertext = message.ciphertext!;
     const hash = await hashOf(ciphertext);
-    if ((await this.db.getPlain([hash])).has(hash)) {
+    const known = (await this.db.getPlain([hash])).get(hash);
+    if (known) {
+      if (edit) {
+        await this.db.putPlain(known, true); // your own: what it said before goes now
+      }
       return;
     }
     const keys = await this.ready();

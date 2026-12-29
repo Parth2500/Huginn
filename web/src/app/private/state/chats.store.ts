@@ -85,6 +85,15 @@ export class ChatsStore {
     );
   }
 
+  /** Your encrypted chat with someone (or your notes), also when you deleted it from your list. */
+  encryptedWith(userId: number, self: boolean): Chat | undefined {
+    return [...this.byId().values()].find(
+      (chat) =>
+        !!chat.mls &&
+        (self ? chat.kind === 'self' : chat.kind === 'direct' && chat.members.some((m) => m.Id === userId)),
+    );
+  }
+
   /** Cached chats, shown before the server answers. */
   restore(chats: Chat[], requestsSeen = 0) {
     this.requestsSeen.set(requestsSeen);

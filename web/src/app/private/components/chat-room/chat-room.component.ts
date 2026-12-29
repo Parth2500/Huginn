@@ -662,7 +662,7 @@ export class ChatRoomComponent implements AfterViewInit {
       this.chatMessage.setValue(this.draftKey ? this.drafts.get(this.draftKey) : '');
       setTimeout(() => this.resizeComposer());
       if (text !== editing.text) {
-        void this.chatService.editMessage(editing.id, text).then((error) => error && this.toast.error(error));
+        void this.chatService.editMessage(editing, text).then((error) => error && this.toast.error(error));
       }
       return;
     }
