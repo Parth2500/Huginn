@@ -21,6 +21,7 @@ services:
     environment:
       DATABASE_URL: postgres://huginn:${POSTGRES_PASSWORD:?set it in .env.prod}@postgres:5432/huginn
       APP_ORIGINS: ${HUGINN_URL:?set it in .env.prod}
+      SIGN_UPS_PER_HOUR: ${SIGN_UPS_PER_HOUR:-}
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
       VAPID_SUBJECT: ${HUGINN_URL}

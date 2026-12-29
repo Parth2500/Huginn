@@ -7,6 +7,7 @@ import io.socket.engineio.client.transports.Polling
 import io.socket.engineio.client.transports.WebSocket
 import kotlin.coroutines.resume
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -18,9 +19,13 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
+import kotlinx.serialization.json.longOrNull
 import org.json.JSONObject
 
 private const val ACK_TIMEOUT_MS = 10_000L
+/** Told to slow down for at most this many seconds, a request waits and tries again by itself. */
+private const val MAX_WAIT_S = 5L
+private const val MAX_TRIES = 5
 
 /** The app sends the session cookie and no Origin, which the server accepts from non-browsers. */
 private fun socketOptions(session: Session, quiet: Boolean) = IO.Options().apply {
@@ -121,7 +126,17 @@ class SocketTransport(private val session: Session) : Transport {
         while (channel.tryReceive().isSuccess) Unit
     }
 
+    /** Going too fast for the server only delays a request, unless the wait is long or keeps coming back. */
     override suspend fun request(event: String, data: JsonObject): Result<JsonObject> {
+        repeat(MAX_TRIES - 1) {
+            val reply = requestOnce(event, data)
+            val wait = (reply.exceptionOrNull() as? TooFast)?.retryAfter ?: return reply
+            delay(wait * 1_000)
+        }
+        return requestOnce(event, data)
+    }
+
+    private suspend fun requestOnce(event: String, data: JsonObject): Result<JsonObject> {
         // Refused rather than buffered: Socket.IO would send it on reconnect, after we gave up.
         val live = socket?.takeIf { it.connected() } ?: return failure("Not connected")
         return withTimeoutOrNull(ACK_TIMEOUT_MS) {
@@ -132,6 +147,7 @@ class SocketTransport(private val session: Session) : Transport {
                         when {
                             reply == null -> failure("Bad reply")
                             reply["ok"]?.jsonPrimitive?.boolean == true -> Result.success(reply)
+                            tooFast(reply) != null -> Result.failure(tooFast(reply)!!)
                             reply["code"]?.jsonPrimitive?.contentOrNull == "failed" -> failure(reply["error"]?.jsonPrimitive?.content ?: "Failed")
                             else -> Result.failure(Refused(reply["error"]?.jsonPrimitive?.content ?: "Refused", reply["code"]?.jsonPrimitive?.contentOrNull))
                         },
@@ -144,6 +160,14 @@ class SocketTransport(private val session: Session) : Transport {
     private fun emitEvent(event: ServerEvent) {
         channel.trySend(event)
     }
+
+    /** The server wants a pause of [retryAfter] seconds first. Not a [Refused]: asking again may work. */
+    private class TooFast(message: String, val retryAfter: Long) : Exception(message)
+
+    /** Null for a pause too long to sit out, which counts as an ordinary refusal. */
+    private fun tooFast(reply: JsonObject): TooFast? =
+        reply["retryAfter"]?.jsonPrimitive?.longOrNull?.takeIf { it <= MAX_WAIT_S }
+            ?.let { TooFast(reply["error"]?.jsonPrimitive?.content ?: "Too fast", it) }
 
     private fun failure(message: String) = Result.failure<JsonObject>(Exception(message))
 
