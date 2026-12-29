@@ -70,6 +70,16 @@ export interface MessageDto {
   deletedById: number | null;
   /** The emoji first used comes first. Empty once deleted for everyone. */
   reactions: ReactionDto[];
+  /** Whether you saved it. Left out where one copy of the message goes to several people. */
+  saved?: boolean;
+}
+
+/** A page of your saved messages, newest save first, with the chats they're in. */
+export interface SavedPage {
+  saved: { savedAt: Date; message: MessageDto }[];
+  chats: ChatSummary[];
+  /** Where the next page starts; null on the last. */
+  next: number | null;
 }
 
 export interface MemberDto extends IPublicUser {
@@ -212,6 +222,11 @@ export type UpdatePayload =
   | {
       type: 'message.reactions';
       data: { chatId: number; messageId: number; reactions: ReactionDto[] };
+    }
+  /** You saved these or took them back: only your own devices hear it. */
+  | {
+      type: 'message.saved';
+      data: { chatId: number; messageIds: number[]; saved: boolean };
     }
   /** Deleted for me: only your own devices hear it. */
   | { type: 'message.hidden'; data: { chatId: number; messageIds: number[] } }

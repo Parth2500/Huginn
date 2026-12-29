@@ -172,6 +172,7 @@ messages, invite links ([#32](https://github.com/Parth2500/Huginn/issues/32), se
 2026-12-30; Android shows the joined line only), scheduled quiet hours (✓ done 2026-12-30, [#33](https://github.com/Parth2500/Huginn/issues/33)).
 
 - **Reactions** ✓ on the server and the web (2026-12-30, [#26](https://github.com/Parth2500/Huginn/issues/26)); Android follows in [#101](https://github.com/Parth2500/Huginn/issues/101).
+- **Saved messages** ✓ on the server and the web (2026-12-30, [#28](https://github.com/Parth2500/Huginn/issues/28)); Android with #101.
 
 ## Phase 5: Production
 

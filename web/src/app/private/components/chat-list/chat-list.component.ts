@@ -13,7 +13,7 @@ import {
   output,
   signal,
 } from '@angular/core';
-import { Chat, ChatStateChange } from 'src/app/models/chat.interface';
+import { Chat, ChatMessage, ChatStateChange } from 'src/app/models/chat.interface';
 import { IUser } from 'src/app/models/user.interface';
 import { ConfirmDialogComponent } from 'src/app/shared/confirm-dialog/confirm-dialog.component';
 import { ToastService } from 'src/app/shared/toast/toast.service';
@@ -34,7 +34,9 @@ import { ChatsStore } from '../../state/chats.store';
 import { DraftsStore } from '../../state/drafts.store';
 import { BlockDialogComponent } from '../block-dialog/block-dialog.component';
 import { ChatMenuComponent } from '../chat-menu/chat-menu.component';
+import { ListMenuChoice, ListMenuComponent } from '../list-menu/list-menu.component';
 import { RequestListComponent } from '../request-list/request-list.component';
+import { SavedMessagesComponent } from '../saved-messages/saved-messages.component';
 import { SelectionBarComponent } from '../selection-bar/selection-bar.component';
 import { WatchPresenceDirective } from '../../helpers/watch-presence.directive';
 
@@ -78,6 +80,8 @@ const FILTERS: { value: ChatFilter; label: string }[] = [
     ConfirmDialogComponent,
     BlockDialogComponent,
     RequestListComponent,
+    ListMenuComponent,
+    SavedMessagesComponent,
     SelectionBarComponent,
     InitialsPipe,
     TonePipe,
@@ -96,6 +100,8 @@ export class ChatListComponent {
   readonly selectedChatId = input<number | undefined>();
   readonly onlineIds = input(new Set<number>());
   readonly open = output<Chat>();
+  /** A saved message was chosen: show it in its chat. */
+  readonly openMessage = output<ChatMessage>();
   /** Marking the open chat unread closes it, or it would read itself again at once. */
   readonly closeSelected = output<void>();
 
@@ -103,7 +109,9 @@ export class ChatListComponent {
   readonly fresh = this.store.fresh;
   readonly allChats = this.store.chats;
   /** Which list shows: the main one, or a folder. */
-  readonly folder = signal<'main' | 'archived' | 'requests'>('main');
+  readonly folder = signal<'main' | 'archived' | 'requests' | 'saved'>('main');
+  /** The overflow menu beside the title. */
+  readonly moreOpen = signal(false);
   /** The main list's filter chips (product-spec.md §1.9). */
   readonly filters = FILTERS;
   readonly filter = signal<ChatFilter>('all');
@@ -113,6 +121,9 @@ export class ChatListComponent {
     }
     if (this.folder() === 'requests') {
       return this.store.requestChats();
+    }
+    if (this.folder() === 'saved') {
+      return [];
     }
     const filter = this.filter();
     const open = this.selectedChatId();
@@ -154,7 +165,7 @@ export class ChatListComponent {
       ? !!this.store.nextArchived()
       : this.folder() === 'requests'
         ? !!this.store.nextRequests()
-        : !!this.store.next(),
+        : this.folder() === 'main' && !!this.store.next(),
   );
   readonly requestCount = this.store.requestCount;
   readonly hasNewRequests = this.store.hasNewRequests;
@@ -184,7 +195,7 @@ export class ChatListComponent {
 
   /** How many things the phone's back button can close here: a menu, selection, a folder. */
   readonly backLayers = computed(
-    () => (this.menu() ? 1 : 0) + (this.selecting() ? 1 : 0) + (this.folder() !== 'main' ? 1 : 0),
+    () => (this.menu() || this.moreOpen() ? 1 : 0) + (this.selecting() ? 1 : 0) + (this.folder() !== 'main' ? 1 : 0),
   );
 
   constructor() {
@@ -197,7 +208,9 @@ export class ChatListComponent {
   }
 
   goBack() {
-    if (this.menu()) {
+    if (this.moreOpen()) {
+      this.closeMore(true);
+    } else if (this.menu()) {
       this.closeMenu();
     } else if (this.selecting()) {
       this.endSelection();
@@ -207,6 +220,25 @@ export class ChatListComponent {
   }
 
   // ---- Folders and paging --------------------------------------------------------------------
+
+  onMore(choice: ListMenuChoice) {
+    this.moreOpen.set(false);
+    if (choice === 'select') {
+      this.startSelection();
+    } else if (choice === 'archived') {
+      this.showArchived();
+    } else {
+      this.folder.set('saved');
+    }
+    this.focusBack();
+  }
+
+  closeMore(refocus: boolean) {
+    this.moreOpen.set(false);
+    if (refocus) {
+      this.host.nativeElement.querySelector<HTMLElement>('.list-more')?.focus();
+    }
+  }
 
   showArchived() {
     this.endSelection();

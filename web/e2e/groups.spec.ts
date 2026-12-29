@@ -1,5 +1,5 @@
 import { Browser, Page, expect, test } from '@playwright/test';
-import { DESKTOP, PASSWORD, Person, ask, backToList, bubble, befriend, join, newUsername, reload, say } from './helpers';
+import { DESKTOP, PASSWORD, Person, ask, backToList, bubble, befriend, chooseMore, join, newUsername, reload, say } from './helpers';
 
 /** Groups (product-spec.md §4): creating one, running it, and leaving, between real browsers. */
 
@@ -221,7 +221,7 @@ test('the owner hands the group over to leave it, then can delete their copy', a
   await expect(bubble(me.page, 'who was that?')).toHaveCount(0);
 
   await backToList(me.page);
-  await button(me.page, 'Select chats').click();
+  await chooseMore(me.page, 'Select chats');
   await groupRow(me.page, 'Book club').click();
   await me.page.getByRole('toolbar').getByRole('button', { name: 'Delete' }).click();
   await answer(me.page, 'Delete chat').click();

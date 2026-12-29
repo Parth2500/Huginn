@@ -43,7 +43,8 @@ arrival motion, presence, and the calm slate-and-indigo palette.
   over the pane on screens narrower than 1280px, and sits beside it at 1280px and wider.
 - **New chat (✎)** opens a small menu: *New message* focuses search, and *New group* opens
   the group form.
-- **Overflow (⋯)** holds *Select chats*, *Archived*, *Saved messages* (Phase 4) and *Settings*.
+- **Overflow (⋯)**, beside the list's title, holds *Select chats*, *Saved messages* and *Archived*.
+  *Settings* is in the account bar, and on a phone in the *You* tab.
 
 ### 1.2 Phone (below 768px)
 

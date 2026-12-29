@@ -53,6 +53,8 @@ import { ChatMessageComponent } from '../chat-message/chat-message.component';
 
 /** How long after sending a message can be deleted for everyone (product-spec.md §3.4). */
 const UNSEND_WINDOW_MS = 15 * 60 * 1000;
+/** How many older pages to load, looking for a message to show. */
+const JUMP_PAGES = 40;
 
 /** Consecutive messages from one person within this window share a bubble group. */
 const GROUP_WINDOW_MS = 5 * 60 * 1000;
@@ -126,6 +128,9 @@ export class ChatRoomComponent implements AfterViewInit {
   readonly connection = input<ConnectionState>('connecting');
   readonly onlineIds = input<Set<number>>(new Set());
   readonly back = output<void>();
+  /** A message in this chat to show once it has loaded, chosen outside it. */
+  readonly target = input<number | null>(null);
+  readonly targetShown = output<void>();
   /** A name or photo was clicked: show that person's profile. */
   readonly openProfile = output<IUser>();
   private readonly messagesScroller = viewChild<ElementRef<HTMLElement>>('messages');
@@ -233,6 +238,11 @@ export class ChatRoomComponent implements AfterViewInit {
     );
   });
   readonly confirmingDelete = signal(false);
+  readonly canSavePicked = computed(() => {
+    const picked = this.pickedMessages();
+    return !this.request() && picked.length > 0 && picked.every((m) => m.kind === 'text' && !m.deleted);
+  });
+  readonly allSaved = computed(() => this.pickedMessages().every((m) => m.saved));
 
   /** The composer is replying to a message, or editing one of yours (ux-design.md §3.4). */
   readonly replying = signal<ShownMessage | null>(null);
@@ -379,6 +389,18 @@ export class ChatRoomComponent implements AfterViewInit {
       onCleanup(() => this.chatService.closeChat(id));
     });
 
+    // Chosen from the saved messages: show it once the chat is there.
+    effect(() => {
+      const target = this.target();
+      if (target !== null && this.loaded()) {
+        untracked(() => {
+          this.targetShown.emit();
+          // After the opening scroll to the newest or first unread message.
+          setTimeout(() => setTimeout(() => void this.jumpTo(target, 'instant')));
+        });
+      }
+    });
+
     // Accepted while it's open: Accept has gone and the composer is in its place.
     let waiting: number | undefined;
     effect(() => {
@@ -497,6 +519,20 @@ export class ChatRoomComponent implements AfterViewInit {
     this.infoReturn?.focus();
   }
 
+  /** Saves messages for later; when all of them are saved already, takes them back. */
+  async save(messages: ShownMessage[]) {
+    const saved = !messages.every((m) => m.saved);
+    const ids = messages.flatMap((m) => (m.id === undefined ? [] : [m.id]));
+    this.endSelecting();
+    const error = await this.chatService.saveMessages(ids, saved);
+    if (error) {
+      this.toast.error(error);
+    } else {
+      const what = ids.length === 1 ? 'Message' : `${ids.length} messages`;
+      this.toast.show(saved ? `${what} saved.` : `${what} unsaved.`);
+    }
+  }
+
   private stored(messageId: number | undefined): ChatMessage | undefined {
     return messageId === undefined ? undefined : this.history()?.messages.find((m) => m.id === messageId);
   }
@@ -599,10 +635,20 @@ export class ChatRoomComponent implements AfterViewInit {
   }
 
   /** Shows a quoted message: scrolls to it (loading older pages if needed) and flashes it. */
-  async jumpTo(messageId: number) {
+  async jumpTo(messageId: number, behavior: ScrollBehavior = 'smooth') {
     const find = () => this.messageElement(messageId);
-    for (let page = 0; !find() && page < 5 && this.truncated(); page++) {
-      await this.loadOlder();
+    const chatId = this.chatId();
+    const oldest = () => this.history()?.messages[0]?.id ?? 0;
+    for (let page = 0; !find() && page < JUMP_PAGES && this.truncated() && oldest() > messageId; page++) {
+      if (page === 2) {
+        this.toast.show('Looking for that message…');
+      }
+      if (!(await this.loadOlder())) {
+        break;
+      }
+      if (this.chatId() !== chatId) {
+        return;
+      }
       await new Promise((resolve) => setTimeout(resolve));
     }
     const target = find();
@@ -611,7 +657,7 @@ export class ChatRoomComponent implements AfterViewInit {
       return;
     }
     this.pinned = false;
-    target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    target.scrollIntoView({ block: 'center', behavior });
     this.flashId.set(messageId);
     setTimeout(() => this.flashId.set(undefined), 700);
   }

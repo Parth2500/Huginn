@@ -91,6 +91,9 @@ export class ChatMessageComponent {
   readonly copy = output<void>();
   readonly select = output<void>();
   readonly remove = output<void>();
+  /** Keep it for later, or stop keeping it. */
+  readonly canSave = input(false);
+  readonly save = output<void>();
   readonly jump = output<number>();
   readonly menuOpen = signal(false);
 
@@ -125,7 +128,7 @@ export class ChatMessageComponent {
     return quote?.excerpt != null ? plainText(quote.excerpt) : 'Deleted message';
   });
 
-  choose(action: 'reply' | 'edit' | 'copy' | 'select' | 'remove' | 'info') {
+  choose(action: 'reply' | 'edit' | 'copy' | 'select' | 'remove' | 'info' | 'save') {
     this.menuOpen.set(false);
     this[action].emit();
   }

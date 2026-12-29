@@ -126,3 +126,19 @@ textarea { font-size: var(--msg-text); }
   app-icon { width: 18px; height: 18px; flex: none; }
   span { flex: 1; }
 }
+/* Up to six actions share a phone's width, so each one's icon sits over its word. */
+@media (max-width: 767px) {
+  .select-bar { gap: 4px; padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); }
+  .select-bar .btn {
+    flex: 1 1 0;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    height: auto;
+    min-height: 52px;
+    padding: 6px 2px;
+    border-color: transparent;
+    background: none;
+    font-size: 12px;
+  }
+}

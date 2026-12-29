@@ -18,13 +18,27 @@
         <app-icon name="arrow-left" />
       </button>
       <h2>Message requests</h2>
+    } @else if (folder() === 'saved') {
+      <button type="button" class="folder-back icon-btn" (click)="showMain()" aria-label="Back to chats">
+        <app-icon name="arrow-left" />
+      </button>
+      <h2>Saved messages</h2>
     } @else {
       <h2>Chats</h2>
     }
-    @if (loaded()) {
+    @if (loaded() && folder() !== 'saved') {
       <span class="count tabular">{{ listChats().length }}{{ hasMoreChats() ? '+' : '' }}</span>
     }
-    @if (loaded() && listChats().length > 0 && folder() !== 'requests') {
+    @if (loaded() && folder() === 'main') {
+      <button type="button" class="list-more select-btn icon-btn" (click)="moreOpen.set(!moreOpen())" aria-haspopup="menu"
+        [attr.aria-expanded]="moreOpen()" aria-label="More" title="More">
+        <app-icon name="more-horizontal" />
+      </button>
+      @if (moreOpen()) {
+        <app-list-menu [canSelect]="listChats().length > 0" (choose)="onMore($event)" (close)="closeMore($event)" />
+      }
+    }
+    @if (loaded() && listChats().length > 0 && folder() === 'archived') {
       <button type="button" class="select-btn icon-btn" (click)="startSelection()" aria-label="Select chats"
         title="Select chats">
         <app-icon name="list-checks" />
@@ -40,7 +54,7 @@
     }
   </div>
 }
-<nav class="room-list" [class.selecting]="selecting()" [attr.aria-label]="folder() === 'archived' ? 'Archived chats' : folder() === 'requests' ? 'Message requests' : 'Chats'">
+<nav class="room-list" [class.selecting]="selecting()" [attr.aria-label]="folder() === 'archived' ? 'Archived chats' : folder() === 'requests' ? 'Message requests' : folder() === 'saved' ? 'Saved' : 'Chats'">
   <!-- Loading -->
   @if (!loaded()) {
     <ul aria-busy="true" aria-label="Loading chats">
@@ -104,6 +118,9 @@
         <p>A first message from someone you share no chat with waits here until you accept it.</p>
       </div>
     }
+  }
+  @if (folder() === 'saved') {
+    <app-saved-messages [me]="me()" (open)="openMessage.emit($event)" />
   }
   <!-- Chats: pins first (drag to reorder them), then the rest -->
   @if (loaded() && folder() !== 'requests' && listChats().length > 0) {

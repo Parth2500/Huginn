@@ -3,6 +3,7 @@ import { toPublicUser } from 'src/user/entities/user.interface';
 import { withPhotoPrivacy } from 'src/user/photo-privacy';
 import { MessageReaction } from './entities/message-reaction.entity';
 import { MessageHidden } from './entities/message-hidden.entity';
+import { SavedMessage } from './entities/saved-message.entity';
 import { Message } from './entities/message.entity';
 import { MessageDto, ReactionDto, SystemEvent } from './chat.types';
 
@@ -56,8 +57,8 @@ export function reactionsOf(
 
 /**
  * Messages as every member of their chat may see them: without photos that are set to Nobody.
- * For one `viewerId`, quotes of messages hidden from them are emptied too, and reactions include
- * the ones only that person sees.
+ * For one `viewerId`, quotes of messages hidden from them are emptied too, reactions include
+ * the ones only that person sees, and `saved` says what they kept.
  */
 export async function toMessageDtos(
   manager: EntityManager,
@@ -82,11 +83,32 @@ export async function toMessageDtos(
   );
   const byId = new Map(senders.map((s) => [s.Id, s]));
   const reactions = await reactionRows(manager, dtos);
+  const saved = await savedIds(manager, dtos, viewerId);
   return dtos.map((m) => ({
     ...m,
     sender: m.sender ? byId.get(m.sender.Id) : null,
     reactions: reactionsOf(reactions.get(m.id) ?? [], viewerId),
+    ...(saved ? { saved: saved.has(m.id) } : {}),
   }));
+}
+
+/** Which of these the viewer saved; null when there's no one viewer. */
+async function savedIds(
+  manager: EntityManager,
+  messages: MessageDto[],
+  viewerId?: number,
+) {
+  if (viewerId === undefined) {
+    return null;
+  }
+  const rows =
+    messages.length === 0
+      ? []
+      : await manager.find(SavedMessage, {
+          where: { userId: viewerId, messageId: In(messages.map((m) => m.id)) },
+          select: { id: true, messageId: true },
+        });
+  return new Set(rows.map((row) => row.messageId));
 }
 
 async function reactionRows(manager: EntityManager, messages: MessageDto[]) {

@@ -1,5 +1,5 @@
 import { Page, expect, test } from '@playwright/test';
-import { DESKTOP, Person, chatRow, befriend, join, openApp, openSettings, register, reload, say, sendTo } from './helpers';
+import { DESKTOP, Person, chatRow, befriend, chooseMore, join, openApp, openSettings, register, reload, say, sendTo } from './helpers';
 
 /**
  * Notifications (product-spec.md §6). Headless browsers can't hide a tab, so most of these tests
@@ -83,7 +83,7 @@ test('a hidden tab notifies, with or without a preview, but not for a muted chat
   await befriend(friend, me);
   await befriend(muted, me);
   await openWithPermission(me, 'granted');
-  await button(me.page, 'Select chats').click();
+  await chooseMore(me.page, 'Select chats');
   await chatRow(me.page, muted).click();
   await button(me.page, 'Mute').click();
   await me.page.getByRole('menu', { name: 'Mute for' }).getByRole('menuitem').last().click();

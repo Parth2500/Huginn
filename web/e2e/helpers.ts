@@ -133,6 +133,12 @@ export const requestsRow = (page: Page) => page.getByRole('button', { name: /^Me
 export const chatRow = (page: Page, person: Account) =>
   page.locator('.room-list .row .room', { hasText: person.username });
 
+/** A choice in the chat list's overflow menu: "Select chats", "Saved messages" or "Archived". */
+export async function chooseMore(page: Page, name: string) {
+  await page.locator('.list-more').click();
+  await page.getByRole('menuitem', { name }).click();
+}
+
 /** Leaves the open chat for the chat list, which a phone shows one at a time. */
 export async function backToList(page: Page) {
   const back = page.locator('.room-head').getByRole('button', { name: 'Back to chats' });

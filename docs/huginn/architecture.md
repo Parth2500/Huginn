@@ -199,6 +199,9 @@ message_hidden  (user_id, message_id) PK                     -- "delete for me"
 
 message_reaction (message_id, user_id) PK, emoji, private BOOL, created_at   -- private: only its author sees it
 
+saved_message   id PK, (user_id, message_id) UNIQUE, saved_at    -- a pointer, never a copy
+                INDEX (user_id, id)
+
 block           (blocker_id, blocked_id) PK, created_at
 
 device          id PK (UUID), user_id FK, label, created_at, last_seen_at, revoked_at,
@@ -263,6 +266,8 @@ Built in 0.4:
 | `message.info` | `{ messageId }`: your own | `{ entries[]: { user, delivered, deliveredAt, read, readAt }, readCount }` (1.4) |
 | `message.edit` | `{ messageId, text }`: your own, within 15 minutes | `{ message }`, plus `message.edited` to every member (1.4) |
 | `message.react` | `{ messageId, emoji }`: one emoji, or `null` to take yours away | `{}`, plus `message.reactions` to every member who can see the message (4, [#26](https://github.com/Parth2500/Huginn/issues/26)) |
+| `message.save` | `{ messageIds[], saved }`: keep up to 100 messages for later, or stop | `{}`, plus `message.saved` to your own devices (4, [#28](https://github.com/Parth2500/Huginn/issues/28)) |
+| `saved.list` | `{ before? }`: the last page's `next` | `{ saved[]: { savedAt, message }, chats[], next }`, newest save first, without what you can no longer see |
 | `chat.delivered` | `{ chatId, upTo: messageId }`, capped likewise | `{}`, plus `receipt` updates (1.5) |
 | `settings.get` / `settings.update` | `{ readReceipts }` for now; the rest with Settings (1.11) | `{ settings }`; your other tabs get a `settings` event |
 | `group.create` | `{ title, description?, memberIds[] }` | `{ chat }` |
@@ -304,7 +309,8 @@ When the number of people waiting changes, each admin gets `chat.new` with the n
   `message.edited` (to every member: the message with its new text and `editedAt`),
   `message.deleted` (to every member: the message again as a tombstone, with `deletedById`)
   `message.reactions` (`{ chatId, messageId, reactions[]: { emoji, userIds[] } }`, the whole set each
-  time, so a device never has to add them up)
+  time, so a device never has to add them up),
+  `message.saved` (to your own devices: `{ chatId, messageIds, saved }`)
   and `message.hidden` (to your own devices: `{ chatId, messageIds }` deleted for you). Coming
   with their features: `message.edited`, `chat.updated`, `chat.member`, `receipt`,
   `user.updated` and `block`.
@@ -488,7 +494,8 @@ compiled to WebAssembly and run in a web worker.
 - **Edit** is a new application message `{ editOf, text }`. **Delete for everyone** is
   `{ deleteOf }`, and the server also wipes the target's ciphertext. Reactions (Phase 4) follow
   the same pattern. Until chats are encrypted they are plain rows in `message_reaction`, and an
-  encrypted chat refuses `message.react`, or the server would learn them.
+  encrypted chat refuses `message.react`, or the server would learn them. Saving a message works
+  there: the server keeps only its id, and the device shows its own decrypted copy.
 - **Receipts and typing stay plaintext metadata.** The server needs them to route and store
   watermarks, and they carry no content.
 - **Membership changes** (add, remove, leave) are MLS commits made by an authorised member's

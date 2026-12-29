@@ -15,7 +15,7 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Title } from '@angular/platform-browser';
 import { ActivatedRoute, Router } from '@angular/router';
-import { Chat, DraftChat, OpenChat } from 'src/app/models/chat.interface';
+import { Chat, ChatMessage, DraftChat, OpenChat } from 'src/app/models/chat.interface';
 import { IUser } from 'src/app/models/user.interface';
 import { AuthService } from 'src/app/core/auth.service';
 import { ToastService } from 'src/app/shared/toast/toast.service';
@@ -109,6 +109,8 @@ export class DashboardComponent {
   readonly profileUser = signal<IUser | null>(null);
 
   private readonly selection = signal<Selection>(null);
+  /** The message to show in the chat being opened. */
+  readonly target = signal<ChatMessage | null>(null);
 
   /**
    * The open chat. A draft turns into the real chat as soon as it exists, whether our first
@@ -327,6 +329,7 @@ export class DashboardComponent {
   }
 
   selectChat(chat: Chat) {
+    this.target.set(null);
     this.closePanels();
     this.selection.set({ chatId: chat.id });
   }
@@ -335,6 +338,19 @@ export class DashboardComponent {
   async openGroup(chatId: number) {
     if (await this.chatService.ensureChat(chatId)) {
       this.showChat(chatId);
+    }
+  }
+
+  targetIn(chat: OpenChat): number | null {
+    const target = this.target();
+    return target && target.chatId === chat.id ? target.id : null;
+  }
+
+  /** A saved message, in its chat. */
+  async openMessage(message: ChatMessage) {
+    if (await this.chatService.ensureChat(message.chatId)) {
+      this.target.set(message);
+      this.showChat(message.chatId);
     }
   }
 

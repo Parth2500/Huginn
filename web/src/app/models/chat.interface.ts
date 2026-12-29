@@ -57,6 +57,14 @@ export interface ChatMessage {
   deletedById: number | null;
   /** Missing on messages this device kept from before reactions. */
   reactions?: Reaction[];
+  /** You saved it for later. Missing where the server sent everyone the same copy. */
+  saved?: boolean;
+}
+
+/** One of your saved messages (`saved.list`). */
+export interface SavedMessage {
+  savedAt: string;
+  message: ChatMessage;
 }
 
 /** A one-to-one audio call, as the server keeps it. */
@@ -93,6 +101,7 @@ export interface ShownMessage {
   system?: SystemEvent | null;
   editedAt?: string | null;
   reactions?: Reaction[];
+  saved?: boolean;
   replyTo?: { id: number; senderId: number | null; excerpt: string | null } | null;
   /** Still in the outbox: its key there, and why the server refused it, if it did. */
   clientMessageId?: string | null;
@@ -230,6 +239,7 @@ export type Update =
   | { seq: number; type: 'message.edited'; data: { message: ChatMessage } }
   | { seq: number; type: 'message.deleted'; data: { message: ChatMessage } }
   | { seq: number; type: 'message.reactions'; data: { chatId: number; messageId: number; reactions: Reaction[] } }
+  | { seq: number; type: 'message.saved'; data: { chatId: number; messageIds: number[]; saved: boolean } }
   | { seq: number; type: 'message.hidden'; data: { chatId: number; messageIds: number[] } };
 
 /** `retryAfter` (seconds) comes with a refusal for going too fast: the same request may work then. */

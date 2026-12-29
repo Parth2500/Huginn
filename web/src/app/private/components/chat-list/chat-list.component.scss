@@ -11,6 +11,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  position: relative;
   padding: 18px 16px 8px;
   h2 { font-size: 13px; font-weight: 600; color: var(--side-text-2); }
   .count { font-size: 12px; font-weight: 600; color: var(--side-text-2); padding: 0 7px; border-radius: 99px; background: var(--side-bg-2); }

@@ -514,7 +514,11 @@ What people experience. The mechanism is in [architecture.md](architecture.md#7-
   - Reactions don't notify anyone or count as unread.
 - **Forward:** to up to 5 chats at once. Marked "Forwarded", or "Forwarded many times" after
   5 hops, as WhatsApp does.
-- **Saved messages:** star any message to save it, then find it in *Saved* in the menu.
+- **Saved messages:** *Save* in a message's menu stars it; find it again in *Saved messages* in the
+  chat list's overflow menu, newest save first. Choosing one opens its chat at that message.
+  - Only you can see what you saved, on all your devices.
+  - It isn't a copy: a message deleted for everyone, deleted for you, or cleared with its chat
+    leaves the list too. After leaving a group you keep what you saved there.
 - **@mentions:** in groups, an autocomplete of members. Mentions notify even when muted, if
   allowed, and show an @ on the chat row.
 - **Polls:** single or multiple choice, with live results. Anonymous or named.

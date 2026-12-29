@@ -8,7 +8,7 @@ import {
   bubble,
   chatRow,
   composer,
-  befriend,
+  befriend, chooseMore,
   join,
   longPress,
   openApp,
@@ -159,7 +159,7 @@ test.describe('the row menu', () => {
 
 test('choosing several chats archives them together, and Undo brings them all back', async ({ browser }) => {
   const [me, ann, bob, cat] = await withChats(browser, 'wes', ['ann', 'bob', 'cat']);
-  await button(me.page, 'Select chats').click();
+  await chooseMore(me.page, 'Select chats');
   await chatRow(me.page, ann).click();
   await chatRow(me.page, cat).click();
   await expect(me.page.getByRole('heading', { name: '2 selected' })).toBeVisible();
@@ -170,7 +170,7 @@ test('choosing several chats archives them together, and Undo brings them all ba
   await button(me.page, 'Undo').click();
   await expect(rows(me.page)).toHaveText([cat.username, bob.username, ann.username]);
 
-  await button(me.page, 'Select chats').click();
+  await chooseMore(me.page, 'Select chats');
   await chatRow(me.page, ann).click();
   await chatRow(me.page, bob).click();
   await toolbar(me.page).getByRole('button', { name: 'Delete' }).click();
@@ -193,13 +193,13 @@ test('a range is chosen from the keyboard, and Esc lets go of it', async ({ brow
   await expect(chatRow(me.page, ann)).toHaveAttribute('aria-pressed', 'false');
   await me.page.keyboard.press('Escape');
   await expect(toolbar(me.page)).toHaveCount(0);
-  await expect(button(me.page, 'Select chats')).toBeVisible();
+  await expect(me.page.locator('.list-more')).toBeVisible();
 });
 
 test('five chats can be pinned; for a sixth, Pin says why it is off', async ({ browser }) => {
   const names = ['a', 'b', 'c', 'd', 'e', 'f'].map((letter) => `${letter}pin`);
   const [me, ...people] = await withChats(browser, 'yan', names);
-  await button(me.page, 'Select chats').click();
+  await chooseMore(me.page, 'Select chats');
   for (const person of people) {
     await chatRow(me.page, person).click();
   }

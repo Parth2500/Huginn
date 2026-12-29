@@ -107,6 +107,18 @@ export class MessagesStore {
     void this.db.updateMessage(messageId, { reactions });
   }
 
+  /** You saved these messages, or took them back. */
+  setSaved(chatId: number, ids: number[], saved: boolean) {
+    const current = this.history(chatId);
+    if (current) {
+      this.set(chatId, {
+        ...current,
+        messages: current.messages.map((m) => (ids.includes(m.id) ? { ...m, saved } : m)),
+      });
+    }
+    ids.forEach((id) => void this.db.updateMessage(id, { saved }));
+  }
+
   /** Deleted for me: gone from this device. */
   remove(chatId: number, ids: number[]) {
     const current = this.history(chatId);
