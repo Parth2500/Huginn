@@ -564,7 +564,7 @@ export class MessagesService {
         : content.text !== current.body;
       if (changed) {
         await this.checkContent(manager, message.chatId, content);
-        await manager.update(
+        const { affected } = await manager.update(
           Message,
           // Not if it was deleted a moment ago: its text is gone for good.
           { id: messageId, deletedForAllAt: IsNull() },
@@ -574,6 +574,9 @@ export class MessagesService {
             editedAt: new Date(),
           },
         );
+        if (!affected) {
+          throw new ChatRuleError("That message can't be edited.");
+        }
       }
       const [edited] = await toMessageDtos(manager, [
         await manager.findOneOrFail(Message, {
