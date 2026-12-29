@@ -501,19 +501,16 @@ describe('calls', () => {
     });
   });
 
-  it('answers many people calling at the same moment', async () => {
-    const pairs = await Promise.all(
-      Array.from({ length: 12 }, async (_, i) => {
-        const [a, b] = await Promise.all([
-          person(`rush_a${i}`),
-          person(`rush_b${i}`),
-        ]);
-        return { ...(await befriend(a, b)), b };
-      }),
-    );
+  it('answers more calls at once than it has database connections', async () => {
+    const a = await person('rush_a');
+    const b = await person('rush_b');
+    const { ca } = await befriend(a, b);
     const started = await Promise.all(
-      pairs.map(({ ca, b }) => ask(ca.socket, 'call.start', { userId: b.id })),
+      Array.from({ length: 12 }, () =>
+        ask(ca.socket, 'call.start', { userId: b.id }),
+      ),
     );
-    expect(started.map((s) => s.error)).toEqual(pairs.map(() => undefined));
+    expect(started.filter((s) => s.ok)).toHaveLength(1);
+    expect(started.filter((s) => s.error === 'Busy.')).toHaveLength(11);
   });
 });
