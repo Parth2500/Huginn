@@ -13,7 +13,7 @@ import {
   Gauge,
   Histogram,
   Registry,
-} from 'prom-client';
+} from '@prometheus-io/client';
 import type { Server } from 'socket.io';
 import { DataSource } from 'typeorm';
 import { PushOutcome } from 'src/notifications/push-sender';
