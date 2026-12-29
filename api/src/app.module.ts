@@ -16,8 +16,16 @@ import { AuthMiddleWare } from './middleware/auth.middleware';
 import { OriginMiddleware } from './middleware/origin.middleware';
 import { ChatModule } from './chat/chat.module';
 import { EncryptionModule } from './encryption/encryption.module';
+import { HttpMetricsMiddleware } from './metrics/http-metrics.middleware';
+import { MetricsModule } from './metrics/metrics.module';
 
-const modules = [UserModule, AuthModule, ChatModule, EncryptionModule];
+const modules = [
+  UserModule,
+  AuthModule,
+  ChatModule,
+  EncryptionModule,
+  MetricsModule,
+];
 
 const providers = [
   { provide: AppServiceToken, useClass: AppService },
@@ -35,6 +43,8 @@ const providers = [
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
+    // First, so it also counts what the next two refuse.
+    consumer.apply(HttpMetricsMiddleware).forRoutes('');
     consumer.apply(OriginMiddleware).forRoutes('');
     consumer
       .apply(AuthMiddleWare)

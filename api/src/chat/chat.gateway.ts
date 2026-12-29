@@ -45,6 +45,7 @@ import {
 } from 'src/notifications/notifications.service';
 import { PushSender } from 'src/notifications/push-sender';
 import { DeviceSender } from 'src/notifications/device-sender';
+import { MetricsService } from 'src/metrics/metrics.service';
 import { relayFor } from './turn';
 import { Addressed, UpdatesService } from './updates.service';
 
@@ -118,10 +119,12 @@ export class ChatGateway
     private readonly devices: DeviceSender,
     private readonly groups: GroupsService,
     private readonly calls: CallsService,
+    private readonly metrics: MetricsService,
     private readonly mls: MlsService,
   ) {}
 
   onModuleInit() {
+    this.metrics.realtime = () => this.server;
     this.subscriptions.push(
       this.userEvents.profileUpdated.subscribe(
         (user) => void this.onProfileUpdated(user),
@@ -1245,7 +1248,9 @@ export class ChatGateway
         [userId],
         [],
       )) {
-        if ((await this.devices.send(token, data)) === 'gone') {
+        const outcome = await this.devices.send(token, data);
+        this.metrics.pushed('android', outcome);
+        if (outcome === 'gone') {
           await this.notifications.forgetDevice(token);
         }
       }
@@ -1365,6 +1370,7 @@ export class ChatGateway
           sound: notice.sound,
           unread: unread.get(target.userId) ?? 0,
         });
+        this.metrics.pushed('web', outcome);
         if (outcome === 'gone') {
           await this.notifications.forget(target.endpoint);
         }
@@ -1395,6 +1401,7 @@ export class ChatGateway
           ...(notice.encrypted ? { encrypted: 'true' } : {}),
         };
         const outcome = await this.devices.send(token, data);
+        this.metrics.pushed('android', outcome);
         if (outcome === 'gone') {
           await this.notifications.forgetDevice(token);
         }
