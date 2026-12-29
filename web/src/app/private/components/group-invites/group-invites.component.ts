@@ -50,6 +50,7 @@ export class GroupInvitesComponent {
   readonly creating = signal(false);
   private busy = false;
   private loads = 0;
+  private latest = Promise.resolve();
   private revealed = false;
 
   readonly url = inviteUrl;
@@ -67,12 +68,19 @@ export class GroupInvitesComponent {
     });
   }
 
-  async load() {
-    const load = ++this.loads;
+  /** Done once the newest answer is on screen, also when another load overtakes this one. */
+  load(): Promise<void> {
+    return (this.latest = this.fetch(++this.loads));
+  }
+
+  private async fetch(load: number): Promise<void> {
     this.failed.set(false);
     try {
       const { invites, requests } = await this.service.list(this.chat().id);
-      if (load !== this.loads || this.destroyRef.destroyed) {
+      if (load !== this.loads) {
+        return this.latest;
+      }
+      if (this.destroyRef.destroyed) {
         return;
       }
       this.invites.set(invites);
@@ -82,9 +90,10 @@ export class GroupInvitesComponent {
         this.focus('#asking-title');
       }
     } catch {
-      if (load === this.loads) {
-        this.failed.set(true);
+      if (load !== this.loads) {
+        return this.latest;
       }
+      this.failed.set(true);
     }
   }
 
