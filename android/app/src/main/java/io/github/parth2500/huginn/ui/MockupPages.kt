@@ -89,6 +89,7 @@ import io.github.parth2500.huginn.core.pictureUrl
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.ZoneId
 import java.time.format.TextStyle
 import java.util.Locale
 
@@ -291,6 +292,13 @@ internal fun NotificationsPage(engine: SyncEngine, onBack: () -> Unit, onSystem:
             Heading("All your devices")
             Panel {
                 ValueRow("Do not disturb", value = if (known) dnd ?: "Off" else null) { if (known) quiet = true }
+                SwitchRow("Quiet hours", "Every day, ${now.quietStart} to ${now.quietEnd}. Change the times on the web.", now.quietHours, known) { on ->
+                    scope.launch {
+                        // The times are on this phone's clock, which the server has to know first.
+                        val zone = if (on) engine.changeSetting("quietZone", ZoneId.systemDefault().id) else Result.success(now)
+                        zone.mapCatching { engine.changeSetting("quietHours", on).getOrThrow() }.onFailure { toast(context, NotSaved) }
+                    }
+                }
                 ValueRow(
                     "Group notifications",
                     value = if (!known) null else if (now.groupNotifyMode == "mentions") "Only replies to you" else "All messages",

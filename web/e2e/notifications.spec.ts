@@ -125,6 +125,63 @@ test('do not disturb silences everything until it is turned off', async ({ brows
   await expect.poll(() => handed(me.page)).toEqual([expect.objectContaining({ body: 'loud one' })]);
 });
 
+/** What a clock in `zone` shows some hours from now, as "HH:MM". */
+const clockIn = (zone: string, hours: number) =>
+  new Date(Date.now() + hours * 3_600_000).toLocaleTimeString('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit' });
+
+test('quiet hours silence every day between two times, on the clock they were set in', async ({ browser }) => {
+  const me = await join(browser, 'nils', { timezoneId: 'Asia/Kolkata' });
+  const friend = await join(browser, 'odin', DESKTOP);
+  await befriend(friend, me);
+  await openWithPermission(me, 'granted');
+  await openSettings(me.page, 'Notifications');
+  const quiet = me.page.getByRole('switch', { name: 'Quiet hours' });
+  const from = me.page.getByLabel('From', { exact: true });
+  const to = me.page.getByLabel('To', { exact: true });
+  await expect(quiet).not.toBeChecked();
+  await expect(from).toHaveCount(0);
+  await quiet.click();
+  await expect(quiet).toBeChecked();
+  await expect(from).toHaveValue('22:00');
+  await expect(to).toHaveValue('07:00');
+  await expect(me.page.getByText('These times are in')).toHaveCount(0);
+
+  // Leaving a field saves it, so does a pause in it; the same time twice is refused and put back.
+  const [start, end] = [clockIn('Asia/Kolkata', -1), clockIn('Asia/Kolkata', 1)];
+  await from.fill(start);
+  await from.blur();
+  await expect(me.page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
+  await to.fill(start);
+  await to.blur();
+  await expect(me.page.getByText('Quiet hours need different start and end times.')).toBeVisible();
+  await expect(to).not.toHaveValue(start);
+  await to.fill(end);
+  await expect(me.page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
+
+  await hide(me.page);
+  await say(friend.page, me.username, 'quiet one');
+  await expect(me.page).toHaveTitle('(1) Huginn');
+  expect(await handed(me.page)).toEqual([]);
+
+  // A device on another clock says whose times these are, and can take them over.
+  const abroad = await openApp(browser, me.username, { ...DESKTOP, timezoneId: 'Pacific/Honolulu' });
+  await openSettings(abroad, 'Notifications');
+  await expect(abroad.getByLabel('From', { exact: true })).toHaveValue(start);
+  await expect(abroad.getByText('These times are in India Standard Time')).toBeVisible();
+  await abroad.getByRole('button', { name: "Use this device's zone" }).click();
+  await expect(abroad.getByText('These times are in')).toHaveCount(0);
+  await expect(abroad.getByLabel('From', { exact: true })).toBeFocused();
+  await expect(me.page.getByText('These times are in Hawaii-Aleutian')).toBeVisible();
+  await abroad.context().close();
+
+  // It isn't that time in Honolulu.
+  await say(friend.page, me.username, 'loud one');
+  await expect.poll(() => handed(me.page)).toEqual([expect.objectContaining({ body: 'loud one' })]);
+  await quiet.click();
+  await expect(quiet).not.toBeChecked();
+  await expect(from).toHaveCount(0);
+});
+
 test('a push with every tab closed shows a notification', async ({ playwright }) => {
   // The headless shell the other tests run in refuses every notification; full Chromium shows them.
   const browser = await playwright.chromium.launch({ channel: 'chromium' });
