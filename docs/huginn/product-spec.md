@@ -411,7 +411,7 @@ Each of your messages shows one state:
   - message requests
   - your own messages sent from another device
 - **Incoming calls** follow the same settings. With previews off, the notification and the lock
-  screen don't say who is calling; opening the unlocked app does. In *Do not disturb* nothing rings
+  screen don't say who is calling; opening the unlocked app does. In *Do not disturb* and quiet hours nothing rings
   or notifies: the call shows silently if Huginn is open, and stays in the chat as missed.
 - **Sounds:** a short, quiet sound on new messages, on by default, with an off switch. No
   sound for the chat you're looking at.
@@ -423,7 +423,12 @@ Each of your messages shows one state:
 - Master switch, preview on/off, sounds on/off.
 - *Group notifications:* all messages, or only @mentions and replies.
 - *Mentions break through mute:* on/off.
-- *Do not disturb*, until a chosen time. Phase 4: scheduled quiet hours.
+- *Do not disturb*, until a chosen time.
+- *Quiet hours:* do not disturb every day between two times (22:00 to 07:00 until you change them;
+  an end before the start is the next morning). They run on the clock of the time zone they were
+  turned on in, for all your devices. A device in another zone says so, and can take them over.
+  Messages and calls that arrive meanwhile are there when you look, but nothing announces them
+  afterwards.
 
 ---
 

@@ -1,6 +1,7 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { Call, PastCall } from 'src/app/models/chat.interface';
 import { IUser } from 'src/app/models/user.interface';
+import { mayDisturb } from '../helpers/notify-rules';
 import { ChatsStore } from '../state/chats.store';
 import { ChatService } from './chat.service';
 import { CustomSocketService } from './custom-socket.service';
@@ -192,9 +193,8 @@ export class CallsService {
     // Asked for now, so it is in hand before the voice has to start.
     this.relays = this.askRelays();
     this.limit = setTimeout(() => this.hangUp(), RING_LIMIT_MS);
-    const { notifySounds, dndUntil } = this.chat.notificationSettings();
-    const quiet = !notifySounds || (!!dndUntil && Date.parse(dndUntil) > Date.now());
-    if (live.incoming && !quiet) {
+    const settings = this.chat.notificationSettings();
+    if (live.incoming && settings.notifySounds && mayDisturb(settings, new Date())) {
       const ring = () => this.notifications.beep(1, 0.3);
       ring();
       this.ringer = setInterval(ring, RING_EVERY_MS);
