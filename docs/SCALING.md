@@ -142,7 +142,8 @@ second on average. Peaks could reach 5–10 times that.
 - **Pool connections** with PgBouncer in front of Postgres. Many API servers multiplied by pool
   size quickly exceeds Postgres's connection limit.
 - **Serve profile and search reads from read replicas.**
-- **Back up continuously** with point-in-time recovery, and test restores.
+- **Back up continuously** with point-in-time recovery, and test restores. (Today:
+  `scripts/backup.sh`, a full dump each time, with a restore that CI tests.)
 
 ## 6. Profile photos
 
@@ -180,7 +181,8 @@ second on average. Peaks could reach 5–10 times that.
 ## 8. Knowing it works
 
 - **Metrics:** connected sockets per server, event-loop lag, time from sending to delivery,
-  database query time (p95/p99), Redis latency.
+  database query time (p95/p99), Redis latency. All but Redis are built
+  ([architecture §13](huginn/architecture.md#13-operations)).
 - **Load testing** with k6 or Artillery's Socket.IO engine: a ramp to 100,000 sockets plus a
   realistic message mix, before every major change.
 - **Trace a message end to end** (HTTP or socket → database → fan-out), so slow paths show up
