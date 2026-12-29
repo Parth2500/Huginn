@@ -62,5 +62,6 @@ dependencies {
     implementation(libs.firebase.messaging)
     implementation(libs.thinking.orbs)
     implementation(libs.webrtc)
+    implementation(libs.core.crypto.android)
     testImplementation(libs.junit)
 }

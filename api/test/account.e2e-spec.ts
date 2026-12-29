@@ -1,4 +1,4 @@
-import { randomUUID } from 'crypto';
+import { randomBytes, randomUUID } from 'crypto';
 import { existsSync } from 'fs';
 import { join } from 'path';
 import { DataSource } from 'typeorm';
@@ -505,6 +505,92 @@ describe('Your account: export and deletion', () => {
       const kept = (await request(cat, 'chat.get', { chatId: asked })).chat;
       expect(kept.me.awaitingAcceptance).toBe(false);
       expect(kept.lastMessage.text).toBe('hi ana');
+    });
+
+    it('destroys the keys of encrypted chats, which the export only marks', async () => {
+      process.env.ENCRYPTED_CHATS = 'true';
+      try {
+        const bytes = () => randomBytes(40).toString('base64');
+        const person = async (name: string) => {
+          const account = await register(t.base, name);
+          const call = async (method: string, path: string, body: object) =>
+            (
+              await api(t.base, account.cookie, `/encryption/${path}`, {
+                method,
+                body: JSON.stringify(body),
+              })
+            ).json();
+          const device: any = await call('PUT', 'device', {
+            secret: randomBytes(32).toString('base64url'),
+          });
+          await call('POST', 'key-packages', { packages: [bytes(), bytes()] });
+          return { ...account, deviceId: device.id as number };
+        };
+        const ana = await person('e_ana');
+        const ben = await person('e_ben');
+        const start = (from: Account, to: typeof ana) =>
+          request(from, 'mls.create', {
+            toUserId: to.id,
+            groupId: randomUUID(),
+            deviceIds: [to.deviceId],
+            welcome: bytes(),
+            groupInfo: bytes(),
+          });
+        const chatId = (await start(ana, ben)).chat.id;
+        const message = { ciphertext: bytes(), epoch: 1 };
+        const sent = await request(ana, 'message.send', {
+          chatId,
+          clientMessageId: randomUUID(),
+          ...message,
+        });
+        expect(sent.ok).toBe(true);
+        await request(ben, 'chat.state', { chatIds: [chatId], accept: true });
+        // A welcome still waiting for the person who goes.
+        const cat = await person('e_cat');
+        expect((await start(cat, ana)).ok).toBe(true);
+
+        const { data } = await exported(ana);
+        expect(data.devices).toMatchObject([{ hasEncryptionKeys: true }]);
+        const [line] = data.chats.find((c: any) => c.id === chatId).messages;
+        expect(line.encrypted).toBe(true);
+        expect(line).not.toHaveProperty('text');
+
+        expect((await remove(ana)).status).toBe(200);
+        for (const [table, column] of [
+          ['device', 'id'],
+          ['key_package', '"deviceId"'],
+          ['mls_welcome', '"deviceId"'],
+        ]) {
+          expect(
+            await db.query(`SELECT 1 FROM ${table} WHERE ${column} = $1`, [
+              ana.deviceId,
+            ]),
+          ).toEqual([]);
+        }
+        // The other side keeps the message, and can't start over with nobody there.
+        const kept = (await request(ben, 'chat.get', { chatId })).chat;
+        expect(kept.lastMessage.ciphertext).toBe(message.ciphertext);
+        expect((await start(await person('e_dan'), ana)).ok).toBe(false);
+      } finally {
+        delete process.env.ENCRYPTED_CHATS;
+      }
+    });
+
+    it('leaves a chat the other person removed from their list off it', async () => {
+      const ana = await register(t.base, 'h_ana');
+      const ben = await register(t.base, 'h_ben');
+      const chatId = await befriend(ana, ben);
+      expect(
+        (await request(ben, 'chat.state', { chatIds: [chatId], delete: true }))
+          .ok,
+      ).toBe(true);
+      const open = await connect(t.base, ben);
+      expect((await remove(ana)).status).toBe(200);
+      const { updates } = await ask(open.socket, 'sync', {
+        sinceSeq: open.hello.seq,
+      });
+      open.socket.close();
+      expect(updates.map((u: any) => u.type)).not.toContain('chat.new');
     });
 
     it('hangs up first when they are in a call', async () => {

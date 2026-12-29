@@ -33,6 +33,8 @@ export interface Notice {
   messageId: number;
   title: string | null;
   body: string | null;
+  /** An encrypted message, with previews on: only the phone can make the preview. */
+  encrypted?: true;
   sound: boolean;
 }
 
@@ -170,11 +172,13 @@ export class NotificationsService {
         chatId: message.chatId,
         messageId: message.id,
         title: row.notifyPreviews ? (group ? row.title : sender) : null,
-        body: row.notifyPreviews
-          ? group
-            ? `${sender}: ${preview}`
-            : preview
-          : null,
+        ...(row.notifyPreviews && message.ciphertext && { encrypted: true }),
+        body:
+          row.notifyPreviews && !message.ciphertext
+            ? group
+              ? `${sender}: ${preview}`
+              : preview
+            : null,
         sound: row.notifySounds,
       });
     }

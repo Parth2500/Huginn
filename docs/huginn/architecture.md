@@ -551,7 +551,8 @@ Built for 1.9 ([#9](https://github.com/Parth2500/Huginn/issues/9)) in `api/src/n
   Names kept in system lines are replaced too.
 - The other person in a direct chat gets `chat.new` again, so devices that were away learn of it;
   open apps also get `userUpdated`. A request nobody accepted sends `chat.removed`.
-- **With encryption:** deletion must also destroy the person's device keys and key packages.
+- **With encryption:** the person's devices go, and with them their key packages and waiting welcomes.
+  Encrypted messages are marked in the export without a text, which the server doesn't have.
 
 ---
 

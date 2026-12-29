@@ -15,6 +15,7 @@ const PAGE = 1000;
 
 const NOTES = [
   'Messages are the ones you can see in Huginn: not those you cleared or deleted for yourself, nor what a group said before you joined or after you left.',
+  'Messages in encrypted chats are marked "encrypted" and have no text: only your devices can read them, not the server that made this file.',
   'Drafts and downloaded copies are kept on your devices only, so they are not in this file.',
   'Your password (stored only as a hash), session tokens and push addresses are left out, because they could be used to act as you.',
 ];
@@ -43,6 +44,7 @@ interface MessageRow {
   deletedForAllAt: Date | null;
   kind: string;
   body: string | null;
+  encrypted: boolean;
   replyToMessageId: number | null;
   senderId: number | null;
   username: string | null;
@@ -136,7 +138,8 @@ export class ExportService {
       `SELECT s."userAgent" AS device, s.provider AS "signedInWith", s."createdAt" AS "signedInAt",
               s."lastUsedAt", s."expiresAt",
               (EXISTS (SELECT 1 FROM push_subscription p WHERE p."sessionId" = s.id)
-                OR EXISTS (SELECT 1 FROM device_token d WHERE d."sessionId" = s.id)) AS "getsNotifications"
+                OR EXISTS (SELECT 1 FROM device_token d WHERE d."sessionId" = s.id)) AS "getsNotifications",
+              EXISTS (SELECT 1 FROM device k WHERE k."sessionId" = s.id) AS "hasEncryptionKeys"
          FROM session s WHERE s."userId" = $1 ORDER BY s."createdAt"`,
       [userId],
     );
@@ -250,6 +253,7 @@ export class ExportService {
   ): Promise<MessageRow[]> {
     return this.dataSource.query(
       `SELECT m.id, m."createdAt", m."editedAt", m."deletedForAllAt", m.kind, m.body,
+              m.ciphertext IS NOT NULL AS encrypted,
               m."replyToMessageId", m."senderId", u.username, u."displayName",
               u."deletedAt" IS NOT NULL AS gone
          FROM message m LEFT JOIN "user" u ON u."Id" = m."senderId"
@@ -292,7 +296,9 @@ function message(row: MessageRow): string {
       ? { deletedAt: row.deletedForAllAt }
       : system
         ? { event: parsed(row.body) }
-        : { text: row.body }),
+        : row.encrypted
+          ? { encrypted: true }
+          : { text: row.body }),
     ...(row.editedAt && { editedAt: row.editedAt }),
     ...(row.replyToMessageId && { replyTo: row.replyToMessageId }),
   });

@@ -15,6 +15,9 @@ dependencies {
     // socket.io asks for OkHttp 3.12, long unsupported; the current one replaces it for both.
     api(libs.okhttp)
     api(libs.socketio)
+    // The JVM build here, the Android one in :app: same classes, different native code.
+    compileOnly(libs.core.crypto.jvm)
+    testImplementation(libs.core.crypto.jvm)
     testImplementation(libs.mockwebserver)
     testImplementation(libs.coroutines.test)
     testImplementation(libs.junit)

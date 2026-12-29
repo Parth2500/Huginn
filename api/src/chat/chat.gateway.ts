@@ -38,7 +38,8 @@ import {
 import { CallChange, CallsService } from './calls.service';
 import { ChatPreferences, ChatRuleError, ChatsService } from './chats.service';
 import { GroupChange, GroupsService } from './groups.service';
-import { MessagesService } from './messages.service';
+import { MessageContent, MessagesService } from './messages.service';
+import { encryptionEnabled, MlsService } from './mls.service';
 import {
   Notice,
   NotificationRuleError,
@@ -69,6 +70,17 @@ const watchChannel = (userId: number) => `watch:${userId}`;
 const WATCHERS = 'presence:watchers';
 /** People one socket may watch: the largest group (256) and the rows around it. */
 const MAX_WATCHED = 500;
+/** All a quiet connection may ask: what it takes to fetch and decrypt. It never joins a live room. */
+const QUIET_REQUESTS = new Set([
+  'sync',
+  'chats.list',
+  'chat.get',
+  'chat.delivered',
+  'mls.group',
+  'mls.commit',
+  'mls.welcomes',
+  'mls.joined',
+]);
 /** A person only counts as offline after this long without a connection (architecture §6.1). */
 const PRESENCE_GRACE_MS = Number(process.env.PRESENCE_GRACE_MS ?? 60_000);
 
@@ -108,6 +120,7 @@ export class ChatGateway
     private readonly devices: DeviceSender,
     private readonly groups: GroupsService,
     private readonly calls: CallsService,
+    private readonly mls: MlsService,
   ) {}
 
   onModuleInit() {
@@ -135,6 +148,24 @@ export class ChatGateway
   private readonly offlineTimers = new Map<number, NodeJS.Timeout>();
 
   async handleConnection(socket: Socket) {
+    // A phone that a push woke, to fetch what it has to decrypt for the notification. Nobody is
+    // looking at it: it doesn't count as online, gets nothing live, and pushes keep coming.
+    if (socket.handshake.auth?.mode === 'quiet') {
+      socket.data.quiet = true;
+      socket.use(([event, ...args], next) => {
+        if (QUIET_REQUESTS.has(event)) {
+          return next();
+        }
+        const ack: unknown = args.at(-1);
+        if (typeof ack === 'function') {
+          ack({
+            ok: false,
+            error: 'Not on a quiet connection.',
+            code: 'failed',
+          });
+        }
+      });
+    }
     try {
       const headers = socket.handshake.headers;
       if (isForeignOrigin(headers)) {
@@ -150,6 +181,16 @@ export class ChatGateway
       socket.data.user = user;
       socket.data.sessionId = session.id;
       await socket.join(sessionChannel(session.id));
+      const hello = async () => ({
+        protocol: PROTOCOL_VERSION,
+        seq: await this.updates.currentSeq(user.Id),
+        /** Whether new chats are encrypted when everyone in them has keys. */
+        encryption: encryptionEnabled(),
+      });
+      if (socket.data.quiet) {
+        socket.emit('hello', await hello());
+        return;
+      }
       const wasOnline = await this.isOnline(user.Id);
       const watches = socket.handshake.auth?.presence === 'watch';
       if (watches) {
@@ -170,10 +211,7 @@ export class ChatGateway
       if (!wasOnline && !returned) {
         await this.tellPresence(audience, { userId: user.Id, online: true });
       }
-      socket.emit('hello', {
-        protocol: PROTOCOL_VERSION,
-        seq: await this.updates.currentSeq(user.Id),
-      });
+      socket.emit('hello', await hello());
       // A phone woken by the ring's push connects after the ring began: tell it who is calling.
       const ringing = await this.calls.activeFor(user.Id);
       if (ringing?.state === 'ringing' && ringing.calleeId === user.Id) {
@@ -195,6 +233,9 @@ export class ChatGateway
   async handleDisconnect(socket: Socket) {
     const user = this.userOf(socket);
     this.sendQueues.delete(socket.id);
+    if (socket.data.quiet) {
+      return;
+    }
     try {
       if (
         user &&
@@ -656,11 +697,10 @@ export class ChatGateway
     socket: Socket,
     request: {
       clientMessageId: string;
-      text: string;
       chatId?: number;
       toUserId?: number;
       replyToMessageId?: number;
-    },
+    } & MessageContent,
   ) {
     return this.handle(socket, (user) =>
       this.enqueue(socket, async () => {
@@ -668,6 +708,8 @@ export class ChatGateway
           senderId: user.Id,
           clientMessageId: request?.clientMessageId,
           text: request?.text,
+          ciphertext: request?.ciphertext,
+          epoch: request?.epoch,
           chatId:
             request?.chatId !== undefined ? Number(request.chatId) : undefined,
           toUserId:
@@ -832,17 +874,74 @@ export class ChatGateway
     );
   }
 
+  // ---- Encrypted chats (architecture.md §7). The device is the one this session registered. ----
+
+  /** Starts an encrypted chat with a person, or with yourself for Notes to self. */
+  @SubscribeMessage('mls.create')
+  onMlsCreate(socket: Socket, request: Record<string, unknown>) {
+    return this.handle(socket, async (user) => {
+      const { updates, ...result } = await this.mls.create(
+        user.Id,
+        socket.data.sessionId as string,
+        request,
+      );
+      this.publish(updates);
+      return result;
+    });
+  }
+
+  /** Changes a group's keys or rejoins it. In line with this socket's messages. */
+  @SubscribeMessage('mls.commit')
+  onMlsCommit(socket: Socket, request: Record<string, unknown>) {
+    return this.handle(socket, (user) =>
+      this.enqueue(socket, async () => {
+        const { updates, ...result } = await this.mls.commit(
+          user.Id,
+          socket.data.sessionId as string,
+          request,
+        );
+        this.publish(updates);
+        return result;
+      }),
+    );
+  }
+
+  @SubscribeMessage('mls.group')
+  onMlsGroup(socket: Socket, request: { chatId?: unknown }) {
+    return this.handle(socket, (user) =>
+      this.mls.group(
+        user.Id,
+        socket.data.sessionId as string,
+        Number(request?.chatId),
+      ),
+    );
+  }
+
+  @SubscribeMessage('mls.welcomes')
+  onMlsWelcomes(socket: Socket) {
+    return this.handle(socket, () =>
+      this.mls.welcomes(socket.data.sessionId as string),
+    );
+  }
+
+  @SubscribeMessage('mls.joined')
+  onMlsJoined(socket: Socket, request: { chatId?: unknown }) {
+    return this.handle(socket, () =>
+      this.mls.joined(socket.data.sessionId as string, Number(request?.chatId)),
+    );
+  }
+
   /** Edit your own message's text, within 15 minutes of sending it. */
   @SubscribeMessage('message.edit')
   onMessageEdit(
     socket: Socket,
-    request: { messageId?: unknown; text?: unknown },
+    request: { messageId?: unknown } & MessageContent,
   ) {
     return this.handle(socket, async (user) => {
       const { message, updates } = await this.messages.edit(
         user.Id,
         Number(request?.messageId),
-        request?.text,
+        request ?? {},
       );
       this.publish(updates);
       return { message };
@@ -1067,12 +1166,21 @@ export class ChatGateway
       return { ok: true, ...(await run(user)) };
     } catch (error) {
       if (error instanceof ChatRuleError) {
-        return { ok: false, error: error.message };
+        return {
+          ok: false,
+          error: error.message,
+          ...(error.code && { code: error.code }),
+        };
       }
       this.logger.error(
         error instanceof Error ? error.stack : JSON.stringify(error),
       );
-      return { ok: false, error: 'Something went wrong. Try again.' };
+      // Not a refusal: asking again may work.
+      return {
+        ok: false,
+        error: 'Something went wrong. Try again.',
+        code: 'failed',
+      };
     }
   }
 
@@ -1286,13 +1394,16 @@ export class ChatGateway
       targets.map(async ({ userId, token }) => {
         const notice = byUser.get(userId);
         // FCM data values are strings; with previews off there is no title or body.
-        const outcome = await this.devices.send(token, {
+        const data: Record<string, string> = {
           chatId: `${notice.chatId}`,
           messageId: `${notice.messageId}`,
           sound: `${notice.sound}`,
           ...(notice.title !== null ? { title: notice.title } : {}),
           ...(notice.body !== null ? { body: notice.body } : {}),
-        });
+          // The phone fetches and decrypts it, together with anything it missed before.
+          ...(notice.encrypted ? { encrypted: 'true' } : {}),
+        };
+        const outcome = await this.devices.send(token, data);
         if (outcome === 'gone') {
           await this.notifications.forgetDevice(token);
         }

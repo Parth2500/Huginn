@@ -180,8 +180,8 @@ messages, invite links, scheduled quiet hours.
   restores.
 - **Compliance** ([#37](https://github.com/Parth2500/Huginn/issues/37)): export my data and delete
   my account (server and web done 2026-12-30), a privacy policy written from the real data flows
-  ([draft](privacy-policy-draft.md), to be finished by the server's owner), and key destruction,
-  which waits for Phase 2.
+  ([draft](privacy-policy-draft.md), to be finished by the server's owner), and destroying the
+  encrypted backup, once 2.6 adds it.
 
 ## Phase 6: Calls (future)
 

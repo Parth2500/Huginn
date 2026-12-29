@@ -164,8 +164,10 @@ export class DeleteAccountService {
         WHERE i."userId" = $1 AND p.issuer = i.issuer AND p.subject = i.subject`,
       [userId],
     );
-    // Sessions take their push subscriptions and device tokens with them.
+    // Devices take their key packages and waiting welcomes with them, and sessions their push
+    // subscriptions and device tokens. Devices first: that's the order registering one locks in.
     for (const table of [
+      'device',
       'session',
       'user_identity',
       'user_settings',
@@ -199,6 +201,7 @@ export class DeleteAccountService {
     });
 
     // The other person in each direct chat gets it again, with who it is now with.
+    // Not if they removed it from their list, or it would come back.
     const entries: { userId: number; payload: UpdatePayload }[] = requests.map(
       (r) => ({
         userId: r.userId,
@@ -207,7 +210,7 @@ export class DeleteAccountService {
     );
     const partners: { chatId: number; userId: number }[] = await manager.query(
       `SELECT o."chatId", o."userId" FROM chat_member o JOIN chat_member m ON m."chatId" = o."chatId"
-        WHERE m."userId" = $1 AND o."userId" <> $1`,
+        WHERE m."userId" = $1 AND o."userId" <> $1 AND o."hiddenAt" IS NULL`,
       [userId],
     );
     for (const partner of partners) {

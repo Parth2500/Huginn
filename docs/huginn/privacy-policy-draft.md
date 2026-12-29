@@ -24,6 +24,7 @@ Huginn is software that anyone can host. This server is run by [name], and you c
 | When you were last online | Shown to the people your privacy settings allow | Until you delete your account |
 | Calls: who, when, how long, and how they ended | Your call history | Until you delete your account; the other person's history keeps the call |
 | Signed-in devices: browser or app name, sign-in time, last use | To keep you signed in, and so you can sign a device out | 30 days without use, 90 days at most, or until you sign out |
+| For devices that can read encrypted chats: their public keys. The private keys never leave the device | So people can start an encrypted chat with you | Until you delete your account, or newer devices replace them |
 | Push addresses for your browsers and phones | To send notifications | Until you sign out there |
 | Settings, blocked people, pins, mutes and archived chats | So they are the same on every device | Until you change them or delete your account |
 | A log of recent changes to your chats, including message text | So a device that was away can catch up | 30 days |
@@ -62,8 +63,8 @@ A photo's address on this server is long and random, but anyone who has it can o
   the log above within 30 days.
 - **Delete your account:** Settings, then Account, then *Delete my account*. It happens at once and
   can't be undone.
-  - Deleted: your profile, email, password, linked sign-ins, devices, settings, blocks, notes to
-    self, read positions, message requests nobody accepted, and chats nobody else is in.
+  - Deleted: your profile, email, password, linked sign-ins, devices, encryption keys, settings,
+    blocks, notes to self, read positions, message requests nobody accepted, and chats nobody else is in.
   - Kept: messages you sent to other people. They are part of those people's chats, and show as from
     "Deleted account". To remove one, delete it for everyone before you delete your account.
   - Copies of your name and messages can stay on other people's devices, in files they exported, for
@@ -78,7 +79,8 @@ A photo's address on this server is long and random, but anyone who has it can o
 
 ## Notes for whoever finishes this
 
-- When encrypted chats arrive, account deletion must also destroy the person's device keys, key
-  packages and encrypted backup, and the message rows and export need another look.
+- Encrypted chats are built on the server but switched off. Deletion already destroys device keys and
+  key packages, and the export marks encrypted messages without their text. When encrypted backups
+  arrive, deletion must destroy those too, and an export with the text has to be made on a device.
 - A group its owner deletes for everyone disappears from the app, but its messages stay in the
   database. That is not in the text above because it should be fixed rather than explained.
