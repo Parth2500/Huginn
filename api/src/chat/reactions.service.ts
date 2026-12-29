@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
+import { MlsGroup } from 'src/encryption/mls-group.entity';
 import { ChatMember } from './entities/chat-member.entity';
 import { Chat } from './entities/chat.entity';
 import { MessageHidden } from './entities/message-hidden.entity';
@@ -61,6 +62,12 @@ export class ReactionsService {
       }
       if (message.kind !== 'text' || message.deletedForAllAt) {
         throw new ChatRuleError("You can't react to that message.");
+      }
+      // The server would read the emoji (architecture.md §7.4).
+      if (await manager.existsBy(MlsGroup, { chatId })) {
+        throw new ChatRuleError(
+          "Reactions aren't available in encrypted chats yet.",
+        );
       }
 
       let unseen = false;

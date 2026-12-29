@@ -443,8 +443,8 @@ compiled to WebAssembly and run in a web worker.
   `{ kind, text, replyTo: { id, senderId, excerpt }, entities, linkPreview, media: { key, digest, … } }`.
 - **Edit** is a new application message `{ editOf, text }`. **Delete for everyone** is
   `{ deleteOf }`, and the server also wipes the target's ciphertext. Reactions (Phase 4) follow
-  the same pattern. Until chats are encrypted they are plain rows in `message_reaction`; an encrypted
-  chat must refuse `message.react`, or the server would learn them.
+  the same pattern. Until chats are encrypted they are plain rows in `message_reaction`, and an
+  encrypted chat refuses `message.react`, or the server would learn them.
 - **Receipts and typing stay plaintext metadata.** The server needs them to route and store
   watermarks, and they carry no content.
 - **Membership changes** (add, remove, leave) are MLS commits made by an authorised member's

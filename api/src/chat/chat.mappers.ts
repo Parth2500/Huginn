@@ -2,6 +2,7 @@ import { EntityManager, In } from 'typeorm';
 import { toPublicUser } from 'src/user/entities/user.interface';
 import { withPhotoPrivacy } from 'src/user/photo-privacy';
 import { MessageReaction } from './entities/message-reaction.entity';
+import { MessageHidden } from './entities/message-hidden.entity';
 import { Message } from './entities/message.entity';
 import { MessageDto, ReactionDto, SystemEvent } from './chat.types';
 
@@ -17,6 +18,9 @@ function toMessageDto(message: Message): MessageDto {
     sender: message.sender ? toPublicUser(message.sender) : null,
     kind: message.kind,
     text: deleted || message.kind === 'system' ? null : message.body,
+    ciphertext: deleted
+      ? null
+      : (message.ciphertext?.toString('base64') ?? null),
     system: message.kind === 'system' ? parseSystem(message.body) : null,
     replyTo: message.replyTo
       ? {
@@ -25,7 +29,7 @@ function toMessageDto(message: Message): MessageDto {
           // A quote of a deleted message shows that, not the old text.
           excerpt: message.replyTo.deletedForAllAt
             ? null
-            : message.replyTo.body.slice(0, EXCERPT_LENGTH),
+            : (message.replyTo.body?.slice(0, EXCERPT_LENGTH) ?? null),
         }
       : null,
     createdAt: message.createdAt,
@@ -52,7 +56,8 @@ export function reactionsOf(
 
 /**
  * Messages as every member of their chat may see them: without photos that are set to Nobody.
- * With a `viewerId`, their reactions include the ones only that person sees.
+ * For one `viewerId`, quotes of messages hidden from them are emptied too, and reactions include
+ * the ones only that person sees.
  */
 export async function toMessageDtos(
   manager: EntityManager,
@@ -60,6 +65,17 @@ export async function toMessageDtos(
   viewerId?: number,
 ): Promise<MessageDto[]> {
   const dtos = messages.map(toMessageDto);
+  const quotes = dtos.flatMap((m) => (m.replyTo ? [m.replyTo] : []));
+  if (viewerId !== undefined && quotes.length > 0) {
+    const hidden = await manager.findBy(MessageHidden, {
+      userId: viewerId,
+      messageId: In(quotes.map((q) => q.id)),
+    });
+    const ids = new Set(hidden.map((h) => h.messageId));
+    for (const quote of quotes.filter((q) => ids.has(q.id))) {
+      quote.excerpt = null;
+    }
+  }
   const senders = await withPhotoPrivacy(
     manager,
     dtos.flatMap((m) => (m.sender ? [m.sender] : [])),

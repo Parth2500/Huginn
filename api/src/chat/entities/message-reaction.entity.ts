@@ -2,6 +2,7 @@ import {
   Column,
   CreateDateColumn,
   Entity,
+  Index,
   JoinColumn,
   ManyToOne,
   PrimaryColumn,
@@ -11,6 +12,7 @@ import { Message } from './message.entity';
 
 /** One person's reaction to a message; choosing another emoji replaces it (product-spec.md §10). */
 @Entity('message_reaction')
+@Index('message_reaction_user', ['userId'])
 export class MessageReaction {
   @PrimaryColumn()
   messageId: number;

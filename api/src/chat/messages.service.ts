@@ -11,20 +11,31 @@ import { Message } from './entities/message.entity';
 import { MessageDto, UpdatePayload } from './chat.types';
 import { toMessageDtos } from './chat.mappers';
 import { ChatRuleError, ChatsService } from './chats.service';
+import { bytesOf, encryptionEnabled } from './mls.service';
+import { EncryptionService } from 'src/encryption/encryption.service';
+import { MlsGroup } from 'src/encryption/mls-group.entity';
 import { can } from './group-policy';
 import { Addressed, UpdatesService } from './updates.service';
 
 export const MAX_MESSAGE_LENGTH = 2000;
+/** Room for the longest message in any script, a quote and MLS's own bytes. */
+const MAX_CIPHERTEXT_BYTES = 16 * 1024;
 /** How long after sending you can edit a message or delete it for everyone. */
 export const UNSEND_WINDOW_MS = 15 * 60 * 1000;
 const HISTORY_PAGE = 30;
 const UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-export interface SendInput {
+/** Plain text, or for an encrypted chat a ciphertext and the MLS epoch it was made in. */
+export interface MessageContent {
+  text?: unknown;
+  ciphertext?: unknown;
+  epoch?: unknown;
+}
+
+export interface SendInput extends MessageContent {
   senderId: number;
   clientMessageId: string;
-  text: string;
   /**
    * Exactly one of these: an existing chat, or a person (a direct chat, created on first send;
    * yourself means Notes to self).
@@ -38,7 +49,7 @@ export interface SendInput {
 export interface SendResult {
   message: MessageDto;
   chatId: number;
-  /** True when this send created the chat (a direct chat's first message). */
+  /** True for a direct chat's first message: the other person learns of the chat now. */
   createdChat: boolean;
   /** True when this clientMessageId was sent before: nothing new was stored or announced. */
   duplicate: boolean;
@@ -51,6 +62,7 @@ export class MessagesService {
     private readonly dataSource: DataSource,
     private readonly chatsService: ChatsService,
     private readonly updatesService: UpdatesService,
+    private readonly encryption: EncryptionService,
     @InjectRepository(Message) private readonly messages: Repository<Message>,
   ) {}
 
@@ -59,12 +71,7 @@ export class MessagesService {
    * with the same clientMessageId returns the original message and records nothing new.
    */
   async send(input: SendInput): Promise<SendResult> {
-    const text = typeof input.text === 'string' ? input.text.trim() : '';
-    if (!text || text.length > MAX_MESSAGE_LENGTH) {
-      throw new ChatRuleError(
-        `Messages must be between 1 and ${MAX_MESSAGE_LENGTH} characters.`,
-      );
-    }
+    const content = parseContent(input);
     if (!UUID.test(input.clientMessageId ?? '')) {
       throw new ChatRuleError('Each message needs a clientMessageId (a UUID).');
     }
@@ -96,6 +103,7 @@ export class MessagesService {
         if (!Number.isInteger(input.toUserId)) {
           throw new ChatRuleError("That person couldn't be found.");
         }
+        await this.refuseNewPlainChat(manager, input.senderId, input.toUserId);
         if (input.toUserId === input.senderId) {
           // Writing to yourself: Notes to self.
           const own = await this.chatsService.findOrCreateSelf(
@@ -129,6 +137,14 @@ export class MessagesService {
         throw new ChatRuleError("You're not a member of that chat.");
       }
       const direct = await this.checkMaySend(manager, chatId, input.senderId);
+      const encrypted = await this.checkContent(manager, chatId, content);
+      // Making an encrypted chat told the other person nothing yet; its first message does.
+      createdChat ||=
+        encrypted &&
+        !(await manager.exists(Message, { where: { chatId, kind: 'text' } }));
+      if (encrypted && createdChat) {
+        await this.chatsService.skipRequests(manager, chatId, input.senderId);
+      }
       // In a direct chat, people who blocked the sender get nothing: the message is stored (the
       // sender keeps their copy, with one tick) but hidden for them and never delivered.
       const blockers = direct
@@ -148,7 +164,8 @@ export class MessagesService {
           senderId: input.senderId,
           clientMessageId: input.clientMessageId,
           kind: 'text',
-          body: text,
+          body: content.text,
+          ciphertext: content.ciphertext,
           replyToMessageId: replyTo,
         }),
       );
@@ -269,6 +286,66 @@ export class MessagesService {
         updates,
       };
     });
+  }
+
+  /**
+   * Once encryption is on, two people who both have keys can't start a plain chat, whatever the
+   * client asks: an old app or a bug must not quietly skip encryption. Someone who was blocked is
+   * let through, because they are told the other person has no devices.
+   */
+  private async refuseNewPlainChat(
+    manager: EntityManager,
+    senderId: number,
+    otherId: number,
+  ) {
+    if (!encryptionEnabled()) {
+      return;
+    }
+    const devices = await this.encryption.liveDevices(
+      senderId,
+      [senderId, otherId],
+      manager,
+    );
+    if (
+      ![senderId, otherId].every((id) => devices.some((d) => d.userId === id))
+    ) {
+      return;
+    }
+    const key =
+      senderId === otherId
+        ? `${senderId}`
+        : [senderId, otherId].sort((a, b) => a - b).join(':');
+    if (!(await manager.exists(Chat, { where: { directKey: key } }))) {
+      throw new ChatRuleError(
+        'New chats with this person are encrypted. Update Huginn to start one.',
+        'encrypt',
+      );
+    }
+  }
+
+  /** An encrypted chat takes only ciphertext, from its current epoch; any other chat only text. */
+  private async checkContent(
+    manager: EntityManager,
+    chatId: number,
+    content: { text: string | null; ciphertext: Buffer | null; epoch: unknown },
+  ): Promise<boolean> {
+    const group = await manager.findOneBy(MlsGroup, { chatId });
+    if (group && !content.ciphertext) {
+      throw new ChatRuleError(
+        'This chat is encrypted. Update Huginn to write here.',
+        'encrypt',
+      );
+    }
+    if (!group && content.ciphertext) {
+      throw new ChatRuleError("This chat isn't encrypted.");
+    }
+    if (group && content.epoch !== group.epoch) {
+      throw new ChatRuleError(
+        'The keys of this chat changed. Try again.',
+        'epoch',
+      );
+    }
+    return !!group;
   }
 
   /**
@@ -409,14 +486,9 @@ export class MessagesService {
   async edit(
     userId: number,
     messageId: number,
-    text: unknown,
+    input: MessageContent,
   ): Promise<{ message: MessageDto; updates: Addressed[] }> {
-    const body = typeof text === 'string' ? text.trim() : '';
-    if (!body || body.length > MAX_MESSAGE_LENGTH) {
-      throw new ChatRuleError(
-        `Messages must be between 1 and ${MAX_MESSAGE_LENGTH} characters.`,
-      );
-    }
+    const content = parseContent(input);
     return this.dataSource.transaction(async (manager) => {
       const message = await manager.findOne(Message, {
         where: { id: messageId },
@@ -437,11 +509,27 @@ export class MessagesService {
           'You can edit a message only within 15 minutes of sending it.',
         );
       }
-      if (body !== message.body) {
+      // The same lock as sending and commits, so the epoch can't change underneath.
+      await this.chatsService.lockChats(manager, [message.chatId]);
+      const [current] = await manager.find(Message, {
+        where: { id: messageId },
+        select: { id: true, body: true, ciphertext: true },
+      });
+      // Announced twice, an encrypted edit couldn't be decrypted the second time.
+      const changed = content.ciphertext
+        ? !current.ciphertext?.equals(content.ciphertext)
+        : content.text !== current.body;
+      const encrypted =
+        changed && (await this.checkContent(manager, message.chatId, content));
+      if (changed) {
         await manager.update(
           Message,
           { id: messageId },
-          { body, editedAt: new Date() },
+          {
+            body: content.text,
+            ciphertext: content.ciphertext,
+            editedAt: new Date(),
+          },
         );
       }
       const [edited] = await toMessageDtos(manager, [
@@ -450,23 +538,39 @@ export class MessagesService {
           relations: { sender: true, replyTo: true },
         }),
       ]);
-      const memberIds = await this.chatsService.activeMemberIds(
-        message.chatId,
-        manager,
-      );
-      const updates =
-        body === message.body
-          ? []
-          : await this.updatesService.append(
-              manager,
-              memberIds.map((id) => ({
-                userId: id,
-                payload: {
-                  type: 'message.edited' as const,
-                  data: { message: edited },
-                },
-              })),
-            );
+      // Encrypted edits also go out while the chat is a request: they have to be decrypted in turn
+      // and can't be loaded later.
+      const everyone = encrypted
+        ? await this.chatsService.recipientIds(message.chatId, manager)
+        : await this.chatsService.activeMemberIds(message.chatId, manager);
+      // Like sending: in a direct chat, someone who blocked the sender never gets the new words.
+      const blockers =
+        changed &&
+        (await manager.existsBy(Chat, { id: message.chatId, kind: 'direct' }))
+          ? await this.chatsService.blockersOf(manager, userId, everyone)
+          : new Set<number>();
+      if (blockers.size > 0) {
+        await manager
+          .createQueryBuilder()
+          .insert()
+          .into(MessageHidden)
+          .values([...blockers].map((id) => ({ userId: id, messageId })))
+          .orIgnore()
+          .execute();
+      }
+      const memberIds = everyone.filter((id) => !blockers.has(id));
+      const updates = !changed
+        ? []
+        : await this.updatesService.append(
+            manager,
+            memberIds.map((id) => ({
+              userId: id,
+              payload: {
+                type: 'message.edited' as const,
+                data: { message: edited },
+              },
+            })),
+          );
       return { message: edited, updates };
     });
   }
@@ -556,7 +660,12 @@ export class MessagesService {
           Message,
           { id: In(fresh.map((m) => m.id)) },
           // The content goes; the row stays as the tombstone.
-          { deletedForAllAt: new Date(now), deletedById: userId, body: '' },
+          {
+            deletedForAllAt: new Date(now),
+            deletedById: userId,
+            body: '',
+            ciphertext: null,
+          },
         );
         await manager.delete(MessageReaction, {
           messageId: In(fresh.map((m) => m.id)),
@@ -629,4 +738,24 @@ export class MessagesService {
       return { updates: await this.updatesService.append(manager, receipts) };
     });
   }
+}
+
+function parseContent({ text, ciphertext, epoch }: MessageContent) {
+  if (ciphertext !== undefined && ciphertext !== null) {
+    if (text !== undefined && text !== null) {
+      throw new ChatRuleError('Send either text or a ciphertext, not both.');
+    }
+    return {
+      text: null,
+      ciphertext: bytesOf(ciphertext, MAX_CIPHERTEXT_BYTES, 'message'),
+      epoch,
+    };
+  }
+  const body = typeof text === 'string' ? text.trim() : '';
+  if (!body || body.length > MAX_MESSAGE_LENGTH) {
+    throw new ChatRuleError(
+      `Messages must be between 1 and ${MAX_MESSAGE_LENGTH} characters.`,
+    );
+  }
+  return { text: body, ciphertext: null, epoch };
 }

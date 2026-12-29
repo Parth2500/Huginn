@@ -50,8 +50,10 @@ export interface MessageDto {
   clientMessageId: string | null;
   sender: IPublicUser | null;
   kind: MessageKind;
-  /** Null once deleted for everyone, and for system messages. */
+  /** Null once deleted for everyone, for system messages, and in encrypted chats. */
   text: string | null;
+  /** Encrypted chats: the MLS message in base64, for the devices to decrypt. */
+  ciphertext: string | null;
   /** Set on system messages only. */
   system: SystemEvent | null;
   replyTo: {
@@ -104,6 +106,8 @@ export interface ChatSummary {
   lastMessage: MessageDto | null;
   unreadCount: number;
   me: MyChatState;
+  /** Set when the chat is encrypted: its MLS group and that group's current epoch. */
+  mls: { groupId: string; epoch: number } | null;
   /** How far every other member has received and read: your ticks (architecture.md §6). */
   receipts: Receipts;
   policies: {
@@ -177,11 +181,25 @@ export type UpdatePayload =
       data: { chatId: number; messageId: number; reactions: ReactionDto[] };
     }
   /** Deleted for me: only your own devices hear it. */
-  | { type: 'message.hidden'; data: { chatId: number; messageIds: number[] } };
+  | { type: 'message.hidden'; data: { chatId: number; messageIds: number[] } }
+  /** These devices of yours were added to an encrypted chat: get the welcome (`mls.welcomes`). */
+  | { type: 'mls.welcome'; data: { chatId: number; deviceIds: number[] } }
+  /** An encrypted chat moved on from `epoch`. The device that made the commit hears it too. */
+  | {
+      type: 'mls.commit';
+      data: {
+        chatId: number;
+        epoch: number;
+        deviceId: number;
+        requestId: string;
+        commit: string;
+      };
+    };
 
 export type UpdateDto = UpdatePayload & { seq: number };
 
-export type Ack<T> = ({ ok: true } & T) | { ok: false; error: string };
+export type Ack<T> =
+  ({ ok: true } & T) | { ok: false; error: string; code?: string };
 
 /** Who may see a person's last seen and photo, and who may add them to groups. */
 export interface Privacy {
