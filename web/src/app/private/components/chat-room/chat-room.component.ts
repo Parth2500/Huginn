@@ -29,9 +29,19 @@ import { IconComponent } from '../../../shared/icon/icon.component';
 import { InitialsPipe, TonePipe } from '../../../shared/pipes/avatar.pipes';
 import { DisplayNamePipe } from '../../../shared/pipes/display-name.pipe';
 import { DevicePrefs } from 'src/app/core/device-prefs.service';
+import { Encryption } from '../../encryption/encryption.service';
 import { keepPresence, watchPresence } from '../../helpers/presence';
 import { IS_MAC } from '../../helpers/shortcuts';
-import { chatPartner, chatTitle, composerNotice, draftTarget, isRequest, personName, systemText } from '../../helpers/chat-display';
+import {
+  chatPartner,
+  chatTitle,
+  composerNotice,
+  draftTarget,
+  isRequest,
+  messageWords,
+  personName,
+  systemText,
+} from '../../helpers/chat-display';
 import { RequestActionsComponent } from '../request-actions/request-actions.component';
 import { GroupInfoComponent } from '../group-info/group-info.component';
 import { CallsService } from '../../services/calls.service';
@@ -103,6 +113,7 @@ export type StreamRow =
   ],
 })
 export class ChatRoomComponent implements AfterViewInit {
+  private readonly encryption = inject(Encryption);
   private chatService = inject(ChatService);
   readonly calls = inject(CallsService);
   private messagesStore = inject(MessagesStore);
@@ -430,6 +441,14 @@ export class ChatRoomComponent implements AfterViewInit {
 
   // ---- Reply, edit and the message menu -------------------------------------------------------
 
+  readonly words = messageWords;
+
+  /** Said only where new chats are encrypted: there, one that isn't may come as a surprise. */
+  readonly unencrypted = computed(() => {
+    const chat = this.chat();
+    return this.encryption.encryptNew() && chat.id !== undefined && !chat.mls;
+  });
+
   /** Your own text message, stored, and under 15 minutes old. */
   canEdit(message: ShownMessage): boolean {
     return (
@@ -437,6 +456,7 @@ export class ChatRoomComponent implements AfterViewInit {
       message.id !== undefined &&
       message.kind !== 'system' &&
       !message.deleted &&
+      message.text !== null &&
       message.sender?.Id === this.me().Id &&
       Date.now() - Date.parse(message.createdAt) <= UNSEND_WINDOW_MS
     );

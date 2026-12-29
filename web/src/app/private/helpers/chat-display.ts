@@ -9,6 +9,26 @@ export function plainText(text: string): string {
   return richText.transform(text).map((part) => part.text).join('');
 }
 
+export const UNREADABLE = "Couldn't decrypt this message";
+
+/** An encrypted message this browser has no words for. */
+export const isUnreadable = (message: Pick<ChatMessage, 'ciphertext'>) => message.ciphertext != null;
+
+/**
+ * `message`, with the words this device already shows for it if it came without. An answer from the
+ * server can overtake the update that decrypts what's in it.
+ */
+export function keepWords(message: ChatMessage, known: ChatMessage | null | undefined): ChatMessage {
+  return known?.id === message.id && isUnreadable(message) && !message.deleted && known.text !== null
+    ? { ...message, text: known.text, replyTo: known.replyTo, ciphertext: null }
+    : message;
+}
+
+/** What a message says, on one line and without formatting markers. */
+export function messageWords(message: Pick<ChatMessage, 'text' | 'ciphertext'>): string {
+  return isUnreadable(message) ? UNREADABLE : plainText(message.text ?? '');
+}
+
 /** The other person in a direct chat, or undefined for a group. */
 export function chatPartner(chat: OpenChat | undefined | null, me: IUser): IUser | undefined {
   if (!chat || chat.kind !== 'direct') {

@@ -7,7 +7,7 @@ import {
   output,
   signal,
 } from '@angular/core';
-import { plainText } from '../../helpers/chat-display';
+import { isUnreadable, plainText, UNREADABLE } from '../../helpers/chat-display';
 import { SearchQuery, markParts } from '../../helpers/message-search';
 import { IUser } from 'src/app/models/user.interface';
 import { MessageStatus, ShownMessage } from 'src/app/models/chat.interface';
@@ -80,6 +80,8 @@ export class ChatMessageComponent {
   readonly find = input<SearchQuery | null>(null);
   readonly found = input(false);
   readonly parts = computed(() => markParts(richText.transform(this.message().text), this.find()));
+  readonly unreadable = computed(() => isUnreadable(this.message()));
+  readonly unreadableText = UNREADABLE;
   readonly reply = output<void>();
   readonly edit = output<void>();
   readonly copy = output<void>();
@@ -91,7 +93,10 @@ export class ChatMessageComponent {
   /** A quoted message's words, without formatting markers. */
   readonly quoteText = computed(() => {
     const quote = this.message().replyTo;
-    return quote?.excerpt != null ? plainText(quote.excerpt) : 'Deleted message';
+    if (quote?.excerpt != null) {
+      return plainText(quote.excerpt);
+    }
+    return this.unreadable() ? 'Message' : 'Deleted message';
   });
 
   choose(action: 'reply' | 'edit' | 'copy' | 'select' | 'remove' | 'info') {

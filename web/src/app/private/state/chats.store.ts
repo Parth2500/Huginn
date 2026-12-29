@@ -1,7 +1,16 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { Chat, ChatCursor, ChatMessage, MyChatState } from 'src/app/models/chat.interface';
 import { IUser } from 'src/app/models/user.interface';
-import { byActivity, byListOrder, isHidden, isMuted, isRequest, withUpdatedUser } from '../helpers/chat-display';
+import {
+  byActivity,
+  byListOrder,
+  isHidden,
+  isMuted,
+  isRequest,
+  isUnreadable,
+  keepWords,
+  withUpdatedUser,
+} from '../helpers/chat-display';
 import { LocalDb } from './local-db';
 
 /** How long a chat that arrived live keeps its highlight. */
@@ -93,6 +102,16 @@ export class ChatsStore {
   }
 
   upsert(chats: Chat[], options: { fresh?: boolean } = {}) {
+    this.put(
+      chats.map((chat) => {
+        const last = chat.lastMessage;
+        return last ? { ...chat, lastMessage: keepWords(last, this.get(chat.id)?.lastMessage) } : chat;
+      }),
+      options,
+    );
+  }
+
+  private put(chats: Chat[], options: { fresh?: boolean } = {}) {
     if (chats.length === 0) {
       return;
     }
@@ -150,7 +169,12 @@ export class ChatsStore {
     if (!chat) {
       return false;
     }
-    if (chat.lastMessage && chat.lastMessage.id >= message.id) {
+    const last = chat.lastMessage;
+    if (last?.id === message.id && isUnreadable(last) && !isUnreadable(message)) {
+      this.put([{ ...chat, lastMessage: message }]);
+      return true;
+    }
+    if (last && last.id >= message.id) {
       return true; // already applied (the ack and the update both carry it)
     }
     this.upsert([
@@ -185,7 +209,8 @@ export class ChatsStore {
   applyChanged(message: ChatMessage) {
     const chat = this.get(message.chatId);
     if (chat?.lastMessage?.id === message.id) {
-      this.upsert([{ ...chat, lastMessage: message }]);
+      // As it is: an edit that can't be read mustn't keep the old words.
+      this.put([{ ...chat, lastMessage: message }]);
     }
   }
 

@@ -1,6 +1,7 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { Subject, debounceTime } from 'rxjs';
 import {
+  Ack,
   Chat,
   ChatCursor,
   ChatMessage,
@@ -17,9 +18,10 @@ import {
 } from 'src/app/models/chat.interface';
 import { IUser } from 'src/app/models/user.interface';
 import { DevicePrefs } from 'src/app/core/device-prefs.service';
+import { CantSend, Encryption, Sealed } from '../encryption/encryption.service';
 import { isRequest } from '../helpers/chat-display';
 import { ChatsStore } from '../state/chats.store';
-import { LocalDb } from '../state/local-db';
+import { LocalDb, OutboxEntry } from '../state/local-db';
 import { MessagesStore } from '../state/messages.store';
 import { DraftsStore } from '../state/drafts.store';
 import { OutboxStore } from '../state/outbox.store';
@@ -28,6 +30,13 @@ import { PresenceWatches } from './presence-watches';
 
 export type ConnectionState = 'connecting' | 'online' | 'offline';
 
+const OFFLINE = "You're offline. Try again when the connection is back.";
+/** As the server cuts them. */
+const PREVIEW_LENGTH = 120;
+/** Wait before going through the updates again after one couldn't be worked through. */
+const RESYNC_MS = 5000;
+/** How often to encrypt a message again because the chat's keys changed meanwhile. */
+const SEND_TRIES = 3;
 /** Wait before retrying a send the server didn't acknowledge. */
 const RETRY_MS = 3000;
 /** Delivered receipts go out at most this often, one per chat (architecture.md §6). */
@@ -36,6 +45,13 @@ const DELIVERED_BATCH_MS = 300;
 const WATCH_BATCH_MS = 50;
 /** As many people as the server lets one connection watch. */
 const MAX_WATCHED = 500;
+
+interface Hello {
+  protocol: number;
+  seq: number;
+  /** Whether new chats are encrypted; missing on servers that can't encrypt. */
+  encryption?: boolean;
+}
 
 interface Presence {
   userId: number;
@@ -51,6 +67,8 @@ interface Presence {
  *   update it applied (`sync`), or reloads the chat list when this device has nothing yet or
  *   fell too far behind.
  * - Live `update`s apply in sequence order. A gap (a missed update) triggers a catch-up first.
+ * - Updates are worked through one at a time (`inFeed`): encrypted ones have to be decrypted in
+ *   order, and each only once.
  * - Sends go through the outbox and are retried until acknowledged; the server stores each
  *   clientMessageId once, so retries are safe.
  */
@@ -64,6 +82,7 @@ export class ChatService {
   private readonly drafts = inject(DraftsStore);
   private readonly prefs = inject(DevicePrefs);
   private readonly watches = inject(PresenceWatches);
+  private readonly encryption = inject(Encryption);
 
   readonly connection = signal<ConnectionState>('connecting');
   /** Who is online, of the people on screen (see `PresenceWatches`). */
@@ -97,8 +116,9 @@ export class ChatService {
 
   private me: IUser | null = null;
   private seq = 0;
-  private catchingUp: Promise<void> | null = null;
-  private buffered: Update[] = [];
+  /** What happens to the updates, one thing after the other. */
+  private feed: Promise<unknown> = Promise.resolve();
+  private resyncTimer: ReturnType<typeof setTimeout> | undefined;
   private flushing = false;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   /** The chat on screen: its messages don't count as unread while the tab is visible. */
@@ -116,8 +136,8 @@ export class ChatService {
     socket.on('disconnect', () => this.connection.set('offline'));
     socket.on('connect_error', () => this.connection.set('offline'));
     socket.ioSocket.io.on('reconnect_attempt', () => this.connection.set('connecting'));
-    socket.on('hello', (hello: { protocol: number; seq: number }) => void this.onHello(hello));
-    socket.on('update', (update: Update) => void this.onUpdate(update));
+    socket.on('hello', (hello: Hello) => void this.onHello(hello));
+    socket.on('update', (update: Update) => void this.inFeed(() => this.onUpdate(update)));
     socket.on('unauthorized', ({ message }: { message: string }) => this.unauthorized.next(message));
     socket.on('typing', (event: TypingEvent) => this.typing.next(event));
     socket.on('userUpdated', (user: IUser) => this.onUserUpdated(user));
@@ -142,6 +162,7 @@ export class ChatService {
     this.started = true;
     this.me = me;
     this.db.open(me.Id!);
+    this.encryption.start(me.Id!);
     const [chats, outbox, seq, drafts, requestsSeen] = await Promise.all([
       this.db.getChats(),
       this.db.getOutbox(),
@@ -165,8 +186,9 @@ export class ChatService {
     this.me = null;
     this.socket.disconnect();
     clearTimeout(this.retryTimer);
-    this.catchingUp = null;
-    this.buffered = [];
+    clearTimeout(this.resyncTimer);
+    this.feed = Promise.resolve(); // what is still in it notices that nobody is signed in
+    this.encryption.stop();
     this.viewingChatId = undefined;
     this.chats.reset();
     this.messages.clear();
@@ -203,7 +225,7 @@ export class ChatService {
     });
     if (!result.ok) {
       return result.error === 'offline'
-        ? "You're offline. Try again when the connection is back."
+        ? OFFLINE
         : result.error;
     }
     for (const { chatId, me, unreadCount } of result.results) {
@@ -231,7 +253,7 @@ export class ChatService {
     if (!result.ok) {
       this.chats.applyPinOrder(before);
       return result.error === 'offline'
-        ? "You're offline. Try again when the connection is back."
+        ? OFFLINE
         : result.error;
     }
     for (const { chatId, me, unreadCount } of result.results) {
@@ -249,7 +271,7 @@ export class ChatService {
     const result = await this.socket.request('message.delete', { messageIds, scope });
     if (!result.ok) {
       return result.error === 'offline'
-        ? "You're offline. Try again when the connection is back."
+        ? OFFLINE
         : result.error;
     }
     if (scope === 'me') {
@@ -268,7 +290,7 @@ export class ChatService {
     const result = await this.socket.request<{ settings: Settings }>('settings.update', change);
     if (!result.ok) {
       return result.error === 'offline'
-        ? "You're offline. Try again when the connection is back."
+        ? OFFLINE
         : result.error;
     }
     this.applySettings(result.settings);
@@ -277,14 +299,22 @@ export class ChatService {
 
   /** Edits your own message (`message.edit`). Returns null, or why it couldn't be edited. */
   async editMessage(messageId: number, text: string): Promise<string | null> {
-    const result = await this.socket.request<{ message: ChatMessage }>('message.edit', { messageId, text });
-    if (!result.ok) {
-      return result.error === 'offline'
-        ? "You're offline. Try again when the connection is back."
-        : result.error;
+    const old = await this.db.getMessage(messageId);
+    const chat = old && this.chats.get(old.chatId);
+    let result: Ack<{ message: ChatMessage }>;
+    try {
+      result = await this.transmit('message.edit', chat, { messageId }, { text }, () =>
+        this.encryption.sealEdit(chat!, old!, text),
+      );
+    } catch (error) {
+      return error instanceof CantSend ? error.message : "Couldn't save the change. Try again.";
     }
-    this.messages.replace(result.message);
-    this.chats.applyChanged(result.message);
+    if (!result.ok) {
+      return result.error === 'offline' ? OFFLINE : result.error;
+    }
+    const [message] = await this.encryption.reveal([result.message]);
+    this.messages.replace(message);
+    this.chats.applyChanged(message);
     return null;
   }
 
@@ -339,7 +369,7 @@ export class ChatService {
       { folder: 'requests', ...(before ? { before } : {}) },
     );
     if (page.ok) {
-      this.chats.appendRequests(page.chats, page.next);
+      this.chats.appendRequests(await this.encryption.revealChats(page.chats), page.next);
       this.reportUndelivered(page.chats);
     }
     return page.ok;
@@ -366,7 +396,7 @@ export class ChatService {
     const result = await this.socket.request(on ? 'user.block' : 'user.unblock', { userId });
     if (!result.ok) {
       return result.error === 'offline'
-        ? "You're offline. Try again when the connection is back."
+        ? OFFLINE
         : result.error;
     }
     await this.loadBlocked();
@@ -438,7 +468,7 @@ export class ChatService {
       { folder: 'archived', ...(before ? { before } : {}) },
     );
     if (page.ok) {
-      this.chats.appendArchived(page.chats, page.next);
+      this.chats.appendArchived(await this.encryption.revealChats(page.chats), page.next);
     }
   }
 
@@ -452,7 +482,7 @@ export class ChatService {
       { before },
     );
     if (page.ok) {
-      this.chats.append(page.chats, page.next);
+      this.chats.append(await this.encryption.revealChats(page.chats), page.next);
     }
   }
 
@@ -470,10 +500,12 @@ export class ChatService {
       this.reportFailure(result.error, "Couldn't open that chat.");
       return null;
     }
-    if (result.chat) {
-      this.chats.upsert([result.chat]);
+    if (!result.chat) {
+      return { partner: result.partner, chat: null };
     }
-    return { partner: result.partner, chat: result.chat };
+    const [chat] = await this.encryption.revealChats([result.chat]);
+    this.chats.upsert([chat]);
+    return { partner: result.partner, chat };
   }
 
   /** Makes sure a chat is on this device, such as a group found by search but not loaded yet. */
@@ -505,7 +537,7 @@ export class ChatService {
       return null;
     }
     return result.error === 'offline'
-      ? "You're offline. Try again when the connection is back."
+      ? OFFLINE
       : result.error;
   }
 
@@ -533,7 +565,7 @@ export class ChatService {
       { chatId, before: oldest },
     );
     if (page.ok) {
-      this.messages.applyOlder(chatId, page.messages, page.hasMore);
+      this.messages.applyOlder(chatId, await this.encryption.reveal(page.messages), page.hasMore);
     }
     return page.ok;
   }
@@ -579,61 +611,89 @@ export class ChatService {
 
   // ---- Sync ----------------------------------------------------------------------------------
 
-  private async onHello(hello: { protocol: number; seq: number }) {
+  private async onHello(hello: Hello) {
     if (hello.protocol !== PROTOCOL_VERSION) {
       this.notices.next({
         kind: 'error',
         text: 'Huginn was updated. Reload the page to keep chatting.',
       });
     }
-    await this.catchUp(hello.seq);
+    clearTimeout(this.resyncTimer);
+    this.encryption.disconnected();
+    this.encryption.encryptNew.set(!!hello.encryption);
+    await this.inFeed(() => this.catchUp(hello.seq));
     this.connection.set('online');
     this.rewatch(); // the server starts every connection with nobody
     this.reportUndelivered();
     void this.loadSettings();
     void this.loadFolders();
     void this.loadBlocked();
+    if (hello.encryption !== undefined) {
+      // Plain chats don't wait for this. An encrypted message does, because it comes after it.
+      void this.inFeed(() => this.encryption.settle(() => this.catchUp()));
+    }
     void this.flushOutbox();
     await this.refreshOpenChat();
   }
 
-  private onUpdate(update: Update) {
-    if (this.catchingUp) {
-      this.buffered.push(update);
-      return;
-    }
-    if (update.seq <= this.seq) {
-      return; // already applied
-    }
+  /**
+   * Runs `work` once everything before it is done, unless this person has signed out by then. If it
+   * fails, the connection or the disk is in trouble: the updates are gone through again later.
+   */
+  private inFeed(work: () => Promise<void>): Promise<void> {
+    const me = this.me;
+    const run = this.feed.then(async () => {
+      if (!me || this.me?.Id !== me.Id) {
+        return;
+      }
+      try {
+        await work();
+      } catch (error) {
+        console.warn('Updates will be tried again', error);
+        clearTimeout(this.resyncTimer);
+        this.resyncTimer = setTimeout(() => void this.inFeed(() => this.catchUp()), RESYNC_MS);
+      }
+    });
+    this.feed = run;
+    return run;
+  }
+
+  private async onUpdate(update: Update) {
     if (update.seq > this.seq + 1) {
-      // Missed something in between: catch up, then this one applies from the buffer.
-      this.buffered.push(update);
-      void this.catchUp();
-      return;
+      // Missed something in between: this fetches it, and this update with it.
+      await this.catchUp();
     }
-    this.apply(update, true);
+    if (update.seq === this.seq + 1) {
+      await this.process(update, true);
+    }
+  }
+
+  /** Works through one update, the next in line. */
+  private async process(update: Update, live: boolean) {
+    const me = this.me;
+    if (update.type !== 'receipt' && update.type !== 'chat.state') {
+      await this.encryption.prepare(update);
+      update = await this.encryption.revealUpdate(update);
+      if (this.me?.Id !== me?.Id) {
+        return; // signed out meanwhile
+      }
+    }
+    this.apply(update, live);
     this.setSeq(update.seq);
   }
 
-  /** Brings this device up to date. Concurrent calls share one run. */
-  private catchUp(serverSeq?: number): Promise<void> {
-    if (!this.catchingUp) {
-      this.catchingUp = this.runCatchUp(serverSeq).finally(() => {
-        this.catchingUp = null;
-        const pending = this.buffered.sort((a, b) => a.seq - b.seq);
-        this.buffered = [];
-        pending.forEach((update) => this.onUpdate(update));
-      });
-    }
-    return this.catchingUp;
-  }
-
-  private async runCatchUp(serverSeq?: number) {
+  /** Brings this device up to date. Only from the feed. */
+  private async catchUp(serverSeq?: number) {
     const me = this.me;
-    const cached = this.chats.loaded();
-    if (!cached || this.seq === 0) {
+    // Behind what we have means the server was restored from a backup: start over.
+    if (!this.chats.loaded() || this.seq === 0 || (serverSeq !== undefined && serverSeq < this.seq)) {
       await this.reload(serverSeq);
       return;
+    }
+    const from = await this.encryption.recoverFrom();
+    if (from !== null) {
+      this.setSeq(Math.min(this.seq, from - 1));
+      await this.db.forgetSkippedSeq();
     }
     for (;;) {
       const result = await this.socket.request<{
@@ -651,8 +711,10 @@ export class ChatService {
       }
       for (const update of result.updates) {
         if (update.seq > this.seq) {
-          this.apply(update, false);
-          this.setSeq(update.seq);
+          await this.process(update, false);
+        }
+        if (this.me !== me) {
+          return;
         }
       }
       if (!result.hasMore) {
@@ -678,9 +740,14 @@ export class ChatService {
     if (!page.ok || this.me !== me) {
       return;
     }
+    const chats = await this.encryption.revealChats(page.chats);
+    if (this.me !== me) {
+      return;
+    }
     this.messages.clear();
-    this.chats.replace(page.chats, page.next);
+    this.chats.replace(chats, page.next);
     if (seq !== undefined) {
+      await this.encryption.startedAt(seq);
       this.setSeq(seq);
     }
   }
@@ -744,6 +811,9 @@ export class ChatService {
         this.chats.applyChanged(update.data.message);
         return;
       }
+      case 'mls.welcome':
+      case 'mls.commit':
+        return; // `Encryption` has done what they ask for
       case 'message.hidden': {
         this.applyHidden(update.data.chatId, update.data.messageIds);
         return;
@@ -843,8 +913,9 @@ export class ChatService {
   private async fetchChat(chatId: number, fresh = true): Promise<string | null> {
     const result = await this.socket.request<{ chat: Chat }>('chat.get', { chatId });
     if (result.ok) {
-      this.chats.upsert([result.chat], { fresh });
-      this.outboxFollows(result.chat);
+      const [chat] = await this.encryption.revealChats([result.chat]);
+      this.chats.upsert([chat], { fresh });
+      this.outboxFollows(chat);
     }
     return result.ok ? null : result.error;
   }
@@ -859,8 +930,9 @@ export class ChatService {
       'chat.open',
       { chatId },
     );
+    const messages = page.ok ? await this.encryption.reveal(page.messages) : [];
     if (page.ok && this.viewingChatId === chatId) {
-      this.messages.applyLatest(chatId, page.messages, page.hasMore);
+      this.messages.applyLatest(chatId, messages, page.hasMore);
       if (document.visibilityState === 'visible') {
         this.markRead(chatId);
       }
@@ -871,7 +943,8 @@ export class ChatService {
 
   /** Sends queued messages one at a time, oldest first, so they're stored in order. */
   private async flushOutbox() {
-    if (this.flushing || this.catchingUp || !this.socket.ioSocket.connected) {
+    // Until it's online, `onHello` is still catching up, and does this when it's done.
+    if (this.flushing || this.connection() !== 'online' || !this.socket.ioSocket.connected) {
       return;
     }
     this.flushing = true;
@@ -882,10 +955,20 @@ export class ChatService {
         if (!entry || !this.me) {
           return;
         }
-        const result = await this.socket.request<{ message: ChatMessage; chatId: number }>(
-          'message.send',
-          entry,
-        );
+        let result: Ack<{ message: ChatMessage; chatId: number }>;
+        try {
+          if (await this.startsEncrypted(entry)) {
+            continue; // the entry goes to the new chat now
+          }
+          result = await this.sendEntry(entry);
+        } catch (error) {
+          if (error instanceof CantSend) {
+            this.outbox.fail(entry.clientMessageId, error.message);
+            continue;
+          }
+          console.warn('A message will be sent again', error);
+          result = { ok: false, error: 'offline' };
+        }
         if (!result.ok && result.error === 'offline') {
           this.retryTimer = setTimeout(() => void this.flushOutbox(), RETRY_MS);
           return;
@@ -895,6 +978,7 @@ export class ChatService {
           this.outbox.fail(entry.clientMessageId, result.error);
           continue;
         }
+        const [message] = await this.encryption.reveal([result.message]);
         this.outbox.remove(entry.clientMessageId);
         if (entry.toUserId !== undefined) {
           this.outbox.attachToChat(entry.toUserId, result.chatId);
@@ -902,12 +986,98 @@ export class ChatService {
             await this.fetchChat(result.chatId);
           }
         }
-        this.messages.add(result.message);
-        this.chats.applyMessage(result.message, false);
+        this.messages.add(message);
+        this.chats.applyMessage(message, false);
       }
     } finally {
       this.flushing = false;
     }
+  }
+
+  /** A first message to someone: makes an encrypted chat for it, if that's how new ones are. */
+  private async startsEncrypted(entry: OutboxEntry): Promise<boolean> {
+    const { toUserId } = entry;
+    if (toUserId === undefined || !this.encryption.encryptNew()) {
+      return false;
+    }
+    const known = toUserId === this.me?.Id ? this.chats.selfChat() : this.chats.directWith(toUserId);
+    const made = known ?? (await this.awaitFeed(() => this.encryption.create(toUserId)));
+    if (!made) {
+      return false; // they have no keys: a plain chat, which says so
+    }
+    if (!known) {
+      this.chats.upsert(await this.encryption.revealChats([made]));
+    }
+    this.outbox.attachToChat(toUserId, made.id);
+    return true;
+  }
+
+  private async sendEntry(entry: OutboxEntry): Promise<Ack<{ message: ChatMessage; chatId: number }>> {
+    const { text, chatId } = entry;
+    if (chatId !== undefined && !this.chats.get(chatId)) {
+      // Whether it must be encrypted has to be known first.
+      const error = await this.fetchChat(chatId, false);
+      if (error) {
+        return { ok: false, error };
+      }
+    }
+    const chat = chatId === undefined ? undefined : this.chats.get(chatId);
+    const { clientMessageId, toUserId, replyToMessageId } = entry;
+    return this.transmit('message.send', chat, { clientMessageId, chatId, toUserId, replyToMessageId }, { text }, () =>
+      this.encryption.seal(chat!, entry),
+    );
+  }
+
+  /** Sends text the way `chat` needs it: encrypted for whoever is in it now, or plain. */
+  private async transmit<T extends object>(
+    event: string,
+    chat: Chat | undefined,
+    data: object,
+    text: { text: string },
+    seal: () => Promise<Sealed>,
+  ): Promise<Ack<T>> {
+    if (!chat?.mls) {
+      return this.socket.request<T>(event, { ...data, ...text });
+    }
+    for (let i = 0; i < SEND_TRIES; i++) {
+      const sealed = await this.awaitFeed(seal);
+      const result = await this.socket.request<T>(event, { ...data, ...sealed });
+      if (result.ok || result.code !== 'epoch') {
+        return result;
+      }
+      // The keys changed meanwhile: catch up with that, and encrypt again.
+      await this.awaitFeed(() => this.encryption.settle(() => this.catchUp()));
+    }
+    throw new Error("Couldn't encrypt this message");
+  }
+
+  /** Like `inFeed`, for work whose result or error goes to whoever asked. */
+  private awaitFeed<T>(work: () => Promise<T>): Promise<T> {
+    const run = this.feed.then(work);
+    this.feed = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  /**
+   * What a notification says about an encrypted message, worded like the server's previews. Null if
+   * it can't be read, or that takes too long.
+   */
+  async previewOf({ chatId, messageId }: Notice, within: number): Promise<string | null> {
+    const late = new Promise<null>((resolve) => setTimeout(() => resolve(null), within));
+    // Its update came before the notification, so it's in the feed or done.
+    const words = this.feed.then(async () => {
+      const message = await this.db.getMessage(messageId);
+      if (!message?.text || message.deleted) {
+        return null;
+      }
+      const text = message.text.slice(0, PREVIEW_LENGTH);
+      const group = this.chats.get(chatId)?.kind === 'group';
+      return group ? `${message.sender?.displayName || message.sender?.username}: ${text}` : text;
+    });
+    return Promise.race([words, late]);
   }
 
   /** Once a draft's chat exists, queued messages to that person go to the chat. */

@@ -1,0 +1,182 @@
+import { Browser, Page, expect, test } from '@playwright/test';
+import { Account, DESKTOP, Person, ask, bubble, chatRow, composer, join, openApp, openChatWith, reload, requestsRow, say, sendTo, sent } from './helpers';
+
+/**
+ * Encrypted one-to-one chats and Notes to self, with real keys in real browsers. The switch is off
+ * by default; encryption-on.setup.ts turns it on, after the other tests.
+ */
+
+/** The messages of the newest chat as the server has them. */
+async function onServer(page: Page): Promise<{ text: string | null; ciphertext?: string | null; kind: string }[]> {
+  const { chats } = await ask(page.request, 'chats.list', {});
+  const { messages } = await ask(page.request, 'chat.open', { chatId: chats[0].id });
+  return messages.filter((m: { kind: string }) => m.kind !== 'system');
+}
+
+/** Keys reach the server a moment after signing in; until then someone can only be written to plainly. */
+async function withKeys(person: Person) {
+  await expect
+    .poll(
+      () =>
+        person.page.evaluate(async () => {
+          const { name } = (await indexedDB.databases()).find((d) => d.name?.startsWith('huginn-'))!;
+          const done = <T>(request: IDBRequest<T>) =>
+            new Promise<T>((resolve, reject) => {
+              request.onsuccess = () => resolve(request.result);
+              request.onerror = () => reject(request.error);
+            });
+          const db = await done(indexedDB.open(name!));
+          const keys = await done(db.transaction('kv').objectStore('kv').get('keys'));
+          db.close();
+          return !!keys?.value.deviceId;
+        }),
+      { timeout: 20_000 },
+    )
+    .toBe(true);
+}
+
+async function newcomer(browser: Browser, name: string) {
+  const person = await join(browser, name, DESKTOP);
+  await withKeys(person);
+  return person;
+}
+
+/** `a` writes first, `b` accepts. */
+async function pair(browser: Browser): Promise<[Person, Person]> {
+  const [a, b] = [await newcomer(browser, 'ada'), await newcomer(browser, 'bo')];
+  await sendTo(a, b, 'first words');
+  await requestsRow(b.page).click();
+  await b.page.getByRole('button', { name: 'Show message' }).click();
+  await expect(b.page.getByText('first words')).toBeVisible();
+  await b.page.getByRole('button', { name: 'Accept', exact: true }).click();
+  await expect(composer(b.page, a)).toBeVisible();
+  return [a, b];
+}
+
+const open = (page: Page, person: Account) => chatRow(page, person).click();
+const unreadable = (page: Page) => page.locator('.bubble', { hasText: "Couldn't decrypt this message" });
+
+test('two people talk, and the server never sees a word', async ({ browser }) => {
+  const [a, b] = await pair(browser);
+  await say(b.page, a.username, 'and an answer');
+  await expect(bubble(a.page, 'and an answer')).toBeVisible();
+
+  const stored = await onServer(a.page);
+  expect(stored).toHaveLength(2);
+  for (const message of stored) {
+    expect(message.text).toBeNull();
+    expect(message.ciphertext).toBeTruthy();
+  }
+  await expect(a.page.getByText('Not encrypted')).toHaveCount(0);
+
+  // A message can be decrypted only once, so what it said has to be on the device.
+  for (const [me, other] of [[a, b], [b, a]] as const) {
+    await reload(me.page);
+    await expect(chatRow(me.page, other)).toContainText('and an answer');
+    await open(me.page, other);
+    await expect(bubble(me.page, 'first words')).toBeVisible();
+    await expect(bubble(me.page, 'and an answer')).toBeVisible();
+  }
+  await say(a.page, b.username, 'still there after a reload');
+  await expect(bubble(b.page, 'still there after a reload')).toBeVisible();
+});
+
+test('editing, replying and deleting', async ({ browser }) => {
+  const [a, b] = await pair(browser);
+
+  await say(b.page, a.username, 'a tpyo');
+  await bubble(b.page, 'a tpyo').hover();
+  await b.page.getByRole('button', { name: 'More actions' }).last().click();
+  await b.page.getByRole('menuitem', { name: 'Edit' }).click();
+  await composer(b.page, a).fill('a typo');
+  await b.page.keyboard.press('Enter');
+  for (const page of [a.page, b.page]) {
+    await expect(bubble(page, 'a typo')).toContainText('edited');
+    await expect(bubble(page, 'a tpyo')).toHaveCount(0);
+  }
+
+  await bubble(a.page, 'a typo').hover();
+  await a.page.getByRole('button', { name: 'Reply', exact: true }).last().click();
+  await say(a.page, b.username, 'no harm done');
+  await expect(bubble(b.page, 'no harm done').locator('.quote')).toContainText('a typo');
+
+  expect((await onServer(a.page)).every((m) => m.text === null)).toBe(true);
+  expect(JSON.stringify(await onServer(a.page))).not.toContain('typo');
+});
+
+test('messages sent while someone is away are there when they come back', async ({ browser }) => {
+  const [a, b] = await pair(browser);
+  await b.page.goto('about:blank');
+  for (const text of ['one', 'two', 'three']) {
+    await say(a.page, b.username, `missed ${text}`);
+  }
+  await b.page.goto('/private/dashboard');
+  await open(b.page, a);
+  await expect(b.page.locator('.bubble', { hasText: 'missed' })).toContainText(['missed one', 'missed two', 'missed three']);
+});
+
+test('two tabs share the keys', async ({ browser }) => {
+  const [a, b] = await pair(browser);
+  const second = await b.page.context().newPage();
+  await second.goto('/private/dashboard');
+  await open(second, a);
+  await expect(bubble(second, 'first words')).toBeVisible();
+
+  await say(a.page, b.username, 'to both tabs');
+  await expect(bubble(b.page, 'to both tabs')).toBeVisible();
+  await expect(bubble(second, 'to both tabs')).toBeVisible();
+
+  // Each one writes, so the keys go back and forth.
+  await say(second, a.username, 'from the second tab');
+  await say(b.page, a.username, 'from the first tab');
+  await say(second, a.username, 'and the second again');
+  for (const page of [a.page, b.page, second]) {
+    for (const text of ['from the second tab', 'from the first tab', 'and the second again']) {
+      await expect(bubble(page, text)).toBeVisible();
+    }
+    await expect(unreadable(page)).toHaveCount(0);
+  }
+  await second.close();
+  await say(a.page, b.username, 'one tab left');
+  await expect(bubble(b.page, 'one tab left')).toBeVisible();
+});
+
+test('a new device reads what comes after it, and says so about the rest', async ({ browser }) => {
+  const [a, b] = await pair(browser);
+  const laptop = await openApp(browser, b.username, DESKTOP);
+  await open(laptop, a);
+  await expect(unreadable(laptop)).toBeVisible();
+
+  // Joining is a moment's work after signing in; wait for it, or the first message is lost to it.
+  await expect(async () => {
+    await say(a.page, b.username, `hello laptop ${Date.now()}`);
+    await expect(laptop.locator('.bubble', { hasText: 'hello laptop' }).last()).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 30_000 });
+  await say(laptop, a.username, 'from the laptop');
+  await expect(bubble(a.page, 'from the laptop')).toBeVisible();
+  await expect(bubble(b.page, 'from the laptop')).toBeVisible();
+});
+
+test('Notes to self are encrypted, and reach your other devices', async ({ browser }) => {
+  const me = await newcomer(browser, 'cy');
+  await openChatWith(me.page, { username: 'Notes to self' });
+  await say(me.page, 'Notes to self', 'buy milk');
+  expect((await onServer(me.page))[0].text).toBeNull();
+  await reload(me.page);
+  await me.page.locator('.room-list .row .room', { hasText: 'Notes to self' }).click();
+  await expect(bubble(me.page, 'buy milk')).toBeVisible();
+});
+
+test('someone without keys can still be written to, and the chat says it is plain', async ({ browser }) => {
+  const a = await newcomer(browser, 'di');
+  // Signed up, but never opened the app.
+  const username = `eve${Date.now().toString(36)}`;
+  const context = await browser.newContext();
+  await context.request.post('/api/auth/register', { data: { email: `${username}@e2e.test`, username, password: 'Secret#123' } });
+  await context.close();
+
+  await sendTo(a, { username }, 'can anyone read this?');
+  await expect(a.page.getByText('Not encrypted')).toBeVisible();
+  await sent(a.page, 'can anyone read this?');
+  expect((await onServer(a.page))[0].text).toBe('can anyone read this?');
+});
