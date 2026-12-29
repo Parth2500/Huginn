@@ -45,8 +45,8 @@ After the change each lookup is a short index read.
 
 **Next, in order:**
 
-1. **Rate-limit search per user** (for example 10 requests per second) and the unauthenticated
-   username check per IP. That stops scraping and username enumeration.
+1. ~~Rate-limit search per user and the unauthenticated username check per address~~ (done:
+   architecture.md §4.4). That slows down scraping and username enumeration.
 2. **Send search to a read replica,** so it never competes with message writes.
 3. **Move search to a dedicated engine** (OpenSearch, Typesense or Meilisearch) once you have
    tens of millions of users, or want typo tolerance ("myaa" finding "maya") or relevance by
@@ -170,7 +170,8 @@ second on average. Peaks could reach 5–10 times that.
   - No runs of separators, so `a..b` can't impersonate `a.b`.
   - Reserved names are checked with separators removed, so `ad.min` is caught.
   - Uniqueness is case-insensitive, by the canonical key.
-- **Rate limits** on sign-up, search, the username check, sending and typing.
+- **Rate limits** on sign-up, search, the username check, sending and typing (done:
+  architecture.md §4.4).
 - **Block and report users**, and let people control who can message them (for example,
   contacts only).
 - **OIDC:** when the separate sign-in service connects, use its subject id as the user's

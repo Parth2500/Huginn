@@ -71,6 +71,7 @@ describe('Encryption', () => {
   let keys: FakeKeys;
   let opens: () => Promise<Keys>;
   let encryption: Encryption;
+  let answer: () => object;
 
   const arrives = async (seq: number, type: 'message.new' | 'message.edited', m: ChatMessage) => {
     const update = { seq, type, data: { message: m } } as Update;
@@ -81,12 +82,13 @@ describe('Encryption', () => {
   beforeEach(() => {
     db = new FakeDb();
     keys = new FakeKeys();
+    answer = () => ({ ok: true });
     opens = async () => keys as unknown as Keys;
     TestBed.configureTestingModule({
       providers: [
         { provide: LocalDb, useValue: db },
         { provide: HttpClient, useValue: { put: () => of({ id: 10, keyPackages: 50 }), post: () => of({}) } },
-        { provide: CustomSocketService, useValue: { request: async () => ({ ok: true }) } },
+        { provide: CustomSocketService, useValue: { request: async () => answer() } },
         { provide: ChatsStore, useValue: { get: (id: number) => (id === 9 ? chat : undefined) } },
         { provide: MessagesStore, useValue: { history: () => undefined } },
         {
@@ -174,5 +176,15 @@ describe('Encryption', () => {
     opens = async () => keys as unknown as Keys;
     expect(await encryption.recoverFrom()).toBe(4);
     expect((await arrives(4, 'message.new', m)).text).toBe('hi');
+  });
+
+  it('asks again when it was too fast for the server, and gives up a message only for a real no', async () => {
+    keys.epoch = async () => null as unknown as number; // not in the group yet
+    const m = message(5, { v: 1, text: 'hi' });
+    answer = () => ({ ok: false, error: "You're doing that too fast.", retryAfter: 9 });
+    await expect(arrives(1, 'message.new', m)).rejects.toThrow('too fast');
+    answer = () => ({ ok: false, error: 'You are not in this chat.' });
+    keys.epoch = async () => 1;
+    expect((await arrives(1, 'message.new', m)).text).toBe('hi');
   });
 });

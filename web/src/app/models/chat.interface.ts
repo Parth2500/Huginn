@@ -203,7 +203,8 @@ export type Update =
       data: { chatId: number; epoch: number; deviceId: number; requestId: string; commit: string };
     };
 
-export type Ack<T> = ({ ok: true } & T) | { ok: false; error: string; code?: string };
+/** `retryAfter` (seconds) comes with a refusal for going too fast: the same request may work then. */
+export type Ack<T> = ({ ok: true } & T) | { ok: false; error: string; code?: string; retryAfter?: number };
 
 export interface TypingEvent {
   chatId: number;

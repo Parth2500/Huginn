@@ -4,6 +4,7 @@ import { EncryptionService } from 'src/encryption/encryption.service';
 import { MlsCommit } from 'src/encryption/mls-commit.entity';
 import { MlsGroup } from 'src/encryption/mls-group.entity';
 import { MlsWelcome } from 'src/encryption/mls-welcome.entity';
+import { RateLimiter } from 'src/rate-limits/rate-limiter';
 import { User } from 'src/user/entities/user.entity';
 import { ChatSummary } from './chat.types';
 import { ChatRuleError, ChatsService } from './chats.service';
@@ -49,6 +50,7 @@ export class MlsService {
     private readonly chats: ChatsService,
     private readonly updates: UpdatesService,
     private readonly encryption: EncryptionService,
+    private readonly limiter: RateLimiter,
   ) {}
 
   /**
@@ -109,6 +111,9 @@ export class MlsService {
           chat: await this.chats.summary(userId, chat.id, manager),
           updates: [],
         };
+      }
+      if (otherId !== userId) {
+        this.limiter.take('newChat', userId);
       }
       const allowed = (
         await this.encryption.liveDevices(userId, [userId, otherId], manager)

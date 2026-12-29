@@ -17,6 +17,8 @@ export async function startApp(
   configure: (builder: TestingModuleBuilder) => TestingModuleBuilder = (b) => b,
 ): Promise<TestApp> {
   process.env.DATABASE_URL = TEST_DATABASE_URL;
+  // Every test account comes from this machine's address.
+  process.env.SIGN_UPS_PER_HOUR ??= '10000';
   const { AppModule } = await import('../src/app.module');
   const moduleRef = await configure(
     Test.createTestingModule({ imports: [AppModule] }),

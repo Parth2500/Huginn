@@ -27,6 +27,11 @@ export class CantSend extends Error {}
 /** The server said no, as opposed to not answering. */
 class Refused extends Error {}
 
+/** The same request may work after a while, so nothing may be given up for it. */
+class TooFast extends Refused {}
+
+const saidNo = (error: unknown) => error instanceof Refused && !(error instanceof TooFast);
+
 /** What is inside an encrypted message; the same as on Android (`Encryption.kt`). */
 interface Content {
   v: 1;
@@ -573,7 +578,7 @@ export class Encryption {
         });
         return;
       } catch (error) {
-        if (error instanceof Refused || (error as Error).name === 'UnusableGroup') {
+        if (saidNo(error) || (error as Error).name === 'UnusableGroup') {
           return;
         }
         if ((error as Error).name !== 'CommitRefused') {
@@ -589,7 +594,7 @@ export class Encryption {
     try {
       return await this.ask('mls.group', { chatId });
     } catch (error) {
-      if (error instanceof Refused) {
+      if (saidNo(error)) {
         return null;
       }
       throw error;
@@ -680,7 +685,10 @@ export class Encryption {
       return reply;
     }
     // Not reached, or the server stumbled: asking again may work.
-    throw reply.error === 'offline' || reply.code === 'failed' ? new Error(reply.error) : new Refused(reply.error);
+    if (reply.error === 'offline' || reply.code === 'failed') {
+      throw new Error(reply.error);
+    }
+    throw reply.retryAfter ? new TooFast(reply.error) : new Refused(reply.error);
   }
 
   /** Without an answer it may still have happened, so the very same request goes out again. */
