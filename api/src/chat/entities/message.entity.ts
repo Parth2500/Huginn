@@ -44,9 +44,13 @@ export class Message {
   @Column({ type: 'varchar', length: 10, default: 'text' })
   kind: MessageKind;
 
-  /** Plain text until Phase 2; then ciphertext moves to its own column and this is null. */
-  @Column({ type: 'text' })
-  body: string;
+  /** Null in encrypted chats, except for system messages. */
+  @Column({ type: 'text', nullable: true })
+  body: string | null;
+
+  /** Encrypted chats only: an MLS message the server can't read. */
+  @Column({ type: 'bytea', nullable: true })
+  ciphertext: Buffer | null;
 
   @Column({ type: 'int', nullable: true })
   replyToMessageId: number | null;

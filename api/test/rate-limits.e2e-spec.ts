@@ -168,7 +168,8 @@ describe('Rate limits (e2e)', () => {
       expect((await signUp('limittwo', '203.0.113.8')).status).toBe(201);
       const third = await signUp('limitthree', '203.0.113.8');
       expect(third.status).toBe(429);
-      expect(third.headers.get('retry-after')).toBe('1800');
+      // Half an hour, less the moment the first two took.
+      expect(Number(third.headers.get('retry-after'))).toBeGreaterThan(1700);
       expect(await third.json()).toMatchObject({
         message:
           'Too many sign-ups from your network. Try again in 30 minutes.',
