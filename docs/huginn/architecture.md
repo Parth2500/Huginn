@@ -233,6 +233,7 @@ Existing rooms and messages were carried over. Each group's earliest sender beca
   server announces the protocol version in `hello { protocol, seq }` on every connect.
 - Client requests use Socket.IO **acknowledgements** (callbacks). Every ack is
   `{ ok: true, ...result }` or `{ ok: false, error }`, where `error` is a sentence fit to show.
+  A refusal for going too fast adds `retryAfter`, in seconds (§4.4).
 
 ### 4.2 Client → server
 
@@ -286,6 +287,29 @@ easy to audit. Their effects reach other people as updates.
   and `userUpdated` for profile changes (it moves into `update` as `user.updated`).
 - `typing` and `presence` are **ephemeral**. They aren't logged in `update` and are never
   replayed.
+
+### 4.4 Rate limits
+
+`api/src/rate-limits/` counts what each person does. Each limit allows a burst and then a steady
+rate, set well above what a person does by hand:
+
+| What | At once | Then | Counted per |
+|---|---|---|---|
+| Any socket request | 600 | 50 a second | person |
+| `message.send` and `message.edit` | 60 | 1 a second | person |
+| `mls.commit` | 60 | 1 a second | person |
+| Starting a direct chat (a first message, or `mls.create`) | 20 | 1 every 3 minutes | person |
+| `typing` (dropped silently) | 10 | 1 a second | person |
+| Search and looking up a person (REST) | 30 | 2 a second | person |
+| Username check | 30 | 1 a second | address |
+| Sign-up | 20 | 20 an hour (`SIGN_UPS_PER_HOUR`) | address |
+
+- Over a socket limit the ack is `{ ok: false, error, retryAfter }`; over HTTP it is 429 with
+  `Retry-After`. A refused request isn't counted, so retrying never makes the wait longer.
+- Clients wait and retry by themselves when a socket wait is 5 seconds or less, so an outbox that
+  empties after a day offline only slows down. After a longer wait, or five tries, the error shows.
+- Wrong passwords have their own limit (§2.3).
+- The counts live in the API process, so they move to Redis when there is a second API server.
 
 ---
 

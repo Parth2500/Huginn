@@ -5,6 +5,7 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
@@ -271,7 +272,16 @@ class AuthClient(private val http: OkHttpClient) {
             ?.newBuilder()?.addQueryParameter("q", query)?.addQueryParameter("limit", "10")?.build() ?: return@withContext null
         val request = Request.Builder().url(url).header("Cookie", session.cookie).build()
         try {
-            http.newCall(request).execute().use { response ->
+            var response = http.newCall(request).execute()
+            // Searched too fast: wait as long as the server asks, then try again.
+            var tries = 1
+            while (response.code == 429 && tries++ < 4) {
+                val wait = response.header("Retry-After")?.toLongOrNull() ?: 1
+                response.close()
+                delay(wait * 1_000)
+                response = http.newCall(request).execute()
+            }
+            response.use {
                 if (!response.isSuccessful) return@use null
                 runCatching {
                     val body = HuginnJson.parseToJsonElement(response.body.string()).jsonObject

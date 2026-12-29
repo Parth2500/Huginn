@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { RateLimitsModule } from 'src/rate-limits/rate-limits.module';
 import { UserModule } from 'src/user/user.module';
 import { AppHandoff } from './app-handoff';
 import { AuthController } from './auth.controller';
@@ -18,6 +19,7 @@ import { UserIdentity } from './user-identity.entity';
   imports: [
     TypeOrmModule.forFeature([Session, UserIdentity, PendingSignup]),
     UserModule,
+    RateLimitsModule,
   ],
   controllers: [AuthController],
   providers: [

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, Not, Repository } from 'typeorm';
+import { RateLimiter } from 'src/rate-limits/rate-limiter';
 import { User } from 'src/user/entities/user.entity';
 import { ChatMember } from './entities/chat-member.entity';
 import { Chat } from './entities/chat.entity';
@@ -62,6 +63,7 @@ export class MessagesService {
     private readonly chatsService: ChatsService,
     private readonly updatesService: UpdatesService,
     private readonly encryption: EncryptionService,
+    private readonly limiter: RateLimiter,
     @InjectRepository(Message) private readonly messages: Repository<Message>,
   ) {}
 
@@ -123,6 +125,9 @@ export class MessagesService {
             input.senderId,
             other.Id,
           );
+          if (direct.created) {
+            this.limiter.take('newChat', input.senderId);
+          }
           chatId = direct.chat.id;
           createdChat = direct.created;
         }
