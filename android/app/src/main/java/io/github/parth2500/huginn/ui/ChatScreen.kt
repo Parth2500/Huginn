@@ -147,6 +147,7 @@ import io.github.parth2500.huginn.core.personName
 import io.github.parth2500.huginn.core.richText
 import io.github.parth2500.huginn.core.systemText
 import io.github.parth2500.huginn.core.tick
+import io.github.parth2500.huginn.core.messageText
 import io.github.parth2500.huginn.core.tombstone
 import io.github.parth2500.huginn.core.tone
 import kotlinx.coroutines.flow.map
@@ -171,6 +172,7 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
     val stored by remember(chatId) { store.messages(chatId) }.collectAsState(null)
     val status by engine.status.collectAsState()
     val hasOlder by engine.hasOlder.collectAsState()
+    val encryptNew by engine.encryptNew.collectAsState()
 
     val online by engine.online.collectAsState()
     // In a group too, for "2 of 4 others online".
@@ -263,6 +265,12 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
             },
         )
         StatusStrip(status)
+        if (encryptNew && chat != null && chat?.mls == null) {
+            Text(
+                "Not encrypted", Modifier.fillMaxWidth().padding(vertical = 4.dp), textAlign = TextAlign.Center,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium,
+            )
+        }
         val list = stored
         val current = chat
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -332,7 +340,7 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
                     },
                     banner = when {
                         edited != null -> "Editing" to plainText(edited.text.orEmpty())
-                        quoted != null -> "Replying to ${quoteName(current, quoted.sender?.id, meId)}" to plainText(quoted.text.orEmpty())
+                        quoted != null -> "Replying to ${quoteName(current, quoted.sender?.id, meId)}" to plainText(messageText(quoted))
                         else -> null
                     },
                     onCancel = { editing = null; replyingTo = null },
@@ -398,7 +406,7 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
             )
             if (!picked.deleted) {
                 if (composerNotice(current) == null) action("Reply") { editing = null; replyingTo = picked.id }
-                action("Copy text") {
+                if (picked.ciphertext == null) action("Copy text") {
                     context.getSystemService(ClipboardManager::class.java)
                         .setPrimaryClip(ClipData.newPlainText("Message", picked.text.orEmpty()))
                 }
@@ -406,7 +414,7 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
                     action("Edit") { replyingTo = null; editText = picked.text.orEmpty(); editing = picked.id }
                 }
             }
-            if (!picked.deleted) action("Forward") { forwarding = picked }
+            if (!picked.deleted && picked.ciphertext == null) action("Forward") { forwarding = picked }
             if (picked.sender?.id == meId && current.kind != "self") action("Info") { infoFor = picked }
             action("Delete") { deleting = picked }
             Spacer(Modifier.height(16.dp))
@@ -793,7 +801,7 @@ private fun Bubble(
             ) {
                 Text(quoteName(chat, quote.senderId, meId), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = ink)
                 Text(
-                    quote.excerpt?.let(::plainText) ?: "Deleted message", color = soft,
+                    quote.excerpt?.let(::plainText) ?: if (chat.mls != null) "Message" else "Deleted message", color = soft,
                     style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -801,7 +809,7 @@ private fun Bubble(
         if (message.deleted) {
             Text(tombstone(message, meId), color = soft, fontStyle = FontStyle.Italic)
         } else {
-            Formatted(message.text.orEmpty(), ink)
+            Formatted(messageText(message), ink)
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             val edited = if (message.editedAt != null && !message.deleted) " · edited" else ""

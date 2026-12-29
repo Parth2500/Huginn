@@ -10,6 +10,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.JsonArray
@@ -301,6 +302,26 @@ class AuthClient(private val http: OkHttpClient) {
             http.newCall(request).execute().close()
         } catch (_: IOException) {
         }
+    }
+
+    /** This install's place among the devices of encrypted chats. This and the next two throw when they fail. */
+    suspend fun registerEncryption(session: Session, secret: ByteArray): RegisteredDevice =
+        encryption(session, "device") { put(json { put("secret", base64Url(secret)) }) }
+
+    suspend fun uploadKeyPackages(session: Session, packages: List<ByteArray>) {
+        val list = JsonArray(packages.map { JsonPrimitive(Base64.getEncoder().encodeToString(it)) })
+        encryption<JsonElement>(session, "key-packages") { post(json { put("packages", list) }) }
+    }
+
+    /** One key package of each device of someone. */
+    suspend fun claimKeyPackages(session: Session, userId: Long): List<ClaimedDevice> =
+        encryption<JsonObject>(session, "key-packages/claim") { post(json { put("userIds", JsonArray(listOf(JsonPrimitive(userId)))) }) }
+            .getValue("devices").jsonArray.map { HuginnJson.decodeFromJsonElement(ClaimedDevice.serializer(), it) }
+
+    private suspend inline fun <reified T> encryption(session: Session, path: String, noinline build: Request.Builder.() -> Unit): T {
+        val answer = ask(url(session, "api/encryption/$path"), session.cookie, build) ?: throw IOException(OFFLINE)
+        if (!answer.ok) throw Refused(refusal(answer))
+        return HuginnJson.decodeFromString(answer.body)
     }
 
     /** Nest's `message`: one string, or a list from validation. */

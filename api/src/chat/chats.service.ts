@@ -8,6 +8,7 @@ import {
   Not,
   Repository,
 } from 'typeorm';
+import { MlsGroup } from 'src/encryption/mls-group.entity';
 import { User } from 'src/user/entities/user.entity';
 import { IUser, toPublicUser } from 'src/user/entities/user.interface';
 import { withPhotoPrivacy } from 'src/user/photo-privacy';
@@ -41,7 +42,15 @@ const MUTE_MS = { '8h': 8 * 3600_000, '1w': 7 * 24 * 3600_000 } as const;
 const MAX_GROUP_NAME = 60;
 const MAX_GROUP_DESCRIPTION = 500;
 
-export class ChatRuleError extends Error {}
+export class ChatRuleError extends Error {
+  constructor(
+    message: string,
+    /** For refusals a client acts on: `epoch` (catch up, encrypt again) or `encrypt`. */
+    readonly code?: string,
+  ) {
+    super(message);
+  }
+}
 
 /** One member's watermarks and receipts setting, for working out everyone's ticks. */
 interface WatermarkRow {
@@ -801,7 +810,16 @@ export class ChatsService {
       ).map((b) => b.blockedId),
     );
     const lastDtos = new Map(
-      (await toMessageDtos(manager, [...byId.values()])).map((m) => [m.id, m]),
+      (await toMessageDtos(manager, [...byId.values()], userId)).map((m) => [
+        m.id,
+        m,
+      ]),
+    );
+    const groups = new Map(
+      (await manager.findBy(MlsGroup, { chatId: In(chatIds) })).map((g) => [
+        g.chatId,
+        { groupId: g.groupId, epoch: g.epoch },
+      ]),
     );
     const summaries: ChatSummary[] = [];
     for (const chat of chats) {
@@ -865,6 +883,7 @@ export class ChatsService {
                 m.status === 'request',
             ),
         },
+        mls: groups.get(chat.id) ?? null,
         receipts: receiptsOf(
           watermarks.filter((w) => w.chatId === chat.id),
           userId,
@@ -990,6 +1009,21 @@ export class ChatsService {
       chat: await manager.findOneByOrFail(Chat, { directKey: key }),
       created: false,
     };
+  }
+
+  /**
+   * A first message: people who turned message requests off get the chat straight away, except
+   * from someone they blocked.
+   */
+  async skipRequests(manager: EntityManager, chatId: number, senderId: number) {
+    await manager.query(
+      `UPDATE chat_member m SET status = 'active' FROM user_settings s
+        WHERE m."chatId" = $1 AND m."userId" <> $2 AND m.status = 'request'
+          AND s."userId" = m."userId" AND s."messageRequests" = false
+          AND NOT EXISTS (SELECT 1 FROM block b
+            WHERE b."blockerId" = m."userId" AND b."blockedId" = $2)`,
+      [chatId, senderId],
+    );
   }
 
   /** Creates a group with its creator as owner, and tells every member (`chat.new`). */
@@ -1362,7 +1396,7 @@ export class ChatsService {
   }
 
   /** Whether two people are in an active chat together (they are contacts). */
-  private async sharesChat(manager: EntityManager, a: number, b: number) {
+  async sharesChat(manager: EntityManager, a: number, b: number) {
     const rows: unknown[] = await manager.query(
       `SELECT 1 FROM chat_member x JOIN chat_member y ON y."chatId" = x."chatId"
         WHERE x."userId" = $1 AND y."userId" = $2 AND x.status = 'active' AND y.status = 'active' LIMIT 1`,
