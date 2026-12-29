@@ -95,10 +95,10 @@ export class ChatsStore {
   }
 
   /** Cached chats, shown before the server answers. */
-  restore(chats: Chat[], requestsSeen = 0) {
+  restore(chats: Chat[], requestsSeen: number, synced: boolean) {
     this.requestsSeen.set(requestsSeen);
     this.byId.set(new Map(chats.map((chat) => [chat.id, chat])));
-    this.loaded.set(chats.length > 0);
+    this.loaded.set(synced);
   }
 
   /** A full reload from the server (first sign-in on this device, or too far behind). */

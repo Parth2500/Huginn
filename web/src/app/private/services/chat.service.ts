@@ -177,7 +177,9 @@ export class ChatService {
     if (this.me?.Id !== me.Id) {
       return; // signed out while the cache loaded
     }
-    this.chats.restore(chats, requestsSeen);
+    // With a place in the updates, even no chats at all is a known state: what came since is in them,
+    // and encrypted messages can be read nowhere else.
+    this.chats.restore(chats, requestsSeen, seq !== null);
     this.outbox.restore(outbox);
     this.drafts.restore(drafts);
     this.seq = seq ?? 0;
@@ -691,7 +693,7 @@ export class ChatService {
   private async catchUp(serverSeq?: number) {
     const me = this.me;
     // Behind what we have means the server was restored from a backup: start over.
-    if (!this.chats.loaded() || this.seq === 0 || (serverSeq !== undefined && serverSeq < this.seq)) {
+    if (!this.chats.loaded() || (serverSeq !== undefined && serverSeq < this.seq)) {
       await this.reload(serverSeq);
       return;
     }
