@@ -219,6 +219,30 @@ class SyncEngineTest {
         assertEquals("m3", store.message(6)!!.replyTo!!.excerpt)
     }
 
+    @Test fun inTheBackgroundTheOpenChatIsNotReadAndMessagesNotify() = engineTest { engine ->
+        cached(0, chat(1))
+        online()
+        engine.start()
+        transport.emit(ServerEvent.Hello(1, 0))
+        engine.open(1)
+        val told = mutableListOf<MessageNotice>()
+        backgroundScope.launch { engine.notices.collect { told += it } }
+        // In view the message is on screen already.
+        transport.emit(newMessage(1, message(5)))
+        transport.emit(ServerEvent.Notify(MessageNotice(1, 5, "Asha", "m5")))
+        assertTrue(told.isEmpty())
+        // During a call the connection stays while another app is in front.
+        assertNull(engine.view(false))
+        transport.emit(newMessage(2, message(6)))
+        transport.emit(ServerEvent.Notify(MessageNotice(1, 6, "Asha", "m6")))
+        assertEquals(listOf(6L), told.map { it.messageId })
+        assertEquals(1, store.chat(1)!!.unreadCount)
+        assertEquals(5L, transport.sent("chat.read").last().getValue("upTo").jsonPrimitive.long)
+        assertEquals(1L, engine.view(true))
+        assertEquals(0, store.chat(1)!!.unreadCount)
+        assertEquals(6L, transport.sent("chat.read").last().getValue("upTo").jsonPrimitive.long)
+    }
+
     @Test fun theSameNewMessageTwiceCountsOnce() = engineTest { engine ->
         cached(0, chat(1))
         transport.reply = { event, _ -> if (event == "sync") syncReply(0) else ok() }

@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import io.github.parth2500.huginn.MainActivity
 import io.github.parth2500.huginn.R
+import io.github.parth2500.huginn.core.MessageNotice
 import io.github.parth2500.huginn.core.plainText
 
 data class Notice(val chatId: Long, val title: String, val body: String, val sound: Boolean)
@@ -22,6 +23,10 @@ fun notice(data: Map<String, String>): Notice? {
         data["sound"] != "false",
     )
 }
+
+/** The same for a message that came over the connection. */
+fun notice(message: MessageNotice) =
+    Notice(message.chatId, message.title ?: "Huginn", message.body?.let(::plainText) ?: "New message", message.sound)
 
 const val EXTRA_CHAT = "chatId"
 private const val MESSAGES = "messages"
