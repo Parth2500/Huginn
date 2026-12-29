@@ -12,4 +12,6 @@ export interface IUser {
   /** Only ever present for the signed-in user; other people's emails are private. */
   email?: string;
   password?: string;
+  /** They deleted their account: only their messages are left, from "Deleted account". */
+  deleted?: true;
 }

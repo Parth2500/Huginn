@@ -22,7 +22,7 @@ export function contacts(chats: Chat[], me: IUser): IUser[] {
   const found = new Map<number, IUser>();
   for (const chat of chats) {
     for (const user of chat.members) {
-      if (user.Id !== undefined && user.Id !== me.Id) {
+      if (user.Id !== undefined && user.Id !== me.Id && !user.deleted) {
         found.set(user.Id, user);
       }
     }
@@ -177,6 +177,9 @@ export function byListOrder(a: Chat, b: Chat): number {
 
 /** Why you can't write here, or null when you can. Mirrors the server's rules. */
 export function composerNotice(chat: OpenChat): string | null {
+  if (chat.kind === 'direct' && (chat.members as IUser[]).some((m) => m.deleted)) {
+    return 'This person deleted their account.';
+  }
   if (chat.id === undefined || chat.kind !== 'group') {
     return null;
   }

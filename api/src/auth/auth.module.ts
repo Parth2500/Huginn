@@ -29,6 +29,6 @@ import { UserIdentity } from './user-identity.entity';
     SessionsService,
     SignInLimiter,
   ],
-  exports: [SessionsService],
+  exports: [SessionsService, SignInLimiter, PasswordToken],
 })
 export class AuthModule {}

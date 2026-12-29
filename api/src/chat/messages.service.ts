@@ -1,6 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, In, Not, Repository } from 'typeorm';
+import {
+  DataSource,
+  EntityManager,
+  In,
+  IsNull,
+  Not,
+  Repository,
+} from 'typeorm';
 import { User } from 'src/user/entities/user.entity';
 import { ChatMember } from './entities/chat-member.entity';
 import { Chat } from './entities/chat.entity';
@@ -287,6 +294,13 @@ export class MessagesService {
       const others = (
         await this.chatsService.recipientIds(chatId, manager)
       ).filter((id) => id !== senderId);
+      if (
+        await manager.exists(User, {
+          where: { Id: In(others), deletedAt: Not(IsNull()) },
+        })
+      ) {
+        throw new ChatRuleError('This person deleted their account.');
+      }
       if (
         others.length > 0 &&
         (await manager.exists(Block, {

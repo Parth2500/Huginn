@@ -75,6 +75,9 @@ export class LoginComponent implements OnInit {
       this.notice =
         "You're signed out of Huginn. Heimdall may still remember you, so Continue with Heimdall can sign you straight back in.";
     }
+    if (this.route.snapshot.queryParamMap.has('deleted')) {
+      this.notice = 'Your account is deleted.';
+    }
     const email = this.route.snapshot.queryParamMap.get('email');
     if (email) {
       this.email.setValue(email);

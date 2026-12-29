@@ -15,8 +15,9 @@ import { AuthModule } from './auth/auth.module';
 import { AuthMiddleWare } from './middleware/auth.middleware';
 import { OriginMiddleware } from './middleware/origin.middleware';
 import { ChatModule } from './chat/chat.module';
+import { AccountModule } from './account/account.module';
 
-const modules = [UserModule, AuthModule, ChatModule];
+const modules = [UserModule, AuthModule, ChatModule, AccountModule];
 
 const providers = [
   { provide: AppServiceToken, useClass: AppService },

@@ -55,4 +55,11 @@ export class User implements IUser {
   /** bcrypt hash. Null when the person signs in only through Heimdall. */
   @Column({ type: 'varchar', nullable: true, select: false })
   password: string | null;
+
+  /**
+   * The account was deleted. The row stays, emptied, so the messages it sent to other people keep a
+   * sender; toPublicUser names it "Deleted account" (see AccountService).
+   */
+  @Column({ type: 'timestamptz', nullable: true })
+  deletedAt: Date | null;
 }

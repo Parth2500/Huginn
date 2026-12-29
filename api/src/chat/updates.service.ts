@@ -68,7 +68,7 @@ export class UpdatesService implements OnModuleInit, OnModuleDestroy {
     const result: unknown[] = await manager.query(
       `UPDATE "user" u SET "updateSeq" = u."updateSeq" + v.n
          FROM (VALUES ${values}) AS v(id, n)
-        WHERE u."Id" = v.id
+        WHERE u."Id" = v.id AND u."deletedAt" IS NULL
         RETURNING u."Id", u."updateSeq"`,
       [...counts].flat(),
     );
@@ -86,7 +86,7 @@ export class UpdatesService implements OnModuleInit, OnModuleDestroy {
     for (const { userId, payload } of entries) {
       const seq = next.get(userId);
       if (seq === undefined) {
-        continue; // user no longer exists
+        continue; // no such person, or they deleted their account
       }
       next.set(userId, seq + 1);
       addressed.push({ userId, update: { ...payload, seq } });

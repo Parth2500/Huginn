@@ -474,8 +474,8 @@ export class DashboardComponent {
     await this.leave(provider === 'heimdall' ? { signedOut: 'heimdall-kept' } : {});
   }
 
-  /** Signed out here or elsewhere: this account's data leaves the device. */
-  private async leave(queryParams: Record<string, string> = {}) {
+  /** Signed out here or elsewhere, or deleted: this account's data leaves the device. */
+  async leave(queryParams: Record<string, string> = {}) {
     this.calls.leave();
     await this.notifications.stop().catch(() => undefined);
     await this.chatService.signOut();

@@ -227,7 +227,7 @@ export class ChatRoomComponent implements AfterViewInit {
 
   /** Search in this chat (ux-design.md §3.8): the bar replaces the header. */
   readonly search = inject(MessageSearch);
-  readonly canCall = computed(() => !!this.partner() && !this.isDraft() && !this.request() && !this.blocked() && !this.awaiting());
+  readonly canCall = computed(() => !!this.partner() && !this.isDraft() && !this.request() && !this.blocked() && !this.awaiting() && !this.partner()?.deleted);
   readonly canSearch = computed(() => !this.isDraft() && !this.request());
   /** The results list: beside the messages on a wide screen, over them on a narrow one. */
   readonly listing = signal(false);
@@ -288,6 +288,9 @@ export class ChatRoomComponent implements AfterViewInit {
     }
     const partner = this.partner();
     if (partner) {
+      if (partner.deleted) {
+        return 'This account no longer exists';
+      }
       if (this.blocked()) {
         return 'Blocked';
       }

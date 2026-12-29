@@ -47,5 +47,6 @@ import { UpdatesService } from './updates.service';
     MessagesService,
     UpdatesService,
   ],
+  exports: [CallsService, ChatsService, GroupsService, UpdatesService],
 })
 export class ChatModule {}

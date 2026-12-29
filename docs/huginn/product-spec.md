@@ -438,7 +438,21 @@ Each of your messages shows one state:
 | Appearance | Theme: system, light, dark |
 | Devices | Signed-in devices: sign one out, or all others |
 | Security (Phase 2) | Linked devices, your security code, encrypted backup |
-| Account | "Sign-in is managed by Heimdall" with a link; export my data (Phase 5); delete my account (Phase 5) |
+| Account | "Sign-in is managed by Heimdall" with a link; export my data; delete my account (7.1) |
+
+### 7.1 Your data (Phase 5)
+
+- **Export my data** downloads one JSON file: profile (with the photo), how you sign in, devices,
+  settings, blocked people, calls, and every chat with the messages you can see. It has no secrets
+  (password hash, session tokens, push addresses) and only names for other people.
+- **Delete my account** asks for your password, or your username if you only sign in through
+  Heimdall. It happens at once, everywhere, and can't be undone.
+  - **Goes:** everything about you, your Notes to self, message requests nobody accepted, and chats
+    nobody else is in. Your username and email are free to use again.
+  - **Stays:** messages you sent to other people, from "Deleted account".
+  - **Groups:** you leave them. One you own passes to its longest-serving admin, or failing that,
+    its longest-serving member.
+  - **Direct chats** become read-only for the other person: "This person deleted their account."
 
 ---
 

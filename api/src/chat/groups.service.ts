@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { DataSource, EntityManager, In } from 'typeorm';
+import { DataSource, EntityManager, In, IsNull } from 'typeorm';
 import { Subject } from 'rxjs';
 import { User } from 'src/user/entities/user.entity';
 import { Block } from './entities/block.entity';
@@ -147,8 +147,9 @@ export class GroupsService {
         throw new ChatRuleError('Choose people who are not in the group yet.');
       }
       if (
-        (await ctx.manager.count(User, { where: { Id: In(ids) } })) !==
-        ids.length
+        (await ctx.manager.count(User, {
+          where: { Id: In(ids), deletedAt: IsNull() },
+        })) !== ids.length
       ) {
         throw new ChatRuleError("Some of those people couldn't be found.");
       }

@@ -991,7 +991,9 @@ export class ChatsService {
       );
     }
     return this.dataSource.transaction(async (manager) => {
-      const existing = await manager.count(User, { where: { Id: In(others) } });
+      const existing = await manager.count(User, {
+        where: { Id: In(others), deletedAt: IsNull() },
+      });
       if (existing !== others.length) {
         throw new ChatRuleError("Some of those people couldn't be found.");
       }
@@ -1286,7 +1288,7 @@ export class ChatsService {
   /** Writes when the person last had a connection (once per real session end). */
   async recordLastSeen(userId: number, at: Date) {
     await this.dataSource.query(
-      `UPDATE "user" SET "lastSeenAt" = $2 WHERE "Id" = $1`,
+      `UPDATE "user" SET "lastSeenAt" = $2 WHERE "Id" = $1 AND "deletedAt" IS NULL`,
       [userId, at],
     );
   }

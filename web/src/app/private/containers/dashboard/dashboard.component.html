@@ -61,7 +61,7 @@
     <main class="detail">
       @if (settingsOpen()) {
         <app-settings [me]="user()" [(section)]="settingsSection" (saved)="onProfileSaved($event)"
-          (close)="closeSettings()" (logout)="logout()" />
+          (close)="closeSettings()" (logout)="logout()" (deleted)="leave({ deleted: '1' })" />
       }
       @if (creating() && !settingsOpen()) {
         <app-create-room [me]="user()" [onlineIds]="onlineIds()" [contacts]="people()"
