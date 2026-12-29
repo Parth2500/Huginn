@@ -22,6 +22,9 @@ interface Outcome {
   left: IPublicUser;
 }
 
+const changedJustNow = () =>
+  new ConflictException('One of your chats changed just now. Try again.');
+
 /**
  * Deletes an account (product-spec.md §7.1). What goes: everything about the person, their Notes
  * to self, and chats nobody else is in. What stays: the messages they sent to other people, which
@@ -89,9 +92,7 @@ export class DeleteAccountService {
         );
       } catch (error) {
         if (error instanceof ChatRuleError) {
-          throw new ConflictException(
-            'One of your groups changed just now. Try again.',
-          );
+          throw changedJustNow();
         }
         throw error;
       }
@@ -113,6 +114,17 @@ export class DeleteAccountService {
       where: { Id: userId },
       lock: { mode: 'pessimistic_write' },
     });
+    // Another of their devices may have joined or started a chat since the groups were left. Going
+    // on would leave that group without its owner. From here on nobody can add them to one.
+    const [late]: unknown[] = await manager.query(
+      `SELECT 1 FROM chat_member m JOIN chat c ON c.id = m."chatId"
+        WHERE m."userId" = $1 AND (m."chatId" <> ALL($2)
+          OR (c.kind = 'group' AND c."deletedAt" IS NULL AND m.status = 'active')) LIMIT 1`,
+      [userId, chatIds],
+    );
+    if (late) {
+      throw changedJustNow();
+    }
     const photos = [user.avatarUrl];
 
     // A request nobody accepted goes away with its sender.

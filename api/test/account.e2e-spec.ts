@@ -481,6 +481,70 @@ describe('Your account: export and deletion', () => {
       expect(JSON.stringify(messages)).toContain('o_cat');
     });
 
+    it('waits for a group made at the same moment, and then refuses instead of leaving it ownerless', async () => {
+      const ana = await register(t.base, 'w_ana');
+      const ben = await register(t.base, 'w_ben');
+      const other = db.createQueryRunner();
+      let answer: Promise<Response>;
+      let chatId: number;
+      try {
+        await other.startTransaction();
+        [{ id: chatId }] = await other.query(
+          `INSERT INTO chat (kind, title) VALUES ('group', 'Just now') RETURNING id`,
+        );
+        await other.query(
+          `INSERT INTO chat_member ("chatId", "userId", role) VALUES ($1, $2, 'owner'), ($1, $3, 'member')`,
+          [chatId, ana.id, ben.id],
+        );
+        answer = remove(ana);
+        await pause(1000);
+        await other.commitTransaction();
+      } finally {
+        await other.release();
+      }
+      expect((await answer).status).toBe(409);
+      expect((await api(t.base, ana.cookie, '/users/me')).status).toBe(200);
+      expect((await remove(ana)).status).toBe(200);
+      const { chat } = await request(ben, 'chat.get', { chatId });
+      expect(chat.members.map((m: any) => [m.username, m.role])).toEqual([
+        ['w_ben', 'owner'],
+      ]);
+    });
+
+    it("doesn't put someone in a group while their account is being deleted", async () => {
+      const ana = await register(t.base, 'v_ana');
+      const ben = await register(t.base, 'v_ben');
+      const cat = await register(t.base, 'v_cat');
+      await openToGroups(t.base, ana, cat);
+      const { socket } = await connect(t.base, ben);
+      const deleting = db.createQueryRunner();
+      let answer: Promise<any>;
+      try {
+        await deleting.startTransaction();
+        await deleting.query(
+          'SELECT 1 FROM "user" WHERE "Id" = $1 FOR UPDATE',
+          [ana.id],
+        );
+        answer = ask(socket, 'group.create', {
+          title: 'Too late',
+          memberIds: [ana.id, cat.id],
+        });
+        await pause(300);
+        await deleting.query(
+          'UPDATE "user" SET "deletedAt" = now() WHERE "Id" = $1',
+          [ana.id],
+        );
+        await deleting.commitTransaction();
+      } finally {
+        await deleting.release();
+      }
+      expect(await answer).toMatchObject({
+        ok: false,
+        error: "Some of those people couldn't be found.",
+      });
+      socket.close();
+    });
+
     it('removes a group only they were left in, and a request nobody accepted', async () => {
       const ana = await register(t.base, 'r_ana');
       const ben = await register(t.base, 'r_ben');

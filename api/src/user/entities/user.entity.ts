@@ -58,7 +58,7 @@ export class User implements IUser {
 
   /**
    * The account was deleted. The row stays, emptied, so the messages it sent to other people keep a
-   * sender; toPublicUser names it "Deleted account" (see AccountService).
+   * sender; toPublicUser names it "Deleted account" (see DeleteAccountService).
    */
   @Column({ type: 'timestamptz', nullable: true })
   deletedAt: Date | null;
