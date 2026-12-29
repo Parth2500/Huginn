@@ -3,6 +3,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuthModule } from 'src/auth/auth.module';
 import { User } from 'src/user/entities/user.entity';
 import { NotificationsModule } from 'src/notifications/notifications.module';
+import { RateLimitsModule } from 'src/rate-limits/rate-limits.module';
 import { UserModule } from 'src/user/user.module';
 import { CallsService } from './calls.service';
 import { ChatGateway } from './chat.gateway';
@@ -37,6 +38,7 @@ import { UpdatesService } from './updates.service';
     AuthModule,
     UserModule,
     NotificationsModule,
+    RateLimitsModule,
   ],
   controllers: [GroupPhotoController, SearchController],
   providers: [

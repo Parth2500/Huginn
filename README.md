@@ -43,6 +43,7 @@ paths to the API from the same host. API settings for sessions:
 | Variable | Default | Meaning |
 |---|---|---|
 | `APP_ORIGINS` | `http://localhost:4200` | Comma-separated origins the app is served from. Changes and sockets from any other site are refused. |
+| `SIGN_UPS_PER_HOUR` | `20` | Sign-ups allowed from one network address. |
 | `SESSION_COOKIE_SECURE` | `true` when `NODE_ENV=production` | Secure `__Host-` cookie. Set `false` only to serve over plain HTTP. |
 
 ### Web Push (optional)

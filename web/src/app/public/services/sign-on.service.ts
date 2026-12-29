@@ -1,6 +1,6 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { catchError, map, Observable, of, throwError } from 'rxjs';
+import { catchError, map, Observable, of, retry, throwError, timer } from 'rxjs';
 import { SearchAnswer } from 'src/app/models/search.interface';
 import { IUser } from 'src/app/models/user.interface';
 import { ISignOnService } from './iservices/sign-on.service.interface';
@@ -59,6 +59,15 @@ export class SignOnService implements ISignOnService {
 
   /** Your contacts, your groups and new people, up to `limit` of each (architecture.md §6.2). */
   search(query: string, limit: number): Observable<SearchAnswer> {
-    return this.httpService.get<SearchAnswer>('api/search', { params: { q: query, limit } });
+    return this.httpService
+      .get<SearchAnswer>('api/search', { params: { q: query, limit } })
+      .pipe(retry({ count: 3, delay: whenAllowed }));
   }
+}
+
+/** Searched too fast: wait as long as the server asks, then try again. Other failures stay failures. */
+function whenAllowed(error: unknown) {
+  return error instanceof HttpErrorResponse && error.status === 429
+    ? timer(1000 * (Number(error.headers.get('Retry-After')) || 1))
+    : throwError(() => error);
 }

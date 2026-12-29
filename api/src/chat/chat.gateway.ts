@@ -14,6 +14,7 @@ import {
   readSessionToken,
 } from 'src/auth/session-cookie';
 import { SessionsService } from 'src/auth/sessions.service';
+import { RateLimitError, RateLimiter } from 'src/rate-limits/rate-limiter';
 import {
   IPublicUser,
   IUser,
@@ -105,6 +106,7 @@ export class ChatGateway
     private readonly devices: DeviceSender,
     private readonly groups: GroupsService,
     private readonly calls: CallsService,
+    private readonly limiter: RateLimiter,
   ) {}
 
   onModuleInit() {
@@ -655,6 +657,7 @@ export class ChatGateway
   ) {
     return this.handle(socket, (user) =>
       this.enqueue(socket, async () => {
+        this.limiter.take('message', user.Id);
         const result = await this.messages.send({
           senderId: user.Id,
           clientMessageId: request?.clientMessageId,
@@ -830,6 +833,7 @@ export class ChatGateway
     request: { messageId?: unknown; text?: unknown },
   ) {
     return this.handle(socket, async (user) => {
+      this.limiter.take('message', user.Id);
       const { message, updates } = await this.messages.edit(
         user.Id,
         Number(request?.messageId),
@@ -985,6 +989,11 @@ export class ChatGateway
     if (!user || !socket.rooms.has(chatChannel(chatId))) {
       return;
     }
+    try {
+      this.limiter.take('typing', user.Id);
+    } catch {
+      return;
+    }
     socket
       .to(chatChannel(chatId))
       .except(userChannel(user.Id))
@@ -1055,8 +1064,13 @@ export class ChatGateway
       return { ok: false, error: 'Your session has ended. Sign in again.' };
     }
     try {
+      this.limiter.take('request', user.Id);
       return { ok: true, ...(await run(user)) };
     } catch (error) {
+      if (error instanceof RateLimitError) {
+        const { message, retryAfter } = error;
+        return { ok: false, error: message, retryAfter };
+      }
       if (error instanceof ChatRuleError) {
         return { ok: false, error: error.message };
       }

@@ -190,7 +190,8 @@ export type Update =
   | { seq: number; type: 'message.deleted'; data: { message: ChatMessage } }
   | { seq: number; type: 'message.hidden'; data: { chatId: number; messageIds: number[] } };
 
-export type Ack<T> = ({ ok: true } & T) | { ok: false; error: string };
+/** `retryAfter` (seconds) comes with a refusal for going too fast: the same request may work then. */
+export type Ack<T> = ({ ok: true } & T) | { ok: false; error: string; retryAfter?: number };
 
 export interface TypingEvent {
   chatId: number;
