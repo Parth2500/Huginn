@@ -36,6 +36,7 @@ import { CallChange, CallsService } from './calls.service';
 import { ChatPreferences, ChatRuleError, ChatsService } from './chats.service';
 import { GroupChange, GroupsService } from './groups.service';
 import { MessagesService } from './messages.service';
+import { ReactionsService } from './reactions.service';
 import {
   Notice,
   NotificationRuleError,
@@ -105,6 +106,7 @@ export class ChatGateway
     private readonly devices: DeviceSender,
     private readonly groups: GroupsService,
     private readonly calls: CallsService,
+    private readonly reactions: ReactionsService,
   ) {}
 
   onModuleInit() {
@@ -837,6 +839,23 @@ export class ChatGateway
       );
       this.publish(updates);
       return { message };
+    });
+  }
+
+  /** Your reaction to a message: one emoji, or `null` to take it away. */
+  @SubscribeMessage('message.react')
+  onMessageReact(
+    socket: Socket,
+    request: { messageId?: unknown; emoji?: unknown },
+  ) {
+    return this.handle(socket, async (user) => {
+      const { updates } = await this.reactions.react(
+        user.Id,
+        Number(request?.messageId),
+        request?.emoji,
+      );
+      this.publish(updates);
+      return {};
     });
   }
 

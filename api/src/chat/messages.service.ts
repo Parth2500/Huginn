@@ -6,6 +6,7 @@ import { ChatMember } from './entities/chat-member.entity';
 import { Chat } from './entities/chat.entity';
 import { Block } from './entities/block.entity';
 import { MessageHidden } from './entities/message-hidden.entity';
+import { MessageReaction } from './entities/message-reaction.entity';
 import { Message } from './entities/message.entity';
 import { MessageDto, UpdatePayload } from './chat.types';
 import { toMessageDtos } from './chat.mappers';
@@ -385,6 +386,7 @@ export class MessagesService {
       messages: await toMessageDtos(
         this.dataSource.manager,
         rows.slice(0, HISTORY_PAGE),
+        userId,
       ),
       hasMore: rows.length > HISTORY_PAGE,
     };
@@ -556,6 +558,9 @@ export class MessagesService {
           // The content goes; the row stays as the tombstone.
           { deletedForAllAt: new Date(now), deletedById: userId, body: '' },
         );
+        await manager.delete(MessageReaction, {
+          messageId: In(fresh.map((m) => m.id)),
+        });
       }
       const deleted = await toMessageDtos(
         manager,

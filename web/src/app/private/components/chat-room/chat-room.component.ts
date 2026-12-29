@@ -40,6 +40,9 @@ import { MessagesStore } from '../../state/messages.store';
 import { DraftsStore } from '../../state/drafts.store';
 import { OutboxStore } from '../../state/outbox.store';
 import { ConfirmDialogComponent } from 'src/app/shared/confirm-dialog/confirm-dialog.component';
+import { EmojiPickerComponent } from '../emoji-picker/emoji-picker.component';
+import { ReactionBarComponent } from '../reaction-bar/reaction-bar.component';
+import { ReactionsDialogComponent } from '../reactions-dialog/reactions-dialog.component';
 import { MessageInfoComponent } from '../message-info/message-info.component';
 import { MessageSearchBarComponent } from '../message-search-bar/message-search-bar.component';
 import { MessageSearchResultsComponent } from '../message-search-results/message-search-results.component';
@@ -87,6 +90,9 @@ export type StreamRow =
     GroupInfoComponent,
     RequestActionsComponent,
     ConfirmDialogComponent,
+    EmojiPickerComponent,
+    ReactionBarComponent,
+    ReactionsDialogComponent,
     MessageInfoComponent,
     MessageSearchBarComponent,
     MessageSearchResultsComponent,
@@ -161,6 +167,12 @@ export class ChatRoomComponent implements AfterViewInit {
   /** There's a composer to reply or edit in. */
   readonly canWrite = computed(() => !this.request() && !this.blocked() && !this.notice());
 
+  /** You can react wherever you're a member, also where only admins write. */
+  readonly canReact = computed(() => {
+    const chat = this.chat();
+    return chat.id !== undefined && chat.me.status === 'active' && !this.blocked();
+  });
+
   readonly otherMembers = computed(() => this.chat().members.filter((u) => u.Id !== this.me().Id));
   readonly onlineOthers = computed(() =>
     this.otherMembers().filter((u) => this.onlineIds().has(u.Id!)),
@@ -224,6 +236,19 @@ export class ChatRoomComponent implements AfterViewInit {
   /** Message info, open in the drawer, and what gets focus back when it closes. */
   readonly infoFor = signal<ChatMessage | null>(null);
   private infoReturn: HTMLElement | null = null;
+  /** The message the emoji picker, or the list of who reacted, is open for. */
+  private readonly pickingId = signal<number | undefined>(undefined);
+  private readonly reactionsId = signal<number | undefined>(undefined);
+  readonly pickingFor = computed(() => {
+    const message = this.stored(this.pickingId());
+    return message && !message.deleted && this.canReact() ? message : undefined;
+  });
+  /** Closes itself when the last reaction goes. */
+  readonly reactionsShown = computed(() => {
+    const message = this.stored(this.reactionsId());
+    return message?.reactions?.length ? message : undefined;
+  });
+  private reactionsReturn: HTMLElement | null = null;
 
   /** Search in this chat (ux-design.md §3.8): the bar replaces the header. */
   readonly search = inject(MessageSearch);
@@ -454,6 +479,47 @@ export class ChatRoomComponent implements AfterViewInit {
   closeInfo() {
     this.infoFor.set(null);
     this.infoReturn?.focus();
+  }
+
+  private stored(messageId: number | undefined): ChatMessage | undefined {
+    return messageId === undefined ? undefined : this.history()?.messages.find((m) => m.id === messageId);
+  }
+
+  myReaction(message: ShownMessage): string | null {
+    return message.reactions?.find((r) => r.userIds.includes(this.me().Id!))?.emoji ?? null;
+  }
+
+  async react(message: ShownMessage, emoji: string | null) {
+    this.closeReactions();
+    this.endSelecting();
+    if (message.id === undefined) {
+      return;
+    }
+    const error = await this.chatService.react(message.id, emoji);
+    if (error) {
+      this.toast.error(error);
+    }
+  }
+
+  openPicker(message: ShownMessage) {
+    this.reactionsReturn = document.activeElement as HTMLElement | null;
+    this.pickingId.set(message.id);
+  }
+
+  openReactions(message: ShownMessage) {
+    this.reactionsReturn = document.activeElement as HTMLElement | null;
+    this.reactionsId.set(message.id);
+  }
+
+  closeReactions() {
+    if (this.pickingId() === undefined && this.reactionsId() === undefined) {
+      return;
+    }
+    this.pickingId.set(undefined);
+    this.reactionsId.set(undefined);
+    const back = this.reactionsReturn;
+    // The bar or chip it was opened from may have gone.
+    setTimeout(() => back?.isConnected && back.focus());
   }
 
   /** "You", or the name of whoever wrote the quoted message. */
@@ -874,6 +940,8 @@ export class ChatRoomComponent implements AfterViewInit {
     this.replying.set(null);
     this.editing.set(null);
     this.infoFor.set(null);
+    this.pickingId.set(undefined);
+    this.reactionsId.set(undefined);
     const chat = this.chat();
     this.unreadMark.set(
       chat.id !== undefined && chat.unreadCount > 0

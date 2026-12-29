@@ -116,6 +116,18 @@ export class LocalDb {
     return this.write('messages', (store) => messages.forEach((m) => store.put(m)));
   }
 
+  /** Changes one message, if this device holds it. */
+  updateMessage(id: number, change: Partial<ChatMessage>) {
+    return this.write('messages', (store) => {
+      const request = store.get(id);
+      request.onsuccess = () => {
+        if (request.result) {
+          store.put({ ...request.result, ...change });
+        }
+      };
+    });
+  }
+
   /** Removes a chat's messages up to and including `upTo` (cleared or deleted chats). */
   deleteMessages(chatId: number, upTo: number) {
     return this.write('messages', (store) => {

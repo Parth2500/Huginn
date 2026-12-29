@@ -19,6 +19,7 @@ import { Message } from './entities/message.entity';
 import { WatermarkLog } from './entities/watermark-log.entity';
 import { UserUpdate } from './entities/user-update.entity';
 import { MessagesService } from './messages.service';
+import { ReactionsService } from './reactions.service';
 import { UpdatesService } from './updates.service';
 
 @Module({
@@ -45,6 +46,7 @@ import { UpdatesService } from './updates.service';
     ChatsService,
     GroupsService,
     MessagesService,
+    ReactionsService,
     UpdatesService,
   ],
 })

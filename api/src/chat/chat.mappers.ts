@@ -1,8 +1,9 @@
-import { EntityManager } from 'typeorm';
+import { EntityManager, In } from 'typeorm';
 import { toPublicUser } from 'src/user/entities/user.interface';
 import { withPhotoPrivacy } from 'src/user/photo-privacy';
+import { MessageReaction } from './entities/message-reaction.entity';
 import { Message } from './entities/message.entity';
-import { MessageDto, SystemEvent } from './chat.types';
+import { MessageDto, ReactionDto, SystemEvent } from './chat.types';
 
 /** How much of a quoted message travels with each reply. */
 const EXCERPT_LENGTH = 140;
@@ -31,13 +32,32 @@ function toMessageDto(message: Message): MessageDto {
     editedAt: message.editedAt,
     deleted,
     deletedById: deleted ? message.deletedById : null,
+    reactions: [],
   };
 }
 
-/** Messages as every member of their chat may see them: without photos that are set to Nobody. */
+/** Groups a message's reactions (oldest first) by emoji, as `viewerId` may see them. */
+export function reactionsOf(
+  rows: MessageReaction[],
+  viewerId?: number,
+): ReactionDto[] {
+  const byEmoji = new Map<string, number[]>();
+  for (const { emoji, userId, private: unseen } of rows) {
+    if (!unseen || userId === viewerId) {
+      byEmoji.set(emoji, [...(byEmoji.get(emoji) ?? []), userId]);
+    }
+  }
+  return [...byEmoji].map(([emoji, userIds]) => ({ emoji, userIds }));
+}
+
+/**
+ * Messages as every member of their chat may see them: without photos that are set to Nobody.
+ * With a `viewerId`, their reactions include the ones only that person sees.
+ */
 export async function toMessageDtos(
   manager: EntityManager,
   messages: Message[],
+  viewerId?: number,
 ): Promise<MessageDto[]> {
   const dtos = messages.map(toMessageDto);
   const senders = await withPhotoPrivacy(
@@ -45,9 +65,33 @@ export async function toMessageDtos(
     dtos.flatMap((m) => (m.sender ? [m.sender] : [])),
   );
   const byId = new Map(senders.map((s) => [s.Id, s]));
-  return dtos.map((m) =>
-    m.sender ? { ...m, sender: byId.get(m.sender.Id) } : m,
-  );
+  const reactions = await reactionRows(manager, dtos);
+  return dtos.map((m) => ({
+    ...m,
+    sender: m.sender ? byId.get(m.sender.Id) : null,
+    reactions: reactionsOf(reactions.get(m.id) ?? [], viewerId),
+  }));
+}
+
+async function reactionRows(manager: EntityManager, messages: MessageDto[]) {
+  const byMessage = new Map<number, MessageReaction[]>();
+  const ids = messages
+    .filter((m) => m.kind !== 'system' && !m.deleted)
+    .map((m) => m.id);
+  if (ids.length === 0) {
+    return byMessage;
+  }
+  const rows = await manager.find(MessageReaction, {
+    where: { messageId: In(ids) },
+    order: { createdAt: 'ASC', userId: 'ASC' },
+  });
+  for (const row of rows) {
+    byMessage.set(row.messageId, [
+      ...(byMessage.get(row.messageId) ?? []),
+      row,
+    ]);
+  }
+  return byMessage;
 }
 
 function parseSystem(body: string): SystemEvent | null {

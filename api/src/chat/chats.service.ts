@@ -786,7 +786,10 @@ export class ChatsService {
       ).map((b) => b.blockedId),
     );
     const lastDtos = new Map(
-      (await toMessageDtos(manager, [...byId.values()])).map((m) => [m.id, m]),
+      (await toMessageDtos(manager, [...byId.values()], userId)).map((m) => [
+        m.id,
+        m,
+      ]),
     );
     const summaries: ChatSummary[] = [];
     for (const chat of chats) {
@@ -1371,8 +1374,11 @@ export class ChatsService {
   }
 
   /** Every block between any two of these people, in either direction. */
-  blocksAmong(userIds: number[]) {
-    return this.dataSource.manager.find(Block, {
+  blocksAmong(
+    userIds: number[],
+    manager: EntityManager = this.dataSource.manager,
+  ) {
+    return manager.find(Block, {
       where: { blockerId: In(userIds), blockedId: In(userIds) },
     });
   }

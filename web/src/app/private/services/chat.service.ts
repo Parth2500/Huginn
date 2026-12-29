@@ -288,6 +288,20 @@ export class ChatService {
     return null;
   }
 
+  /**
+   * Sets your reaction to a message, or takes it away with null (`message.react`). It shows when the
+   * update comes back. Returns null, or why it didn't work.
+   */
+  async react(messageId: number, emoji: string | null): Promise<string | null> {
+    const result = await this.socket.request('message.react', { messageId, emoji });
+    if (result.ok) {
+      return null;
+    }
+    return result.error === 'offline'
+      ? "You're offline. Try again when the connection is back."
+      : result.error;
+  }
+
   /** Who your message reached and read it (`message.info`); a string is why it couldn't load. */
   async messageInfo(
     messageId: number,
@@ -742,6 +756,11 @@ export class ChatService {
       case 'message.deleted': {
         this.messages.replace(update.data.message);
         this.chats.applyChanged(update.data.message);
+        return;
+      }
+      case 'message.reactions': {
+        const { chatId, messageId, reactions } = update.data;
+        this.messages.setReactions(chatId, messageId, reactions);
         return;
       }
       case 'message.hidden': {
