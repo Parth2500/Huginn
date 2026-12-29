@@ -848,10 +848,11 @@ export class ChatsService {
       ]),
     );
     const groups = new Map(
-      (await manager.findBy(MlsGroup, { chatId: In(chatIds) })).map((g) => [
-        g.chatId,
-        { groupId: g.groupId, epoch: g.epoch },
-      ]),
+      (
+        await once('mls', () =>
+          manager.findBy(MlsGroup, { chatId: In(chatIds) }),
+        )
+      ).map((g) => [g.chatId, { groupId: g.groupId, epoch: g.epoch }]),
     );
     const summaries: ChatSummary[] = [];
     for (const chat of chats) {
