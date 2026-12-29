@@ -17,6 +17,8 @@ import { OriginMiddleware } from './middleware/origin.middleware';
 import { ChatModule } from './chat/chat.module';
 import { AccountModule } from './account/account.module';
 import { EncryptionModule } from './encryption/encryption.module';
+import { HttpMetricsMiddleware } from './metrics/http-metrics.middleware';
+import { MetricsModule } from './metrics/metrics.module';
 
 const modules = [
   UserModule,
@@ -24,6 +26,7 @@ const modules = [
   ChatModule,
   EncryptionModule,
   AccountModule,
+  MetricsModule,
 ];
 
 const providers = [
@@ -42,6 +45,8 @@ const providers = [
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
+    // First, so it also counts what the next two refuse.
+    consumer.apply(HttpMetricsMiddleware).forRoutes('');
     consumer.apply(OriginMiddleware).forRoutes('');
     consumer
       .apply(AuthMiddleWare)

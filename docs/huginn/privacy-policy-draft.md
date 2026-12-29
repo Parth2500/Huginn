@@ -34,7 +34,8 @@ database. [Change this paragraph once encrypted chats are switched on for everyo
 
 Failed sign-ins are counted for each email and internet address for 15 minutes, in memory only. The
 web server's own logs hold internet addresses and the pages asked for: [say how long they are kept].
-[Say whether backups are made, and how long they are kept.]
+[Say whether backups are made, how often, and how long they are kept: `scripts/backup.sh` keeps the
+newest 14 unless told otherwise.]
 
 There is no advertising, analytics or tracking, and the app loads nothing from other companies.
 
@@ -82,5 +83,7 @@ A photo's address on this server is long and random, but anyone who has it can o
 - Encrypted chats are built on the server but switched off. Deletion already destroys device keys and
   key packages, and the export marks encrypted messages without their text. When encrypted backups
   arrive, deletion must destroy those too, and an export with the text has to be made on a device.
+- Restoring a backup brings back accounts deleted since it was made. Whoever restores one has to
+  delete them again.
 - A group its owner deletes for everyone disappears from the app, but its messages stay in the
   database. That is not in the text above because it should be fixed rather than explained.

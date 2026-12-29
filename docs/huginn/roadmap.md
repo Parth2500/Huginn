@@ -177,7 +177,7 @@ messages, invite links, scheduled quiet hours (✓ done 2026-12-30, [#33](https:
 - **Safety:** rate limits everywhere, reporting with moderation tools, abuse detection on
   metadata.
 - **Operations:** metrics, tracing, alerts, load tests to 100,000 sockets, backups with tested
-  restores.
+  restores. Metrics and backups are built ([architecture §13](architecture.md#13-operations)).
 - **Compliance** ([#37](https://github.com/Parth2500/Huginn/issues/37)): export my data and delete
   my account (server and web done 2026-12-30), a privacy policy written from the real data flows
   ([draft](privacy-policy-draft.md), to be finished by the server's owner), and destroying the
