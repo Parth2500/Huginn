@@ -1,0 +1,29 @@
+blockquote {
+  max-height: 96px;
+  margin: 12px 0 0;
+  padding: 8px 12px;
+  overflow: auto;
+  border-radius: var(--radius-m);
+  background: var(--surface-2);
+  font-size: 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.reasons, .extras {
+  display: grid;
+  gap: 10px;
+  margin-top: 16px;
+  label { display: flex; align-items: center; gap: 10px; font-size: 15px; cursor: pointer; }
+  input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+}
+.extras:empty { display: none; }
+
+.field { display: block; margin: 16px 0 6px; font-size: 14px; font-weight: 600; }
+textarea { width: 100%; resize: vertical; }
+
+.problem { margin: 12px 0 0; color: var(--danger); font-size: 14px; &:empty { margin: 0; } }
+
+@media (max-width: 479px) {
+  .reasons, .extras { gap: 2px; label { min-height: 40px; } }
+}

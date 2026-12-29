@@ -172,7 +172,7 @@ second on average. Peaks could reach 5–10 times that.
   - Uniqueness is case-insensitive, by the canonical key.
 - **Rate limits** on sign-up, search, the username check, sending and typing (done:
   architecture.md §4.4).
-- **Block and report users**, and let people control who can message them (for example,
+- **Block and report users** (done: product-spec.md §5.2 and §5.3), and let people control who can message them (for example,
   contacts only).
 - **OIDC:** when the separate sign-in service connects, use its subject id as the user's
   identity and keep usernames as an app-level handle. Refresh tokens on long-lived sockets

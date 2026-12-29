@@ -361,11 +361,19 @@ Each of your messages shows one state:
   Unblock".
 - *Settings → Privacy → Blocked people* lists everyone you've blocked, with Unblock.
 
-### 5.3 Report (Phase 5)
+### 5.3 Report (Phase 5, built on the server and web)
 
-- *Report* on a message, a profile or a group, with a reason. Reporting sends the selected
-  messages, decrypted on your device, to moderators. That's the only way moderators ever see
+- *Report* on someone else's message, a profile or a group you're in, with a reason (spam or a
+  scam, harassment or threats, pretending to be someone else, harmful or illegal content,
+  something else) and, if you like, up to 500 characters of details.
+- A reported message goes along. With a profile you can include that person's last messages to you
+  (up to 5, on by default), and block them at the same time. A group's report has no messages. In an
+  encrypted chat your device sends what it decrypted. That's the only way moderators ever see
   message content.
+- The reported person or group isn't told. Moderators see who reported.
+- Moderators have a *Reports* section in Settings with the open reports: *Mark as handled* or
+  *Dismiss* moves one to *Closed*. Whoever runs the server chooses the moderators (README).
+- Not built: Report on Android, and suspending an account.
 
 ### 5.4 Privacy settings (Phase 1)
 

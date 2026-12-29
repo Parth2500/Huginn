@@ -5,7 +5,9 @@ import {
   Component,
   DestroyRef,
   ElementRef,
+  Injector,
   LOCALE_ID,
+  afterNextRender,
   computed,
   effect,
   inject,
@@ -40,6 +42,7 @@ import { MessagesStore } from '../../state/messages.store';
 import { DraftsStore } from '../../state/drafts.store';
 import { OutboxStore } from '../../state/outbox.store';
 import { ConfirmDialogComponent } from 'src/app/shared/confirm-dialog/confirm-dialog.component';
+import { ReportDialogComponent } from '../report-dialog/report-dialog.component';
 import { MessageInfoComponent } from '../message-info/message-info.component';
 import { MessageSearchBarComponent } from '../message-search-bar/message-search-bar.component';
 import { MessageSearchResultsComponent } from '../message-search-results/message-search-results.component';
@@ -88,6 +91,7 @@ export type StreamRow =
     RequestActionsComponent,
     ConfirmDialogComponent,
     MessageInfoComponent,
+    ReportDialogComponent,
     MessageSearchBarComponent,
     MessageSearchResultsComponent,
     IconComponent,
@@ -103,6 +107,7 @@ export type StreamRow =
   ],
 })
 export class ChatRoomComponent implements AfterViewInit {
+  private readonly injector = inject(Injector);
   private chatService = inject(ChatService);
   readonly calls = inject(CallsService);
   private messagesStore = inject(MessagesStore);
@@ -224,6 +229,8 @@ export class ChatRoomComponent implements AfterViewInit {
   /** Message info, open in the drawer, and what gets focus back when it closes. */
   readonly infoFor = signal<ChatMessage | null>(null);
   private infoReturn: HTMLElement | null = null;
+  /** The message being reported to the moderators. */
+  readonly reporting = signal<ChatMessage | null>(null);
 
   /** Search in this chat (ux-design.md §3.8): the bar replaces the header. */
   readonly search = inject(MessageSearch);
@@ -454,6 +461,28 @@ export class ChatRoomComponent implements AfterViewInit {
   closeInfo() {
     this.infoFor.set(null);
     this.infoReturn?.focus();
+  }
+
+  /** Someone else's words, stored: there is something to show the moderators. */
+  canReport(message: ShownMessage): boolean {
+    return message.id !== undefined && !!message.text && !!message.sender && message.sender.Id !== this.me().Id;
+  }
+
+  startReport(message: ShownMessage) {
+    this.endSelecting();
+    this.reporting.set(this.history()?.messages.find((m) => m.id === message.id) ?? null);
+  }
+
+  /** The menu that opened it is closed by now: back to that message's ⋯ button. */
+  endReport() {
+    const id = this.reporting()?.id;
+    this.reporting.set(null);
+    if (id !== undefined) {
+      // Once the dialog is gone: nothing behind it can take focus before.
+      afterNextRender(() => this.messageElement(id)?.querySelector<HTMLElement>('.more')?.focus(), {
+        injector: this.injector,
+      });
+    }
   }
 
   /** "You", or the name of whoever wrote the quoted message. */
@@ -874,6 +903,7 @@ export class ChatRoomComponent implements AfterViewInit {
     this.replying.set(null);
     this.editing.set(null);
     this.infoFor.set(null);
+    this.reporting.set(null);
     const chat = this.chat();
     this.unreadMark.set(
       chat.id !== undefined && chat.unreadCount > 0

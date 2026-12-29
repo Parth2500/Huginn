@@ -183,6 +183,7 @@
             (reply)="replyTo(row.message)" (edit)="startEdit(row.message)" (copy)="copyText(row.message)"
             (select)="startSelecting(row.message.id)" (remove)="removeOne(row.message)" (jump)="jumpTo($event)"
             [canInfo]="row.own && row.message.id !== undefined && chat().kind !== 'self'" (info)="showInfo(row.message)"
+            [canReport]="canReport(row.message)" (report)="startReport(row.message)"
             (openSender)="openProfile.emit($event)">
           </app-chat-message>
         }
@@ -219,6 +220,11 @@
         @if (canEdit(pickedMessages()[0])) {
           <button type="button" class="btn btn-secondary" (click)="startEdit(pickedMessages()[0])">
             <app-icon name="pencil"></app-icon>Edit
+          </button>
+        }
+        @if (canReport(pickedMessages()[0])) {
+          <button type="button" class="btn btn-secondary" (click)="startReport(pickedMessages()[0])">
+            <app-icon name="flag"></app-icon>Report
           </button>
         }
       }
@@ -303,6 +309,10 @@
 
 @if (infoFor(); as message) {
   <app-message-info [message]="message" [direct]="chat().kind === 'direct'" (close)="closeInfo()" />
+}
+
+@if (reporting(); as message) {
+  <app-report-dialog [person]="message.sender!" [message]="message" (sent)="endReport()" (cancel)="endReport()" />
 }
 
 @if (showingGroup() && group(); as g) {

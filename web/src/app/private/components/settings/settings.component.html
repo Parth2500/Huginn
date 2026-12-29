@@ -10,11 +10,11 @@
   <div class="columns">
     @if (wide() || !current()) {
       <nav aria-label="Settings sections">
-        @for (item of sections; track item.id) {
+        @for (item of sections(); track item.id) {
           <button type="button" [attr.data-section]="item.id" (click)="sectionChange.emit(item.id)"
             [attr.aria-current]="current()?.id === item.id ? 'page' : null">
             <app-icon [name]="item.icon" />
-            <span>{{ item.title }}</span>
+            <span>{{ item.title }}{{ item.id === 'reports' && openReports() ? ' (' + openReports() + ')' : '' }}</span>
             <app-icon class="more" name="chevron-right" />
           </button>
         }
@@ -51,6 +51,7 @@
               @case ('appearance') { <app-appearance-settings /> }
               @case ('devices') { <app-device-settings /> }
               @case ('account') { <app-account-settings (logout)="logout.emit()" /> }
+              @case ('reports') { <app-reports-settings (handled)="openReports.set(openReports()! - 1)" /> }
             }
           }
         </div>

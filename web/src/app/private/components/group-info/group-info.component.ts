@@ -18,6 +18,7 @@ import {
 import { firstValueFrom } from 'rxjs';
 import { Chat, ChatMember, GroupPolicy } from 'src/app/models/chat.interface';
 import { IUser } from 'src/app/models/user.interface';
+import { ReportDialogComponent } from '../report-dialog/report-dialog.component';
 import { ConfirmDialogComponent } from 'src/app/shared/confirm-dialog/confirm-dialog.component';
 import { AvatarComponent } from 'src/app/shared/avatar/avatar.component';
 import { IconComponent } from 'src/app/shared/icon/icon.component';
@@ -63,6 +64,7 @@ interface Question {
     TonePipe,
     SelectUsersComponent,
     ConfirmDialogComponent,
+    ReportDialogComponent,
   ],
 })
 export class GroupInfoComponent implements AfterViewInit {
@@ -89,6 +91,8 @@ export class GroupInfoComponent implements AfterViewInit {
   /** Who takes over when the owner leaves. */
   readonly heirId = signal<number | null>(null);
   readonly leaving = signal(false);
+  /** Reporting the group to the moderators. */
+  readonly reporting = signal(false);
   /**
    * How the last action went, said inside the dialog: while it's open, screen readers can't reach
    * the toasts behind it.
@@ -285,6 +289,19 @@ export class GroupInfoComponent implements AfterViewInit {
     const question = this.question();
     this.question.set(null);
     await question?.run();
+  }
+
+  startReporting() {
+    this.askedFrom = document.activeElement;
+    this.reporting.set(true);
+  }
+
+  endReporting(sent: boolean) {
+    this.reporting.set(false);
+    if (sent) {
+      this.report('Report sent.', false);
+    }
+    this.keepFocus(this.askedFrom);
   }
 
   cancelQuestion() {

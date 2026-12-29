@@ -202,6 +202,11 @@ push_subscription id PK, device_id FK, endpoint, p256dh, auth, created_at, faile
 
 user_update     (user_id, seq) PK, type, data JSONB, created_at           -- sync log (§5), pruned at 30 days
 
+report          id PK, reporter_id, person_id, group_id, reason, note, messages JSONB, created_at,
+                closed_at, closed_by_id, outcome                          -- Phase 5 (§9.1)
+
+moderator       user_id PK                                                 -- Phase 5 (§9.1)
+
 media           id PK, owner_id, chat_id, blob_key, byte_size, mime_hint, created_at   -- Phase 3 (ciphertext only)
 ```
 
@@ -303,6 +308,7 @@ rate, set well above what a person does by hand:
 | Search and looking up a person (REST) | 30 | 2 a second | person |
 | Username check | 30 | 1 a second | address |
 | Sign-up | 20 | 20 an hour (`SIGN_UPS_PER_HOUR`) | address |
+| Reports (REST) | 20 | 1 every 3 minutes | person |
 
 - Over a socket limit the ack is `{ ok: false, error, retryAfter }`; over HTTP it is 429 with
   `Retry-After`. A refused request isn't counted, so retrying never makes the wait longer.
@@ -566,6 +572,25 @@ Built for 1.9 ([#9](https://github.com/Parth2500/Huginn/issues/9)) in `api/src/n
   notifications or read receipts, but they do move the delivered watermark (✓✓). Accepting
   sets the status to `active`. Until then the sender's own state has `awaitingAcceptance: true`; a
   `chat.state` update to the sender clears it.
+
+### 9.1 Reports (Phase 5)
+
+`api/src/reports/`, over REST:
+
+| Request | Who | What |
+|---|---|---|
+| `POST /api/reports` | anyone signed in | report a person or a group, with a reason, a note and up to 20 messages |
+| `GET /api/reports/access` | anyone signed in | whether you're a moderator, and how many reports are open |
+| `GET /api/reports?closed&before` | moderators | a page of reports, newest first |
+| `POST /api/reports/:id/close` | moderators | `acted` or `dismissed` |
+
+- The server only takes messages the reporter can see, and stores its **own copy** of the text, so a
+  report can't be made up and deleting the message doesn't undo it. For an encrypted chat it can't
+  read the message, so it keeps the reporter's text and marks it `verified: false`, until message
+  franking (§7.5).
+- Moderators see a report's messages and nothing else of the chat.
+- Whoever runs the server picks moderators with `node dist/moderators.js add <username>`; there is no
+  way to become one through the API.
 
 ---
 

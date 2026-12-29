@@ -9,6 +9,7 @@ import { IconComponent } from '../../../shared/icon/icon.component';
 import { AvatarComponent } from '../../../shared/avatar/avatar.component';
 
 import { BlockDialogComponent } from '../block-dialog/block-dialog.component';
+import { ReportDialogComponent } from '../report-dialog/report-dialog.component';
 import { ChatsStore } from '../../state/chats.store';
 import { DisplayNamePipe } from '../../../shared/pipes/display-name.pipe';
 
@@ -22,7 +23,8 @@ import { DisplayNamePipe } from '../../../shared/pipes/display-name.pipe';
     IconComponent,
     AvatarComponent,
     DisplayNamePipe,
-    BlockDialogComponent
+    BlockDialogComponent,
+    ReportDialogComponent
 ],
 })
 export class ProfilePanelComponent implements OnChanges, AfterViewInit {
@@ -41,6 +43,7 @@ export class ProfilePanelComponent implements OnChanges, AfterViewInit {
   private readonly closeButton = viewChild<ElementRef<HTMLButtonElement>>('closeButton');
 
   private readonly blockButton = viewChild<ElementRef<HTMLButtonElement>>('blockButton');
+  private readonly reportButton = viewChild<ElementRef<HTMLButtonElement>>('reportButton');
   private readonly chatService = inject(ChatService);
   private readonly chats = inject(ChatsStore);
   private readonly toast = inject(ToastService);
@@ -60,6 +63,7 @@ export class ProfilePanelComponent implements OnChanges, AfterViewInit {
   });
   /** The block dialog is open. */
   readonly asking = signal(false);
+  readonly reporting = signal(false);
   readonly busy = signal(false);
 
   profile: IUser | null = null;
@@ -101,8 +105,8 @@ export class ProfilePanelComponent implements OnChanges, AfterViewInit {
 
   @HostListener('document:keydown.escape')
   onEscape() {
-    // Esc in the block dialog cancels only the dialog.
-    if (!this.asking()) {
+    // Esc in the block or report dialog cancels only the dialog.
+    if (!this.asking() && !this.reporting()) {
       this.close.emit();
     }
   }
@@ -126,6 +130,11 @@ export class ProfilePanelComponent implements OnChanges, AfterViewInit {
   endAsking() {
     this.asking.set(false);
     afterNextRender(() => this.blockButton()?.nativeElement.focus(), { injector: this.injector });
+  }
+
+  endReporting() {
+    this.reporting.set(false);
+    afterNextRender(() => this.reportButton()?.nativeElement.focus(), { injector: this.injector });
   }
 
   joined(): string | null {

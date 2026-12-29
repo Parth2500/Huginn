@@ -2,7 +2,7 @@
 // so the browser tests never touch development data. Override with E2E_DATABASE_URL.
 //
 // The API is a child process, so that restart.spec.ts can kill it and start it again on the same
-// data: POST /stop and POST /start on port 3001.
+// data: POST /stop and POST /start on port 3001. POST /moderator/<username> makes someone a moderator.
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
@@ -61,6 +61,14 @@ createServer(async ({ method, url: path }, response) => {
     if (stopping) {
       start();
     }
+  } else if (method === 'POST' && path.startsWith('/moderator/')) {
+    // As `node dist/moderators.js add <username>` does.
+    const db = new Client({ connectionString: url.toString() });
+    await db.connect();
+    await db.query('INSERT INTO moderator SELECT "Id" FROM "user" WHERE "usernameKey" = $1', [
+      path.slice('/moderator/'.length).toLowerCase(),
+    ]);
+    await db.end();
   } else {
     response.statusCode = 404;
   }

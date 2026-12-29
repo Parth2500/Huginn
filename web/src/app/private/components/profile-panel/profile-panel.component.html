@@ -46,6 +46,9 @@
       <button #blockButton type="button" class="btn block" [class.danger]="!blocked()" (click)="toggleBlock()" [disabled]="busy()">
         <app-icon name="ban"></app-icon> {{ blocked() ? 'Unblock' : 'Block' }} @{{ shown.username }}{{ blocked() ? '' : '…' }}
       </button>
+      <button #reportButton type="button" class="btn block danger" (click)="reporting.set(true)">
+        <app-icon name="flag"></app-icon> Report &#64;{{ shown.username }}…
+      </button>
     }
 
     @if (!profile && !failed) {
@@ -62,4 +65,8 @@
 
 @if (asking()) {
   <app-block-dialog [person]="shown" [request]="request()" (confirm)="endAsking()" (cancel)="endAsking()" />
+}
+
+@if (reporting()) {
+  <app-report-dialog [person]="shown" (sent)="endReporting()" (cancel)="endReporting()" />
 }

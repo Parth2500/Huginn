@@ -23,6 +23,8 @@ import { ChatSettingsComponent } from './chat-settings.component';
 import { DeviceSettingsComponent } from './device-settings.component';
 import { NotificationSettingsComponent } from './notification-settings.component';
 import { PrivacySettingsComponent } from './privacy-settings.component';
+import { ReportsSettingsComponent } from './reports-settings.component';
+import { ReportsService } from '../../services/reports.service';
 import { SettingSaver } from './setting-saver';
 
 export type SettingsSection =
@@ -32,7 +34,8 @@ export type SettingsSection =
   | 'chats'
   | 'appearance'
   | 'devices'
-  | 'account';
+  | 'account'
+  | 'reports';
 
 const SECTIONS: { id: SettingsSection; title: string; icon: string }[] = [
   { id: 'profile', title: 'Profile', icon: 'user' },
@@ -64,6 +67,7 @@ const NEEDS_SETTINGS: SettingsSection[] = ['privacy', 'notifications', 'chats', 
     NotificationSettingsComponent,
     PrivacySettingsComponent,
     ProfileEditComponent,
+    ReportsSettingsComponent,
   ],
   templateUrl: './settings.component.html',
   styleUrls: ['./settings.component.scss'],
@@ -82,12 +86,18 @@ export class SettingsComponent {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly title = viewChild.required<ElementRef<HTMLElement>>('title');
 
-  readonly sections = SECTIONS;
+  /** How many reports wait, for a moderator of this server. Null for everyone else. */
+  readonly openReports = signal<number | null>(null);
+  readonly sections = computed(() =>
+    this.openReports() === null
+      ? SECTIONS
+      : [...SECTIONS, { id: 'reports' as const, title: 'Reports', icon: 'flag' }],
+  );
   private readonly media = matchMedia('(min-width: 768px)');
   readonly wide = signal(this.media.matches);
   readonly current = computed(() => {
     const id = this.section() ?? (this.wide() ? 'profile' : null);
-    return SECTIONS.find((s) => s.id === id) ?? null;
+    return this.sections().find((s) => s.id === id) ?? null;
   });
   /** The section can't show yet: the settings haven't arrived. */
   readonly waiting = computed(
@@ -96,6 +106,12 @@ export class SettingsComponent {
   );
 
   constructor() {
+    // Failing only hides the section; opening settings again asks again.
+    void inject(ReportsService)
+      .access()
+      .then(({ moderator, open }) => this.openReports.set(moderator ? open : null))
+      .catch(() => undefined);
+
     const onResize = () => this.wide.set(this.media.matches);
     this.media.addEventListener('change', onResize);
     inject(DestroyRef).onDestroy(() => this.media.removeEventListener('change', onResize));
