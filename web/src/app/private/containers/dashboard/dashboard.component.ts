@@ -20,6 +20,7 @@ import { IUser } from 'src/app/models/user.interface';
 import { AuthService } from 'src/app/core/auth.service';
 import { ToastService } from 'src/app/shared/toast/toast.service';
 import { AvatarComponent } from '../../../shared/avatar/avatar.component';
+import { LoadFailedComponent } from 'src/app/shared/load-failed/load-failed.component';
 import { LogoComponent } from 'src/app/shared/logo/logo.component';
 import { IconComponent } from '../../../shared/icon/icon.component';
 import { DisplayNamePipe } from '../../../shared/pipes/display-name.pipe';
@@ -31,8 +32,8 @@ import { CallsComponent } from '../../components/calls/calls.component';
 import { ContactsComponent } from '../../components/contacts/contacts.component';
 import { backStack } from '../../helpers/back-stack';
 import { contacts } from '../../helpers/chat-display';
-import { CreateRoomComponent, NewGroup } from '../../components/create-room/create-room.component';
-import { SettingsComponent, SettingsSection } from '../../components/settings/settings.component';
+import { CreateRoomComponent, type NewGroup } from '../../components/create-room/create-room.component';
+import { SettingsComponent, type SettingsSection } from '../../components/settings/settings.component';
 import { ProfilePanelComponent } from '../../components/profile-panel/profile-panel.component';
 import { NotifyBannerComponent } from '../../components/notify-banner/notify-banner.component';
 import { StartChatComponent } from '../../components/start-chat/start-chat.component';
@@ -70,6 +71,7 @@ type Selection = { chatId: number } | { draft: IUser } | null;
     ContactsComponent,
     CallPanelComponent,
     CallsComponent,
+    LoadFailedComponent,
   ],
 })
 export class DashboardComponent {
@@ -142,7 +144,8 @@ export class DashboardComponent {
     () => !!this.openChat() || this.creating() || this.composing() || this.settingsOpen(),
   );
 
-  private readonly createRoom = viewChild(CreateRoomComponent);
+  // By name: asking for the class would put it in the first download.
+  private readonly createRoom = viewChild<CreateRoomComponent>('createRoom');
   private readonly chatList = viewChild(ChatListComponent);
   private readonly chatRoom = viewChild(ChatRoomComponent);
   private readonly chatSearch = viewChild(ChatSearchComponent);
