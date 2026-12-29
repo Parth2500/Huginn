@@ -745,8 +745,8 @@ export class ChatService {
         const looking = this.viewingChatId === message.chatId && document.visibilityState === 'visible';
         const known = this.chats.get(message.chatId);
         const waiting = !!known && isRequest(known);
-        // Requests have no unread count: they don't call for attention.
-        if (!this.chats.applyMessage(message, mine ? 'own' : !looking && !waiting)) {
+        // Requests, and lines like "Maya added Bob", have no unread count: they don't call for attention.
+        if (!this.chats.applyMessage(message, mine ? 'own' : !!message.sender && !looking && !waiting)) {
           void this.fetchChat(message.chatId);
         }
         if (known?.me.archivedAt || waiting) {

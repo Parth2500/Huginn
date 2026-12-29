@@ -113,6 +113,13 @@ describe('ChatService: keeping up with the server', () => {
     expect(TestBed.inject(ChatsStore).get(9)?.lastMessage?.id).toBe(51);
   });
 
+  it('does not count lines like "Maya added Bob" as unread', () => {
+    socket.hear('update', arrives(11, message(51, 2, { sender: null, kind: 'system' })));
+    expect(TestBed.inject(ChatsStore).get(9)).toMatchObject({ unreadCount: 0, lastMessage: { id: 51 } });
+    socket.hear('update', arrives(12, message(52, 2)));
+    expect(TestBed.inject(ChatsStore).get(9)?.unreadCount).toBe(1);
+  });
+
   it('takes the text of a deleted message out of the replies that quote it', () => {
     const messages = TestBed.inject(MessagesStore);
     const quote = { id: 51, senderId: 2, excerpt: 'message 51' };
