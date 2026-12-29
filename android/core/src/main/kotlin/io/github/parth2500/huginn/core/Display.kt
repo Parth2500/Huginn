@@ -1,6 +1,7 @@
 package io.github.parth2500.huginn.core
 
 import java.time.Instant
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
@@ -373,6 +374,20 @@ private fun inQuietHours(settings: Privacy, now: Instant): Boolean {
     val clock = "%02d:%02d".format(Locale.ROOT, time.hour, time.minute)
     val (start, end) = settings.quietStart to settings.quietEnd
     return if (start < end) clock >= start && clock < end else clock >= start || clock < end
+}
+
+/** "22:00", as the server keeps it, shown the way every other time is: "10:00 PM". */
+fun quietTime(clock: String): String =
+    runCatching { LocalTime.parse(clock).format(DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)) }.getOrDefault(clock)
+
+/**
+ * "India Standard Time" when quiet hours run on another clock than this phone's, else null. The clocks
+ * are compared now and half a year on, since names differ for the same zone (Asia/Calcutta, Asia/Kolkata).
+ */
+fun quietZoneElsewhere(settings: Privacy, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String? {
+    val theirs = settings.quietZone?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: return null
+    if (listOf(now, now.plus(182, ChronoUnit.DAYS)).all { theirs.rules.getOffset(it) == zone.rules.getOffset(it) }) return null
+    return DateTimeFormatter.ofPattern("zzzz", Locale.ENGLISH).format(now.atZone(theirs))
 }
 
 /** "Until Fri 8:00 AM", or null when do not disturb is off or over. */
