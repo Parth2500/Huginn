@@ -102,7 +102,13 @@ data class Message(
     val replyTo: Reply? = null,
     /** An encrypted message this phone couldn't read (yet); once read, [text] is set instead. */
     val ciphertext: String? = null,
+    /** The emoji first used comes first. */
+    val reactions: List<Reaction> = emptyList(),
 )
+
+/** One emoji on a message and who chose it, in the order they did. */
+@Serializable
+data class Reaction(val emoji: String, val userIds: List<Long>)
 
 /** The MLS group of an encrypted chat, and its epoch when the server sent this. */
 @Serializable

@@ -129,6 +129,37 @@ class SyncEngineTest {
         assertEquals(900L, store.lastSeq())
     }
 
+    @Test fun reactionsReplaceTheOnesStored() = engineTest { engine ->
+        cached(40, chat(1))
+        store.putMessages(listOf(message(5)))
+        transport.reply = { event, _ -> if (event == "sync") syncReply(40) else ok() }
+        engine.start()
+        transport.emit(ServerEvent.Hello(1, 40))
+        fun reactions(seq: Long, id: Long, vararg all: Reaction) = ServerEvent.Live(Update(seq, "message.reactions", json(
+            "chatId" to JsonPrimitive(1), "messageId" to JsonPrimitive(id), "reactions" to all.toList().element(),
+        )))
+        transport.emit(reactions(41, 5, Reaction("👍", listOf(7, 1)), Reaction("🎉", listOf(3))))
+        assertEquals(listOf(Reaction("👍", listOf(7, 1)), Reaction("🎉", listOf(3))), store.message(5)?.reactions)
+        assertEquals("m5", store.message(5)?.text)
+        transport.emit(reactions(42, 5))
+        assertEquals(emptyList<Reaction>(), store.message(5)?.reactions)
+        // One this phone doesn't have stays unknown, and the feed goes on.
+        transport.emit(reactions(43, 6, Reaction("👍", listOf(7))))
+        assertNull(store.message(6))
+        assertEquals(43L, store.lastSeq())
+    }
+
+    @Test fun reactingSendsOneEmojiOrNull() = engineTest { engine ->
+        assertNull(engine.react(5, "👍"))
+        assertNull(engine.react(5, null))
+        assertEquals(
+            listOf(JsonPrimitive("👍"), JsonNull),
+            transport.sent("message.react").map { it.getValue("emoji") },
+        )
+        transport.reply = { _, _ -> Result.failure(Refused("You can't react to that message.", null)) }
+        assertEquals("You can't react to that message.", engine.react(5, "👍"))
+    }
+
     @Test fun aGapSyncsInsteadOfApplying() = engineTest { engine ->
         cached(41, chat(1))
         transport.reply = { event, _ -> if (event == "sync") syncReply(41) else ok() }

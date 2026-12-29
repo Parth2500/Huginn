@@ -457,6 +457,7 @@ Quiet, solid and compact.
 - **Quick bar:** a pill (surface, hairline, Float shadow) 4px above the row, on the bubble's side: six 36px emoji and a plus. Yours has an indigo ring on Indigo Wash, and choosing it again takes it away. It opens from the smile button that leads the hover pill. On touch screens it sits above the selection bar while one message is selected, with 44px targets.
 - **Chips:** 26px pills under the bubble (32px on touch), an emoji and, from two up, a count. Yours has an indigo border on Indigo Wash. A chip opens the list of who reacted (you first, with Remove), in a 360px modal.
 - **Picker:** a 360px modal, or a bottom sheet on phones, with a search field over named groups in 40px cells. The search has focus, except on touch screens, where the keyboard would cover the emoji.
+- **Android:** the quick bar leads the long-press sheet, in 48dp targets. The picker and the list of who reacted are bottom sheets, and chips are 32dp.
 
 ### System Lines
 - "You created the group “Launch crew”": centred, 12.5px muted text on a pill of 70% surface, never a bubble, no avatar or tick. They break bubble runs, never count as unread and can't be selected, replied to or deleted.

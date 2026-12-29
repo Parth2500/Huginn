@@ -49,7 +49,7 @@ private const val MAX_WATCHED = 500
  * shortcut: that forgets `lastSeq`, so encrypted messages this phone hadn't fetched yet stay
  * unreadable. Once encrypted chats are in use, keep `lastSeq` when raising this.
  */
-const val CACHE_VERSION = 5L
+const val CACHE_VERSION = 6L
 
 /** Drops a cache written by another version, keeping unsent messages. Returns the version now stored. */
 suspend fun upgradeCache(store: ChatStore, stored: Long?): Long {
@@ -240,6 +240,10 @@ class SyncEngine(
             put("messageIds", JsonArray(messageIds.map(::JsonPrimitive)))
             put("scope", if (forAll) "all" else "me")
         }).exceptionOrNull()?.message
+
+    /** Your one reaction to a message; null takes it away. It shows when the update comes back. Returns why not, or null. */
+    suspend fun react(messageId: Long, emoji: String?): String? =
+        transport.request("message.react", data { put("messageId", messageId); put("emoji", emoji) }).exceptionOrNull()?.message
 
     /** Says you're typing in the open chat, at most every two seconds. */
     fun typingNow() {
@@ -842,6 +846,10 @@ class SyncEngine(
                         unreadCount = chat.unreadCount - if (uncounted) 1 else 0,
                     )))
                 }
+            }
+            // Always the whole set. A message this phone doesn't have comes with its reactions when it's fetched.
+            "message.reactions" -> store.message(data.getValue("messageId").jsonPrimitive.long)?.let {
+                store.putMessages(listOf(it.copy(reactions = decode(data.getValue("reactions")))))
             }
             "message.hidden" -> {
                 val ids = data.getValue("messageIds").jsonArray.map { it.jsonPrimitive.long }
