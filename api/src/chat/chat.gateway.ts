@@ -41,6 +41,7 @@ import { GroupChange, GroupsService } from './groups.service';
 import { MessageContent, MessagesService } from './messages.service';
 import { encryptionEnabled, MlsService } from './mls.service';
 import {
+  mayDisturb,
   Notice,
   NotificationRuleError,
   NotificationsService,
@@ -1223,19 +1224,18 @@ export class ChatGateway
 
   /**
    * A push for a new call, so a closed or dozing app wakes; the app shows one ring per call id.
-   * None in do not disturb, and no name with previews off (product-spec.md §6.1).
+   * None in do not disturb or quiet hours, and no name with previews off (product-spec.md §6.1).
    */
   private async pushRing(calleeId: number, callId: number, name: string) {
     try {
-      const { dndUntil, notifyPreviews } =
-        await this.notifications.settings(calleeId);
-      if (dndUntil && dndUntil.getTime() > Date.now()) {
+      const settings = await this.notifications.settings(calleeId);
+      if (!mayDisturb(settings)) {
         return;
       }
       await this.pushToDevices(calleeId, {
         type: 'call',
         callId: `${callId}`,
-        ...(notifyPreviews && { name }),
+        ...(settings.notifyPreviews && { name }),
       });
     } catch (error) {
       this.logger.error(

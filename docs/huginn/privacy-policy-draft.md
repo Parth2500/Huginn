@@ -26,7 +26,7 @@ Huginn is software that anyone can host. This server is run by [name], and you c
 | Signed-in devices: browser or app name, sign-in time, last use | To keep you signed in, and so you can sign a device out | 30 days without use, 90 days at most, or until you sign out |
 | For devices that can read encrypted chats: their public keys. The private keys never leave the device | So people can start an encrypted chat with you | Until you delete your account, or newer devices replace them |
 | Push addresses for your browsers and phones | To send notifications | Until you sign out there |
-| Settings, blocked people, pins, mutes and archived chats | So they are the same on every device | Until you change them or delete your account |
+| Settings (with your time zone, if you set quiet hours), blocked people, pins, mutes and archived chats | So they are the same on every device | Until you change them or delete your account |
 | A log of recent changes to your chats, including message text | So a device that was away can catch up | 30 days |
 
 **Messages are not end-to-end encrypted yet.** Whoever runs the server could read them in its

@@ -361,9 +361,19 @@ fun dndEnd(choice: String, now: Instant = Instant.now(), zone: ZoneId = ZoneId.s
     else -> now.plus(if (choice == "1h") 1 else 8, ChronoUnit.HOURS)
 }.toString()
 
-/** Whether do not disturb is on now: nothing may ring or notify. */
+/** Whether do not disturb is on now, by hand or by schedule: nothing may ring or notify. */
 fun isQuiet(settings: Privacy?, now: Instant = Instant.now()) =
-    settings?.dndUntil?.let { runCatching { Instant.parse(it) }.getOrNull() }?.let { it > now } == true
+    settings?.dndUntil?.let { runCatching { Instant.parse(it) }.getOrNull() }?.let { it > now } == true ||
+        settings != null && inQuietHours(settings, now)
+
+/** The server's quiet-hours.ts: an end before the start is on the next day. */
+private fun inQuietHours(settings: Privacy, now: Instant): Boolean {
+    if (!settings.quietHours) return false
+    val time = runCatching { now.atZone(ZoneId.of(settings.quietZone)) }.getOrNull() ?: return false
+    val clock = "%02d:%02d".format(Locale.ROOT, time.hour, time.minute)
+    val (start, end) = settings.quietStart to settings.quietEnd
+    return if (start < end) clock >= start && clock < end else clock >= start || clock < end
+}
 
 /** "Until Fri 8:00 AM", or null when do not disturb is off or over. */
 fun dndText(until: String?, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String? {

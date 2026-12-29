@@ -66,6 +66,21 @@ class DisplayTest {
         assertFalse(isQuiet(null, now))
     }
 
+    @Test fun quietHoursFollowTheirOwnClock() {
+        val nights = Privacy(quietHours = true, quietStart = "22:00", quietEnd = "07:00", quietZone = "Asia/Kolkata")
+        fun at(settings: Privacy, time: String) = isQuiet(settings, Instant.parse("2026-12-15T${time}Z"))
+        assertFalse(at(nights, "16:29:00")) // 21:59 there
+        assertTrue(at(nights, "16:30:00"))
+        assertTrue(at(nights, "01:29:00"))
+        assertFalse(at(nights, "01:30:00"))
+        assertFalse(at(nights.copy(quietHours = false), "20:00:00"))
+        assertFalse(at(nights.copy(quietZone = null), "20:00:00"))
+        assertFalse(at(nights.copy(quietZone = "Mars/Olympus"), "20:00:00"))
+        val nap = nights.copy(quietStart = "13:00", quietEnd = "14:00", quietZone = "UTC")
+        assertTrue(at(nap, "13:30:00"))
+        assertFalse(at(nap, "14:00:00"))
+    }
+
     @Test fun namesDevicesAndWhenTheyWereUsed() {
         assertEquals("Huginn for Android", deviceName("okhttp/4.12.0"))
         assertEquals("Firefox on Linux", deviceName("Mozilla/5.0 (X11; Linux x86_64; rv:130.0) Gecko/20100101 Firefox/130.0"))

@@ -166,7 +166,7 @@ user            id PK, oidc_issuer, oidc_subject UNIQUE, username, username_key 
 user_settings   user_id PK/FK, last_seen_visibility, photo_visibility, read_receipts BOOL,
                 group_add_policy, message_requests BOOL, enter_to_send BOOL, keep_archived BOOL,
                 notify_previews BOOL, notify_sounds BOOL, group_notify_mode, mentions_break_mute BOOL,
-                dnd_until, theme
+                dnd_until, quiet_hours BOOL, quiet_start, quiet_end, quiet_zone, theme
 
 chat            id PK (bigint), kind ENUM(self, direct, group), direct_key UNIQUE NULL,
                 title, description, avatar_url, created_by FK, created_at,
@@ -481,7 +481,9 @@ Built for 1.9 ([#9](https://github.com/Parth2500/Huginn/issues/9)) in `api/src/n
 1. **Who hears** (`NotificationsService.noticesFor`): after a message is stored and acknowledged,
    each other active member is checked. Nobody hears when:
    - they are the sender (on any device)
-   - they are in do-not-disturb (`dndUntil`)
+   - they are in do-not-disturb (`dndUntil`) or their quiet hours. Quiet hours are kept as clock times
+     and an IANA time zone, and checked against that zone's clock at each message (`quiet-hours.ts`),
+     so there is no job to run at the start or end, and summer time needs no care
    - the chat is muted or archived, or it's a group set to "only mentions and replies", unless
      the message replies to them and *Mentions break through mute* is on. @mentions join this
      rule when they exist (4.x).
@@ -508,10 +510,12 @@ Built for 1.9 ([#9](https://github.com/Parth2500/Huginn/issues/9)) in `api/src/n
      the same notice. Its token is saved per session (`PUT /api/notifications/device`, table
      `device_token`), so signing out removes it. Google can read the preview until Phase 2.
    - A **call** also pushes to the callee's Android devices, connected or not: nothing in do not
-     disturb, and no caller's name with previews off.
+     disturb or quiet hours, and no caller's name with previews off.
 5. **Settings** travel with `settings.get` and `settings.update`, next to read receipts:
    `notifyPreviews`, `notifySounds`, `groupNotifyMode` (`all` or `mentions`), `mentionsBreakMute`,
-   and `dndUntil`. Every tab of the person gets the new `settings`.
+   `dndUntil`, and `quietHours`, `quietStart`, `quietEnd` ("HH:MM") and `quietZone`. Turning quiet
+   hours on needs a zone. A ring in an open app is the app's to silence, so clients check the same
+   rule themselves. Every tab of the person gets the new `settings`.
 6. **The service worker** (`web/public/sw.js`, with the tab's side in `NotificationsService`):
    - a hidden tab passes its `notify` to the worker, which drops it while any window is visible
    - shows the notification with `tag = chatId`, so each chat replaces its own notification

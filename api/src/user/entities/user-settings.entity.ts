@@ -47,6 +47,19 @@ export class UserSettings {
   @Column({ type: 'timestamptz', nullable: true })
   dndUntil: Date | null;
 
+  /** Do not disturb every day from quietStart to quietEnd ("HH:MM"), on quietZone's clock. */
+  @Column({ type: 'boolean', default: false })
+  quietHours: boolean;
+
+  @Column({ type: 'varchar', length: 5, default: '22:00' })
+  quietStart: string;
+
+  @Column({ type: 'varchar', length: 5, default: '07:00' })
+  quietEnd: string;
+
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  quietZone: string | null;
+
   @Column({ type: 'varchar', length: 6, default: 'system' })
   theme: 'system' | 'light' | 'dark';
 
