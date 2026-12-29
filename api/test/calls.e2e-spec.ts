@@ -10,6 +10,7 @@ import {
   accept,
   api,
   ask,
+  clockIn,
   connect,
   pause,
   register,
@@ -277,6 +278,15 @@ describe('calls', () => {
       dndUntil: new Date(Date.now() + 60_000).toISOString(),
     });
     expect(quiet.pushes).toEqual([]);
+    const scheduled = await ring({
+      dndUntil: null,
+      quietHours: true,
+      quietStart: clockIn('Asia/Kolkata', -1),
+      quietEnd: clockIn('Asia/Kolkata', 1),
+      quietZone: 'Asia/Kolkata',
+    });
+    expect(scheduled.pushes).toEqual([]);
+    expect((await ring({ quietHours: false })).pushes).toHaveLength(1);
   });
 
   it('a phone that lost its connection can ask how its call stands, and nobody else can', async () => {
