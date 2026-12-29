@@ -1,5 +1,5 @@
 import { Page, expect, test } from '@playwright/test';
-import { bubble, join, openApp, openChatWith, sendTo } from './helpers';
+import { befriend, bubble, join, openApp, openChatWith, sendTo } from './helpers';
 
 /** Search in chat (product-spec.md §3.9), over the messages the browser holds. */
 
@@ -16,7 +16,7 @@ async function say(page: Page, to: string, ...texts: string[]) {
     await page.getByLabel(`Message ${to}`).fill(text);
     await page.keyboard.press('Enter');
   }
-  // They go out one at a time, and one test sends 120.
+  // They go out one at a time, and one test sends dozens.
   await expect(page.locator('.msg.pending')).toHaveCount(0, { timeout: 20_000 });
 }
 
@@ -106,13 +106,15 @@ test('searches older messages when asked, and says so when it can’t', async ({
   test.slow();
   const me = await join(browser, 'eli');
   const pal = await join(browser, 'flo', DESKTOP);
-  await sendTo(me, pal, 'the needle');
-  await say(me.page, pal.username, ...Array.from({ length: 120 }, (_, i) => `hay ${i}`));
+  await befriend(me, pal);
+  await say(me.page, pal.username, 'the needle', ...Array.from({ length: 55 }, (_, i) => `hay ${i}`));
+  // Half each: one person sending them all this fast would be slowed down.
+  await say(pal.page, me.username, ...Array.from({ length: 55 }, (_, i) => `hay ${i + 55}`));
 
   // A browser that only has the newest page.
   const fresh = await openApp(browser, me.username);
   await openChatWith(fresh, pal);
-  await expect(bubble(fresh, 'hay 119')).toBeVisible();
+  await expect(bubble(fresh, 'hay 109')).toBeVisible();
   await button(fresh, 'Search in this chat').click();
   await field(fresh).fill('needle');
   await expect(status(fresh)).toContainText('No messages match “needle” on this device, back to');

@@ -187,4 +187,12 @@ class AuthTest {
         server.enqueue(MockResponse().setResponseCode(500))
         assertNull(runBlocking { auth.searchUsers(session, "m") })
     }
+
+    @Test fun aSearchThatWasTooFastWaitsAndTriesAgain() {
+        server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "1"))
+        server.enqueue(MockResponse().setBody("""{"contacts":[],"groups":[],"people":[{"Id":3,"username":"sam"}],"hasMore":{}}"""))
+        val session = Session(server.url("/").toString(), "huginn_session=abc", 1, "Asha")
+        assertEquals(listOf("sam"), runBlocking { auth.searchUsers(session, "sam") }?.map { it.username })
+        assertEquals(2, server.requestCount)
+    }
 }

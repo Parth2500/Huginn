@@ -26,6 +26,7 @@ import { Calls1797400000000 } from './migrations/1797400000000-Calls';
 import { TextSize1797500000000 } from './migrations/1797500000000-TextSize';
 import { EncryptionDevices1798100000000 } from './migrations/1798100000000-EncryptionDevices';
 import { EncryptedChats1798200000000 } from './migrations/1798200000000-EncryptedChats';
+import { QuietHours1798500000000 } from './migrations/1798500000000-QuietHours';
 import { MlsCommit } from '../encryption/mls-commit.entity';
 import { MlsGroup } from '../encryption/mls-group.entity';
 import { MlsWelcome } from '../encryption/mls-welcome.entity';
@@ -79,6 +80,7 @@ export const dataSourceOptions: DataSourceOptions = {
     TextSize1797500000000,
     EncryptionDevices1798100000000,
     EncryptedChats1798200000000,
+    QuietHours1798500000000,
   ],
   // gen_random_uuid() is built into Postgres 13+, so no extension is needed for UUID keys.
   uuidExtension: 'pgcrypto',

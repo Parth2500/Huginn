@@ -21,6 +21,7 @@ services:
     environment:
       DATABASE_URL: postgres://huginn:${POSTGRES_PASSWORD:?set it in .env.prod}@postgres:5432/huginn
       APP_ORIGINS: ${HUGINN_URL:?set it in .env.prod}
+      SIGN_UPS_PER_HOUR: ${SIGN_UPS_PER_HOUR:-}
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
       VAPID_SUBJECT: ${HUGINN_URL}
@@ -30,6 +31,11 @@ services:
       # Voice relay for calls (the coturn service below). Without these, calls have no relay.
       TURN_URL: turn:${TURN_HOST:-127.0.0.1}:3478
       TURN_SECRET: ${TURN_SECRET:-}
+      METRICS_PORT: 9464
+      METRICS_HOST: 0.0.0.0
+    ports:
+      # Metrics, for this machine only (http://127.0.0.1:9464/metrics).
+      - 127.0.0.1:9464:9464
     volumes:
       - uploads:/huginn/api/uploads
     depends_on:
