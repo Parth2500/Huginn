@@ -31,6 +31,7 @@ import {
   ChatStateChange,
   MuteFor,
   PROTOCOL_VERSION,
+  UNEXPECTED_ERROR,
 } from './chat.types';
 import { CallChange, CallsService } from './calls.service';
 import { ChatPreferences, ChatRuleError, ChatsService } from './chats.service';
@@ -43,6 +44,7 @@ import {
 } from 'src/notifications/notifications.service';
 import { PushSender } from 'src/notifications/push-sender';
 import { DeviceSender } from 'src/notifications/device-sender';
+import { MetricsService } from 'src/metrics/metrics.service';
 import { relayFor } from './turn';
 import { Addressed, UpdatesService } from './updates.service';
 
@@ -105,9 +107,11 @@ export class ChatGateway
     private readonly devices: DeviceSender,
     private readonly groups: GroupsService,
     private readonly calls: CallsService,
+    private readonly metrics: MetricsService,
   ) {}
 
   onModuleInit() {
+    this.metrics.realtime = () => this.server;
     this.subscriptions.push(
       this.userEvents.profileUpdated.subscribe(
         (user) => void this.onProfileUpdated(user),
@@ -1063,7 +1067,7 @@ export class ChatGateway
       this.logger.error(
         error instanceof Error ? error.stack : JSON.stringify(error),
       );
-      return { ok: false, error: 'Something went wrong. Try again.' };
+      return { ok: false, error: UNEXPECTED_ERROR };
     }
   }
 
@@ -1137,7 +1141,9 @@ export class ChatGateway
         [userId],
         [],
       )) {
-        if ((await this.devices.send(token, data)) === 'gone') {
+        const outcome = await this.devices.send(token, data);
+        this.metrics.pushed('android', outcome);
+        if (outcome === 'gone') {
           await this.notifications.forgetDevice(token);
         }
       }
@@ -1257,6 +1263,7 @@ export class ChatGateway
           sound: notice.sound,
           unread: unread.get(target.userId) ?? 0,
         });
+        this.metrics.pushed('web', outcome);
         if (outcome === 'gone') {
           await this.notifications.forget(target.endpoint);
         }
@@ -1284,6 +1291,7 @@ export class ChatGateway
           ...(notice.title !== null ? { title: notice.title } : {}),
           ...(notice.body !== null ? { body: notice.body } : {}),
         });
+        this.metrics.pushed('android', outcome);
         if (outcome === 'gone') {
           await this.notifications.forgetDevice(token);
         }

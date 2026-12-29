@@ -168,6 +168,9 @@ export type UpdatePayload =
 
 export type UpdateDto = UpdatePayload & { seq: number };
 
+/** What a client is told when Huginn itself failed, as opposed to a rule saying no. */
+export const UNEXPECTED_ERROR = 'Something went wrong. Try again.';
+
 export type Ack<T> = ({ ok: true } & T) | { ok: false; error: string };
 
 /** Who may see a person's last seen and photo, and who may add them to groups. */

@@ -28,6 +28,11 @@ services:
       # Voice relay for calls (the coturn service below). Without these, calls have no relay.
       TURN_URL: turn:${TURN_HOST:-127.0.0.1}:3478
       TURN_SECRET: ${TURN_SECRET:-}
+      METRICS_PORT: 9464
+      METRICS_HOST: 0.0.0.0
+    ports:
+      # Metrics, for this machine only (http://127.0.0.1:9464/metrics).
+      - 127.0.0.1:9464:9464
     volumes:
       - uploads:/huginn/api/uploads
     depends_on:

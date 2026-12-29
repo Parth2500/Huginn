@@ -597,3 +597,28 @@ system line. Someone who leaves or is removed keeps history up to that line
   - CSP and SRI
   - rate limits on auth-adjacent routes
   - Phase 2: an external review of the MLS integration
+
+## 13. Operations
+
+**Metrics.** `api/src/metrics` serves Prometheus's text format on a port of its own
+(`METRICS_PORT`), never under `/api`, so the public address can't reach it. Without the port,
+nothing is measured. Labels hold only event names, route patterns and fixed words: never an id, a
+name or message content.
+
+| Metric | What it tells you |
+|---|---|
+| `huginn_connected_sockets`, `huginn_people_online` | Signed-in connections, and the people behind them |
+| `huginn_realtime_request_seconds{event, outcome}` | Time to answer each realtime request. For `message.send` it includes handing the message to every connected recipient. `refused` is a rule saying no; `error` is a fault |
+| `huginn_http_request_seconds{method, route, status}` | The same for HTTP. `route="none"` never reached a route (no session, or no such address) |
+| `huginn_db_query_seconds{kind}`, `huginn_db_query_errors_total{kind}` | Time in Postgres (whole milliseconds), and failed queries |
+| `huginn_db_connections`, `huginn_db_connections_idle`, `huginn_db_waiting` | The connection pool. Queries waiting for long mean it's too small |
+| `huginn_pushes_total{channel, outcome}` | Pushes `sent`, `failed`, or `gone` (the device unsubscribed) |
+| `nodejs_*`, `process_*` | Event-loop lag, memory, garbage collection, CPU |
+
+**Backups.** `scripts/backup.sh` saves the database (`pg_dump`) and the photos. `scripts/restore.sh`
+restores into a new database first, then swaps it in, so a bad backup changes nothing. A device
+may have seen updates newer than the backup, so a restore empties the update log (§5) and moves
+everyone's `seq` past any position a device could hold: each one is told to reset, and loads
+afresh. CI makes and restores a real backup on every change (`scripts/test/backup-test.sh`).
+
+Not built yet: tracing and alerts.

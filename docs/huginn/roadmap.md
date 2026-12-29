@@ -177,7 +177,7 @@ messages, invite links, scheduled quiet hours.
 - **Safety:** rate limits everywhere, reporting with moderation tools, abuse detection on
   metadata.
 - **Operations:** metrics, tracing, alerts, load tests to 100,000 sockets, backups with tested
-  restores.
+  restores. Metrics and backups are built ([architecture §13](architecture.md#13-operations)).
 - **Compliance:** export my data, delete my account (with key destruction), and a privacy
   policy written from the real data flows.
 
