@@ -1,0 +1,18 @@
+# On top of docker-compose.prod.yml, for backup-test.sh: the API built in ./api, without an image.
+# Paths start from the first file, in the root of the repository.
+services:
+  api:
+    build: !reset null
+    image: node:24-alpine
+    working_dir: /huginn/api
+    command: node dist/main
+    environment:
+      SESSION_COOKIE_SECURE: 'false'
+      ENCRYPTED_CHATS: 'true'
+    ports: !override
+      - 127.0.0.1:3900:3000
+      - 127.0.0.1:3901:9464
+    volumes:
+      - ./api/dist:/huginn/api/dist:ro
+      - ./api/node_modules:/huginn/api/node_modules:ro
+      - ./api/package.json:/huginn/api/package.json:ro

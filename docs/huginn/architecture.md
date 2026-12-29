@@ -166,7 +166,7 @@ user            id PK, oidc_issuer, oidc_subject UNIQUE, username, username_key 
 user_settings   user_id PK/FK, last_seen_visibility, photo_visibility, read_receipts BOOL,
                 group_add_policy, message_requests BOOL, enter_to_send BOOL, keep_archived BOOL,
                 notify_previews BOOL, notify_sounds BOOL, group_notify_mode, mentions_break_mute BOOL,
-                dnd_until, theme
+                dnd_until, quiet_hours BOOL, quiet_start, quiet_end, quiet_zone, theme
 
 chat            id PK (bigint), kind ENUM(self, direct, group), direct_key UNIQUE NULL,
                 title, description, avatar_url, created_by FK, created_at,
@@ -239,6 +239,7 @@ Existing rooms and messages were carried over. Each group's earliest sender beca
   server announces the protocol version in `hello { protocol, seq }` on every connect.
 - Client requests use Socket.IO **acknowledgements** (callbacks). Every ack is
   `{ ok: true, ...result }` or `{ ok: false, error }`, where `error` is a sentence fit to show.
+  A refusal for going too fast adds `retryAfter`, in seconds (§4.4).
 
 ### 4.2 Client → server
 
@@ -306,6 +307,29 @@ When the number of people waiting changes, each admin gets `chat.new` with the n
   and `userUpdated` for profile changes (it moves into `update` as `user.updated`).
 - `typing` and `presence` are **ephemeral**. They aren't logged in `update` and are never
   replayed.
+
+### 4.4 Rate limits
+
+`api/src/rate-limits/` counts what each person does. Each limit allows a burst and then a steady
+rate, set well above what a person does by hand:
+
+| What | At once | Then | Counted per |
+|---|---|---|---|
+| Any socket request | 600 | 50 a second | person |
+| `message.send` and `message.edit` | 60 | 1 a second | person |
+| `mls.commit` | 60 | 1 a second | person |
+| Starting a direct chat (a first message, or `mls.create`) | 20 | 1 every 3 minutes | person |
+| `typing` (dropped silently) | 10 | 1 a second | person |
+| Search and looking up a person (REST) | 30 | 2 a second | person |
+| Username check | 30 | 1 a second | address |
+| Sign-up | 20 | 20 an hour (`SIGN_UPS_PER_HOUR`) | address |
+
+- Over a socket limit the ack is `{ ok: false, error, retryAfter }`; over HTTP it is 429 with
+  `Retry-After`. A refused request isn't counted, so retrying never makes the wait longer.
+- Clients wait and retry by themselves when a socket wait is 5 seconds or less, so an outbox that
+  empties after a day offline only slows down. After a longer wait, or five tries, the error shows.
+- Wrong passwords have their own limit (§2.3).
+- The counts live in the API process, so they move to Redis when there is a second API server.
 
 ---
 
@@ -501,7 +525,9 @@ Built for 1.9 ([#9](https://github.com/Parth2500/Huginn/issues/9)) in `api/src/n
 1. **Who hears** (`NotificationsService.noticesFor`): after a message is stored and acknowledged,
    each other active member is checked. Nobody hears when:
    - they are the sender (on any device)
-   - they are in do-not-disturb (`dndUntil`)
+   - they are in do-not-disturb (`dndUntil`) or their quiet hours. Quiet hours are kept as clock times
+     and an IANA time zone, and checked against that zone's clock at each message (`quiet-hours.ts`),
+     so there is no job to run at the start or end, and summer time needs no care
    - the chat is muted or archived, or it's a group set to "only mentions and replies", unless
      the message replies to them and *Mentions break through mute* is on. @mentions join this
      rule when they exist (4.x).
@@ -528,10 +554,12 @@ Built for 1.9 ([#9](https://github.com/Parth2500/Huginn/issues/9)) in `api/src/n
      the same notice. Its token is saved per session (`PUT /api/notifications/device`, table
      `device_token`), so signing out removes it. Google can read the preview until Phase 2.
    - A **call** also pushes to the callee's Android devices, connected or not: nothing in do not
-     disturb, and no caller's name with previews off.
+     disturb or quiet hours, and no caller's name with previews off.
 5. **Settings** travel with `settings.get` and `settings.update`, next to read receipts:
    `notifyPreviews`, `notifySounds`, `groupNotifyMode` (`all` or `mentions`), `mentionsBreakMute`,
-   and `dndUntil`. Every tab of the person gets the new `settings`.
+   `dndUntil`, and `quietHours`, `quietStart`, `quietEnd` ("HH:MM") and `quietZone`. Turning quiet
+   hours on needs a zone. A ring in an open app is the app's to silence, so clients check the same
+   rule themselves. Every tab of the person gets the new `settings`.
 6. **The service worker** (`web/public/sw.js`, with the tab's side in `NotificationsService`):
    - a hidden tab passes its `notify` to the worker, which drops it while any window is visible
    - shows the notification with `tag = chatId`, so each chat replaces its own notification
@@ -618,3 +646,30 @@ system line. Someone who leaves or is removed keeps history up to that line
   - CSP and SRI
   - rate limits on auth-adjacent routes
   - Phase 2: an external review of the MLS integration
+
+## 13. Operations
+
+**Metrics.** `api/src/metrics` serves Prometheus's text format on a port of its own
+(`METRICS_PORT`), never under `/api`, so the public address can't reach it. Without the port,
+nothing is measured. Labels hold only event names, route patterns and fixed words: never an id, a
+name or message content.
+
+| Metric | What it tells you |
+|---|---|
+| `huginn_connected_sockets`, `huginn_people_online` | Signed-in connections, and the people behind them. A phone that a push woke only to fetch a message (`mode: 'quiet'`) isn't counted |
+| `huginn_realtime_request_seconds{event, outcome}` | Time to answer each realtime request. For `message.send` it includes handing the message to every connected recipient. `refused` is a rule saying no; `error` is a fault |
+| `huginn_http_request_seconds{method, route, status}` | The same for HTTP. `route="none"` never reached a route (no session, or no such address) |
+| `huginn_db_query_seconds{kind}`, `huginn_db_query_errors_total{kind}` | Time in Postgres (whole milliseconds), and failed queries |
+| `huginn_db_connections`, `huginn_db_connections_idle`, `huginn_db_waiting` | The connection pool. Queries waiting for long mean it's too small |
+| `huginn_pushes_total{channel, outcome}` | Pushes `sent`, `failed`, or `gone` (the device unsubscribed) |
+| `nodejs_*`, `process_*` | Event-loop lag, memory, garbage collection, CPU |
+
+**Backups.** `scripts/backup.sh` saves the database (`pg_dump`) and the photos. `scripts/restore.sh`
+restores into a new database first, then swaps it in, so a bad backup changes nothing. A device
+may have seen updates newer than the backup, so a restore empties the update log (§5) and moves
+everyone's `seq` past any position a device could hold: each one is told to reset, and loads
+afresh. It also withdraws the one-time key packages (§7.3), since some were used after the backup;
+devices upload new ones when they connect. A device whose MLS group is ahead of the restored one
+joins again by itself. CI makes and restores a real backup on every change (`scripts/test/backup-test.sh`).
+
+Not built yet: tracing and alerts.

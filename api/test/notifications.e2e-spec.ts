@@ -10,6 +10,7 @@ import {
   api,
   accept,
   ask,
+  clockIn,
   connect,
   pause,
   register,
@@ -216,6 +217,69 @@ describe('notifications', () => {
     await say(a, { chatId: directChat }, 'after dnd');
     await settle();
     expect(notices(b).map((n) => n.body)).toEqual(['after dnd']);
+  });
+
+  it('stays quiet in quiet hours, on the clock of the zone they were set in', async () => {
+    const before = (await ask(b.socket, 'settings.get', {})).settings;
+    expect(before).toMatchObject({
+      quietHours: false,
+      quietStart: '22:00',
+      quietEnd: '07:00',
+      quietZone: null,
+    });
+    const around = (hours: number, zone: string) => ({
+      quietStart: clockIn(zone, hours - 1),
+      quietEnd: clockIn(zone, hours + 1),
+      quietZone: zone,
+    });
+    // Now, on a clock 14 hours ahead of UTC.
+    const changed = await ask(b.socket, 'settings.update', {
+      quietHours: true,
+      ...around(0, 'Pacific/Kiritimati'),
+    });
+    expect(changed.settings).toMatchObject({
+      quietHours: true,
+      ...around(0, 'Pacific/Kiritimati'),
+    });
+    await say(a, { chatId: directChat }, 'during quiet hours');
+    await settle();
+    expect(notices(b)).toEqual([]);
+
+    // The same times on another clock are over, or still to come.
+    await ask(b.socket, 'settings.update', { quietZone: 'UTC' });
+    await say(a, { chatId: directChat }, 'another zone');
+    await ask(b.socket, 'settings.update', around(4, 'UTC'));
+    await say(a, { chatId: directChat }, 'later today');
+    await ask(b.socket, 'settings.update', {
+      quietHours: false,
+      ...around(0, 'UTC'),
+    });
+    await say(a, { chatId: directChat }, 'turned off');
+    await settle();
+    expect(notices(b).map((n) => n.body)).toEqual([
+      'another zone',
+      'later today',
+      'turned off',
+    ]);
+  });
+
+  it('refuses quiet hours it cannot keep', async () => {
+    for (const change of [
+      { quietHours: 'yes' },
+      { quietStart: '25:00' },
+      { quietEnd: null },
+      { quietStart: '08:00', quietEnd: '08:00' },
+      { quietZone: 'Mars/Olympus' },
+      { quietZone: null },
+    ]) {
+      expect(await ask(b.socket, 'settings.update', change)).toMatchObject({
+        ok: false,
+      });
+    }
+    // On without ever saying which clock.
+    expect(
+      await ask(c.socket, 'settings.update', { quietHours: true }),
+    ).toMatchObject({ ok: false, error: 'Quiet hours need your time zone.' });
   });
 
   it('refuses malformed settings', async () => {

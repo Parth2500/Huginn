@@ -218,8 +218,10 @@ export type UpdatePayload =
 
 export type UpdateDto = UpdatePayload & { seq: number };
 
+/** `retryAfter` (seconds) comes with a refusal for going too fast: the same request may work then. */
 export type Ack<T> =
-  ({ ok: true } & T) | { ok: false; error: string; code?: string };
+  | ({ ok: true } & T)
+  | { ok: false; error: string; code?: string; retryAfter?: number };
 
 /** Who may see a person's last seen and photo, and who may add them to groups. */
 export interface Privacy {

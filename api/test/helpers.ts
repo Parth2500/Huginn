@@ -17,6 +17,8 @@ export async function startApp(
   configure: (builder: TestingModuleBuilder) => TestingModuleBuilder = (b) => b,
 ): Promise<TestApp> {
   process.env.DATABASE_URL = TEST_DATABASE_URL;
+  // Every test account comes from this machine's address.
+  process.env.SIGN_UPS_PER_HOUR ??= '10000';
   const { AppModule } = await import('../src/app.module');
   const moduleRef = await configure(
     Test.createTestingModule({ imports: [AppModule] }),
@@ -142,6 +144,14 @@ export const accept = (socket: Socket, chatId: number) =>
   ask(socket, 'chat.state', { chatIds: [chatId], accept: true });
 
 export const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** What a clock in `zone` shows some hours from now, as "HH:MM". */
+export const clockIn = (zone: string, hours: number) =>
+  new Date(Date.now() + hours * 3_600_000).toLocaleTimeString('en-GB', {
+    timeZone: zone,
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 
 /** Lets anyone add these people to groups (the default is Contacts, so strangers can't). */
 export async function openToGroups(base: string, ...accounts: Account[]) {
