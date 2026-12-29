@@ -203,6 +203,19 @@ describe('Group invite links (4.9)', () => {
     expect((await join(no, (await create()).code)).body.state).toBe('member');
   });
 
+  it('lets someone who is waiting in through a link that needs no approval', async () => {
+    const guest = await stranger();
+    await join(guest, (await create({ needsApproval: true })).code);
+    expect(await waiting()).toContain(guest.id);
+    const { code } = await create();
+    expect((await call(guest, 'GET', `/invites/${code}`)).body.state).toBe(
+      'open',
+    );
+    expect((await join(guest, code)).body.state).toBe('member');
+    expect(await waiting()).not.toContain(guest.id);
+    expect((await view('admin')).joinRequests).toBe(0);
+  });
+
   it('asks an admin before someone who was removed comes back', async () => {
     const { code } = await create();
     const guest = await stranger();

@@ -336,6 +336,7 @@ Each of your messages shows one state:
 - Signed out, the link leads to sign-in (or a new account) and then back to the card.
 - **Approval:** the people waiting are listed in Group info, and the chat shows admins
   "2 people want to join". Someone turned down can't ask again with the same link.
+  Someone waiting can still join at once with a link that needs no approval.
 - **Someone an admin removed** always needs approval to come back, whatever the link says.
   Someone who left can rejoin.
 - Joining posts "Sam joined with an invite link". Like anyone added, they see messages from then on.

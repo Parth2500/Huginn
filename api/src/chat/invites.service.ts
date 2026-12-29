@@ -274,10 +274,13 @@ export class InvitesService {
     const where = { chatId: chat.id, userId };
     const own = await manager.findOne(ChatMember, { where });
     const request = await manager.findOne(GroupJoinRequest, { where });
+    // An admin removed them once, so an admin decides whether they come back.
+    const needsApproval = invite.needsApproval || own?.status === 'removed';
     let state: InvitePreview['state'] = 'open';
     if (own?.status === 'active') {
       state = 'member';
-    } else if (request && !request.declinedAt) {
+    } else if (request && !request.declinedAt && needsApproval) {
+      // Waiting on another link doesn't hold them back from one that lets anyone in.
       state = 'waiting';
     } else if (request?.inviteId === invite.id) {
       state = 'declined';
@@ -289,8 +292,7 @@ export class InvitesService {
       title: chat.title,
       avatarUrl: chat.avatarUrl,
       memberCount: members.length,
-      // An admin removed them once, so an admin decides whether they come back.
-      needsApproval: invite.needsApproval || own?.status === 'removed',
+      needsApproval,
       state,
     };
   }
