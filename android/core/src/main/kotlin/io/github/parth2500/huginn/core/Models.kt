@@ -197,6 +197,12 @@ data class Privacy(
     val groupNotifyMode: String = "all",
     val mentionsBreakMute: Boolean = true,
     val dndUntil: String? = null,
+    /** Do not disturb every day from [quietStart] to [quietEnd] ("HH:MM"), on [quietZone]'s clock. */
+    val quietHours: Boolean = false,
+    val quietStart: String = "22:00",
+    val quietEnd: String = "07:00",
+    /** An IANA time zone; null until quiet hours are first turned on. */
+    val quietZone: String? = null,
 )
 
 /** One signed-in device: a session on the server. */

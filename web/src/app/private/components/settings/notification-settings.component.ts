@@ -1,9 +1,10 @@
 import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { IconComponent } from 'src/app/shared/icon/icon.component';
-import { DndChoice, dndEnd } from '../../helpers/notify-rules';
+import { DndChoice, deviceZone, dndActive, dndEnd } from '../../helpers/notify-rules';
 import { ChatService } from '../../services/chat.service';
 import { NotificationsService } from '../../services/notifications.service';
+import { QuietTimesComponent } from './quiet-times.component';
 import { SettingSwitchComponent } from './setting-controls';
 import { SavedTickComponent, SettingSaver } from './setting-saver';
 
@@ -11,7 +12,7 @@ import { SavedTickComponent, SettingSaver } from './setting-saver';
 @Component({
   selector: 'app-notification-settings',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, IconComponent, SavedTickComponent, SettingSwitchComponent],
+  imports: [DatePipe, IconComponent, QuietTimesComponent, SavedTickComponent, SettingSwitchComponent],
   styleUrls: ['./settings-rows.scss'],
   template: `
     <section aria-labelledby="device-title">
@@ -69,6 +70,11 @@ import { SavedTickComponent, SettingSaver } from './setting-saver';
             <option value="tomorrow">Until tomorrow</option>
           </select>
         </div>
+        <app-setting-switch key="quietHours" icon="clock" label="Quiet hours" [turningOn]="{ quietZone: zone }"
+          help="Do not disturb at the same time every day." />
+        @if (settings().quietHours) {
+          <app-quiet-times />
+        }
       </div>
     </section>
   `,
@@ -77,6 +83,7 @@ export class NotificationSettingsComponent {
   readonly notifications = inject(NotificationsService);
   readonly settings = inject(ChatService).notificationSettings;
   private readonly saver = inject(SettingSaver);
+  readonly zone = deviceZone();
 
   async toggleDevice() {
     const on = this.notifications.enabled() && this.notifications.permission() === 'granted';
@@ -95,7 +102,6 @@ export class NotificationSettingsComponent {
   }
 
   dndActive(): boolean {
-    const until = this.settings().dndUntil;
-    return !!until && Date.parse(until) > Date.now();
+    return dndActive(this.settings(), new Date());
   }
 }

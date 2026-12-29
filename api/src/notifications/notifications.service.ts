@@ -3,9 +3,15 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { MessageDto } from 'src/chat/chat.types';
 import { PushSubscription } from './push-subscription.entity';
+import {
+  inQuietHours,
+  isClockTime,
+  isTimeZone,
+  QuietHours,
+} from './quiet-hours';
 
 /** Your notification settings (product-spec.md §6.2). Each device keeps its own on/off switch. */
-export interface NotificationSettings {
+export interface NotificationSettings extends QuietHours {
   notifyPreviews: boolean;
   notifySounds: boolean;
   /** In groups: every message, or only replies to you (and @mentions, once they exist). */
@@ -21,7 +27,19 @@ export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
   groupNotifyMode: 'all',
   mentionsBreakMute: true,
   dndUntil: null,
+  quietHours: false,
+  quietStart: '22:00',
+  quietEnd: '07:00',
+  quietZone: null,
 };
+
+/** Do not disturb, by hand or by schedule: nothing may ring or notify now. */
+export const mayDisturb = (
+  settings: QuietHours & { dndUntil: Date | null },
+  now = new Date(),
+) =>
+  !(settings.dndUntil && settings.dndUntil > now) &&
+  !inQuietHours(settings, now);
 
 /**
  * What one person is told about one new message, on every device that needs telling. With
@@ -40,7 +58,7 @@ const PREVIEW_LENGTH = 120;
 
 export class NotificationRuleError extends Error {}
 
-interface RecipientRow {
+interface RecipientRow extends QuietHours {
   userId: number;
   mutedUntil: Date | null;
   archivedAt: Date | null;
@@ -59,7 +77,8 @@ export class NotificationsService {
 
   async settings(userId: number): Promise<NotificationSettings> {
     const [row]: NotificationSettings[] = await this.dataSource.query(
-      `SELECT "notifyPreviews", "notifySounds", "groupNotifyMode", "mentionsBreakMute", "dndUntil"
+      `SELECT "notifyPreviews", "notifySounds", "groupNotifyMode", "mentionsBreakMute", "dndUntil",
+              "quietHours", "quietStart", "quietEnd", "quietZone"
          FROM user_settings WHERE "userId" = $1`,
       [userId],
     );
@@ -73,7 +92,8 @@ export class NotificationsService {
   ): Promise<NotificationSettings> {
     const next = { ...(await this.settings(userId)) };
     const flag = (
-      key: 'notifyPreviews' | 'notifySounds' | 'mentionsBreakMute',
+      key:
+        'notifyPreviews' | 'notifySounds' | 'mentionsBreakMute' | 'quietHours',
     ) => {
       if (change[key] === undefined) {
         return;
@@ -88,6 +108,7 @@ export class NotificationsService {
     flag('notifyPreviews');
     flag('notifySounds');
     flag('mentionsBreakMute');
+    flag('quietHours');
     if (change.groupNotifyMode !== undefined) {
       if (
         change.groupNotifyMode !== 'all' &&
@@ -102,13 +123,17 @@ export class NotificationsService {
     if (change.dndUntil !== undefined) {
       next.dndUntil = dndUntil(change.dndUntil);
     }
+    changeQuietHours(next, change);
     await this.dataSource.query(
-      `INSERT INTO user_settings ("userId", "notifyPreviews", "notifySounds", "groupNotifyMode", "mentionsBreakMute", "dndUntil")
-       VALUES ($1, $2, $3, $4, $5, $6)
+      `INSERT INTO user_settings ("userId", "notifyPreviews", "notifySounds", "groupNotifyMode", "mentionsBreakMute", "dndUntil",
+                                  "quietHours", "quietStart", "quietEnd", "quietZone")
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
        ON CONFLICT ("userId") DO UPDATE SET
          "notifyPreviews" = EXCLUDED."notifyPreviews", "notifySounds" = EXCLUDED."notifySounds",
          "groupNotifyMode" = EXCLUDED."groupNotifyMode", "mentionsBreakMute" = EXCLUDED."mentionsBreakMute",
-         "dndUntil" = EXCLUDED."dndUntil"`,
+         "dndUntil" = EXCLUDED."dndUntil", "quietHours" = EXCLUDED."quietHours",
+         "quietStart" = EXCLUDED."quietStart", "quietEnd" = EXCLUDED."quietEnd",
+         "quietZone" = EXCLUDED."quietZone"`,
       [
         userId,
         next.notifyPreviews,
@@ -116,6 +141,10 @@ export class NotificationsService {
         next.groupNotifyMode,
         next.mentionsBreakMute,
         next.dndUntil,
+        next.quietHours,
+        next.quietStart,
+        next.quietEnd,
+        next.quietZone,
       ],
     );
     return next;
@@ -123,7 +152,7 @@ export class NotificationsService {
 
   /**
    * Who to tell about a new message (product-spec.md §6.1). Never the sender (also not on their
-   * other devices), and nobody in do-not-disturb or with the chat in requests. Muted and archived
+   * other devices), and nobody in do-not-disturb, quiet hours or with the chat in requests. Muted and archived
    * chats, and groups set to mentions only, stay quiet unless the message replies to you and
    * mentions break through mute.
    */
@@ -137,7 +166,8 @@ export class NotificationsService {
               COALESCE(s."notifySounds", true) AS "notifySounds",
               COALESCE(s."groupNotifyMode", 'all') AS "groupNotifyMode",
               COALESCE(s."mentionsBreakMute", true) AS "mentionsBreakMute",
-              s."dndUntil"
+              s."dndUntil", COALESCE(s."quietHours", false) AS "quietHours",
+              s."quietStart", s."quietEnd", s."quietZone"
          FROM chat_member m
          JOIN chat c ON c.id = m."chatId"
          LEFT JOIN user_settings s ON s."userId" = m."userId"
@@ -145,12 +175,13 @@ export class NotificationsService {
           AND NOT EXISTS (SELECT 1 FROM block b WHERE b."blockerId" = m."userId" AND b."blockedId" = $2)`,
       [message.chatId, message.sender.Id],
     );
-    const now = Date.now();
+    const time = new Date();
+    const now = time.getTime();
     const sender = message.sender.displayName || message.sender.username;
     const preview = (message.text ?? '').slice(0, PREVIEW_LENGTH);
     const notices: Notice[] = [];
     for (const row of rows) {
-      if (row.dndUntil && row.dndUntil.getTime() > now) {
+      if (!mayDisturb(row, time)) {
         continue;
       }
       const repliesToYou = message.replyTo?.senderId === row.userId;
@@ -308,6 +339,34 @@ export class NotificationsService {
       `DELETE FROM push_subscription WHERE endpoint = $1`,
       [endpoint],
     );
+  }
+}
+
+/** Applies a change to the quiet hours; the switch itself is a flag like the others. */
+function changeQuietHours(next: QuietHours, change: Record<string, unknown>) {
+  for (const key of ['quietStart', 'quietEnd'] as const) {
+    const time = change[key];
+    if (time === undefined) {
+      continue;
+    }
+    if (!isClockTime(time)) {
+      throw new NotificationRuleError('Choose a time for quiet hours.');
+    }
+    next[key] = time;
+  }
+  if (next.quietStart === next.quietEnd) {
+    throw new NotificationRuleError(
+      'Quiet hours need different start and end times.',
+    );
+  }
+  if (change.quietZone !== undefined) {
+    if (!isTimeZone(change.quietZone)) {
+      throw new NotificationRuleError("Huginn doesn't know that time zone.");
+    }
+    next.quietZone = change.quietZone;
+  }
+  if (next.quietHours && !next.quietZone) {
+    throw new NotificationRuleError('Quiet hours need your time zone.');
   }
 }
 

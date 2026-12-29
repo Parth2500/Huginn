@@ -33,6 +33,8 @@ export class SettingSwitchComponent {
   readonly icon = input.required<string>();
   readonly label = input.required<string>();
   readonly help = input('');
+  /** Other settings to save along with turning it on. */
+  readonly turningOn = input<Partial<Settings>>({});
 
   private readonly chatService = inject(ChatService);
   readonly saver = inject(SettingSaver);
@@ -41,7 +43,8 @@ export class SettingSwitchComponent {
   toggle() {
     // Not `disabled` while saving: that would drop the keyboard focus.
     if (this.saver.saving() !== this.key()) {
-      void this.saver.save({ [this.key()]: !this.on() });
+      const on = !this.on();
+      void this.saver.save({ [this.key()]: on, ...(on && this.turningOn()) });
     }
   }
 }
