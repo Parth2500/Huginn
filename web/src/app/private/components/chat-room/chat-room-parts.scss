@@ -104,3 +104,22 @@ img.avatar { object-fit: cover; }
 
 /* The composer writes in the size messages are read in. */
 textarea { font-size: var(--msg-text); }
+
+/* "2 people want to join", under the header, for the group's admins. */
+.join-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 16px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+  app-icon { width: 18px; height: 18px; flex: none; }
+  span { flex: 1; }
+}

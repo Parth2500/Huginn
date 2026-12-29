@@ -481,8 +481,13 @@ Quiet, solid and compact.
 - Past ten members, a search input sits above the list, with a muted "3 of 24 members" line (or "No members match …") under it.
 - Adding members uses the People Search under a "People to add" label. People already in the group stay in the results, disabled.
 - Outcomes are said inside the dialog, since a modal hides toasts from screen readers: a success is a visually hidden status line, a failure a danger-wash block under the title. Focus returns to the control that was used, or to the Members title when that control has gone.
+- **Invite links (admins):** hairline-separated rows, the link in full (one click selects it), a muted line ("Works until 5 Jan, 22:57 · Admins approve · 3 joined"), then Copy link (secondary, "Copied" with a check afterwards) and Revoke… (quiet, danger ink). People asking to join come first, with Decline (quiet) and Let in (secondary).
+- **Join bar:** under the room header, a 44px indigo-wash row with the users icon, "2 people want to join" and a bold "Review".
 - A settings row may end in a select instead of a switch.
 - A group with a photo shows it wherever its initials avatar would be.
+
+### Join Page
+- An invite link's page uses the sign-in layout: "You're invited to a group", the lg group photo beside a 20px name and muted member count, one muted sentence, then the primary Join group or Ask to join and a quiet "Not now". A dead link shows a danger-wash alert and "Go to your chats".
 
 ### Closed Composer
 - When you can't write (left, removed, admins only), one centred muted line replaces the composer.

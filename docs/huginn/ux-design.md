@@ -380,7 +380,18 @@ Delete message?
 - Disabled rows give a reason: "Already in this group", or "Only lets contacts add them".
 - The confirm button says how many: **Add 2 people**.
 
-### 4.5 Leave group (owner)
+### 4.5 Invite links (admins)
+
+- In Group info above the members: first *Asking to join (2)*, each with **Let in** and *Decline*,
+  then the links, each with *Copy link*, *Share…* (where the browser can) and *Revoke…*.
+- **Create invite link** opens a small form in place: how long it works, and whether admins
+  approve each person.
+- The chat shows admins a bar under the header, "2 people want to join · Review", which opens
+  Group info at the list.
+- The link's own page shows the group's photo, name and member count, then **Join group** or
+  **Ask to join**.
+
+### 4.6 Leave group (owner)
 
 - A dialog: "You're the owner. Choose who takes over before you leave." It shows a
   member picker, preselected with the longest-standing admin, and *Leave and transfer*.

@@ -69,6 +69,8 @@ export async function ask(request: APIRequestContext, event: string, data: objec
   const url = `${path}&sid=${opened.sid}`;
   const post = (packet: string) => request.post(url, { data: packet, headers: { 'content-type': 'text/plain' } });
   await post('40');
+  // The server says hello once it knows who this is; a request before that can be refused.
+  while (!(await (await request.get(url)).text()).includes('"hello"'));
   await post(`420${JSON.stringify([event, data])}`);
   for (;;) {
     const response = await request.get(url);

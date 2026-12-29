@@ -234,6 +234,13 @@ export class DashboardComponent {
     if (clicked) {
       this.showChat(clicked);
       void this.router.navigate([], { queryParams: {}, replaceUrl: true });
+      // It may be further down the list than this device has loaded.
+      const online = effect(() => {
+        if (this.connection() === 'online') {
+          online.destroy();
+          untracked(() => void this.chatService.ensureChat(clicked));
+        }
+      });
     }
 
     void this.chatService.start(this.user());

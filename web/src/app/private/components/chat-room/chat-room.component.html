@@ -89,6 +89,13 @@
     }
   </header>
   }
+  @if (group()?.joinRequests; as asking) {
+    <button type="button" class="join-bar" (click)="reviewing.set(true); showingGroup.set(true)">
+      <app-icon name="users"></app-icon>
+      <span>{{ asking === 1 ? '1 person wants' : asking + ' people want' }} to join</span>
+      <b>Review</b>
+    </button>
+  }
 
   <div class="stage">
   <!-- Quiet while searching, or every highlight would be read out; the search bar speaks instead. -->
@@ -306,6 +313,6 @@
 }
 
 @if (showingGroup() && group(); as g) {
-  <app-group-info [chat]="g" [me]="me()" [onlineIds]="onlineIds()" (close)="showingGroup.set(false)"
-    (openProfile)="showingGroup.set(false); openProfile.emit($event)" />
+  <app-group-info [chat]="g" [me]="me()" [onlineIds]="onlineIds()" [review]="reviewing()" (close)="closeGroup()"
+    (openProfile)="closeGroup(); openProfile.emit($event)" />
 }

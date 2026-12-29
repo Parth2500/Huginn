@@ -137,6 +137,8 @@ export class ChatRoomComponent implements AfterViewInit {
     return chat.id !== undefined && chat.kind === 'group' ? chat : null;
   });
   readonly showingGroup = signal(false);
+  /** Group info was opened to answer the people asking to join. */
+  readonly reviewing = signal(false);
   /** Set when you can't write here; it replaces the composer. */
   readonly notice = computed(() => composerNotice(this.chat()));
 
@@ -440,6 +442,11 @@ export class ChatRoomComponent implements AfterViewInit {
       message.sender?.Id === this.me().Id &&
       Date.now() - Date.parse(message.createdAt) <= UNSEND_WINDOW_MS
     );
+  }
+
+  closeGroup() {
+    this.showingGroup.set(false);
+    this.reviewing.set(false);
   }
 
   showInfo(message: ShownMessage) {

@@ -776,6 +776,21 @@ export class ChatsService {
       unread.map((u) => [Number(u.chatId), Number(u.count)]),
     );
 
+    const administered = members
+      .filter(
+        (m) =>
+          m.userId === userId && m.status === 'active' && m.role !== 'member',
+      )
+      .map((m) => m.chatId);
+    const waiting: { chatId: number; count: number }[] = administered.length
+      ? await manager.query(
+          `SELECT "chatId", COUNT(*)::int AS count FROM group_join_request
+            WHERE "chatId" = ANY($1) AND "declinedAt" IS NULL GROUP BY "chatId"`,
+          [administered],
+        )
+      : [];
+    const waitingBy = new Map(waiting.map((w) => [w.chatId, w.count]));
+
     const watermarks = await this.watermarkRows(manager, chatIds);
     const blockedByMe = new Set(
       (
@@ -859,6 +874,7 @@ export class ChatsService {
           addMember: chat.addMemberPolicy,
           send: chat.sendPolicy,
         },
+        joinRequests: waitingBy.get(chat.id) ?? 0,
       });
     }
     // Keep the caller's order.

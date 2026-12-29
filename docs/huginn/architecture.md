@@ -189,6 +189,12 @@ message         id PK (bigint, monotonic per shard), chat_id FK, sender_id FK, s
                 UNIQUE (sender_id, client_message_id)       -- idempotent sends
                 INDEX (chat_id, id DESC)
 
+group_invite    id PK, chat_id FK, code UNIQUE (128 random bits), created_by FK, created_at, expires_at,
+                needs_approval BOOL, revoked_at, joins             -- invite links
+
+group_join_request (chat_id, user_id) PK, invite_id FK, created_at, declined_at
+                -- waiting for an admin; the row goes when they get in
+
 message_hidden  (user_id, message_id) PK                     -- "delete for me"
 
 block           (blocker_id, blocked_id) PK, created_at
@@ -270,6 +276,20 @@ Planned with their features (`message.send` gains `kind`, `replyTo` and later `c
 Group management (`group.update`, `group.members.add`/`remove`, `group.role`, `group.leave`,
 `group.delete`) and blocks go over **REST**, because they're rare, need clear errors, and are
 easy to audit. Their effects reach other people as updates.
+
+**Invite links** are REST too, since the join page has no socket. A broken rule is a 400 and a
+link that is unknown, revoked or expired a 404, always with the same sentence.
+
+| Request | Who | Result |
+|---|---|---|
+| `GET /api/chats/:id/invites` | admins | `{ invites[], requests[] }` |
+| `POST /api/chats/:id/invites` | admins | `{ expiresIn: '1d' \| '7d' \| '30d' \| null, needsApproval }` → the link |
+| `DELETE /api/chats/:id/invites/:inviteId` | admins | revokes it |
+| `POST` / `DELETE /api/chats/:id/join-requests/:userId` | admins | lets someone in / turns them down |
+| `GET /api/invites/:code` | anyone signed in | the preview, with `state`: `open`, `waiting`, `declined`, `member` or `full` |
+| `POST /api/invites/:code/join` | anyone signed in | joins or asks to; the preview again. Safe to repeat |
+
+When the number of people waiting changes, each admin gets `chat.new` with the new `joinRequests`.
 
 ### 4.3 Server → client
 
@@ -553,6 +573,7 @@ system line. Someone who leaves or is removed keeps history up to that line
 | Send message | ✓ | ✓ | ✓ unless `send_policy = admins` |
 | Edit info | ✓ | ✓ | if `edit_info_policy = all` |
 | Add members | ✓ | ✓ | if `add_member_policy = all` |
+| Invite links, and who joins by them | ✓ | ✓ | – |
 | Remove member | ✓ | ✓ (not admins or the owner) | – |
 | Promote / demote | ✓ | – | – |
 | Change group settings | ✓ | – | – |

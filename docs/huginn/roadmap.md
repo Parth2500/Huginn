@@ -168,7 +168,8 @@ storage quotas, and thumbnails made on the device.
 ## Phase 4: Expression (nice to have)
 
 Reactions, forwarding (with "forwarded many times"), saved messages, @mentions, polls, pinned
-messages, invite links, scheduled quiet hours.
+messages, invite links ([#32](https://github.com/Parth2500/Huginn/issues/32), server and web done
+2026-12-30; Android shows the joined line only), scheduled quiet hours.
 
 ## Phase 5: Production
 
