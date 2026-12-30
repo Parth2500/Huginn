@@ -163,7 +163,7 @@ fun lastSeenText(iso: String, now: Instant = Instant.now(), zone: ZoneId = ZoneI
 }
 
 /** Why the message box is closed, or null when you may send. */
-enum class GroupAction { SEND, EDIT_INFO, ADD_MEMBER, REMOVE_MEMBER, SET_ROLE, SETTINGS, DELETE }
+enum class GroupAction { SEND, EDIT_INFO, ADD_MEMBER, REMOVE_MEMBER, SET_ROLE, SETTINGS, INVITE, DELETE }
 
 /** Who may do what in a group: the server's rules (api/src/chat/group-policy.ts), to hide what it would refuse. */
 fun can(action: GroupAction, role: String, policies: Policies, target: String? = null): Boolean {
@@ -174,6 +174,7 @@ fun can(action: GroupAction, role: String, policies: Policies, target: String? =
         GroupAction.EDIT_INFO -> admin || policies.editInfo == "all"
         GroupAction.ADD_MEMBER -> admin || policies.addMember == "all"
         GroupAction.REMOVE_MEMBER -> admin && target == "member"
+        GroupAction.INVITE -> admin
         else -> false
     }
 }

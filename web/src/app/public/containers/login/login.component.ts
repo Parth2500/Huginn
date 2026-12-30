@@ -2,6 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectorRef, Component, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
 import { FormBuilder, FormControl, FormGroup, Validators, FormsModule, ReactiveFormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { appLink } from 'src/app/core/app-link';
 import { AuthService } from 'src/app/core/auth.service';
 import { pendingReturn } from 'src/app/core/return-to';
 import { describeAuthError } from '../../services/sign-on.service';
@@ -49,6 +50,8 @@ export class LoginComponent implements OnInit {
   heimdall = false;
   /** Information, not an error: shown above the form. */
   notice: string | null = null;
+  /** Here from an invite link on an Android phone: the app may be signed in already. */
+  app: string | null = null;
 
   ngOnInit(): void {
     // Already signed in (another tab, or a refresh): go straight to the app.
@@ -66,6 +69,8 @@ export class LoginComponent implements OnInit {
     if (outcome) {
       this.serverError = HEIMDALL_OUTCOMES[outcome] ?? HEIMDALL_OUTCOMES['failed'];
     }
+    const invite = pendingReturn();
+    this.app = invite && appLink(invite);
     const signedOut = this.route.snapshot.queryParamMap.get('signedOut');
     if (signedOut === 'heimdall') {
       // Heimdall sends the browser back here after its own sign-out (RP-initiated logout).
@@ -75,7 +80,7 @@ export class LoginComponent implements OnInit {
       // Heimdall couldn't be reached, so its own session may still be there.
       this.notice =
         "You're signed out of Huginn. Heimdall may still remember you, so Continue with Heimdall can sign you straight back in.";
-    } else if (pendingReturn()) {
+    } else if (invite) {
       this.notice = 'Sign in or create an account to open your group invite.';
     }
     if (this.route.snapshot.queryParamMap.has('deleted')) {
