@@ -3,6 +3,7 @@ import { randomUUID } from 'crypto';
 import {
   Account,
   connect,
+  once,
   openToGroups,
   register,
   startApp,
@@ -140,6 +141,23 @@ describe('Running a group (1.7)', () => {
     await say('owner', 'more');
     const list = await ask('late', 'chats.list', {});
     expect(list.chats.map((c: any) => c.id)).not.toContain(chatId);
+  });
+
+  it('keeps someone who is removed typing in the other chat they have open', async () => {
+    const other = await ask('owner', 'group.create', {
+      title: 'Side crew',
+      memberIds: [admin.id, member.id],
+    });
+    // They look at the first group while they are taken out of the other one.
+    await ask('owner', 'chat.open', { chatId });
+    await ask('admin', 'chat.open', { chatId });
+    await ask('owner', 'group.remove', {
+      chatId: other.chat.id,
+      userId: admin.id,
+    });
+    const heard = once(sockets.admin.socket, 'typing', 2000);
+    sockets.owner.socket.emit('typing', { chatId });
+    expect((await heard).chatId).toBe(chatId);
   });
 
   it('makes the owner name a successor before leaving', async () => {

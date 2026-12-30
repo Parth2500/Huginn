@@ -24,12 +24,20 @@ export type SystemEvent = {
   | { type: 'group.photo' }
   | { type: 'group.setting'; setting: 'editInfo' | 'addMember' | 'send'; value: GroupPolicy }
   | { type: 'group.added'; userIds: number[] }
+  /** Came in through an invite link. */
+  | { type: 'group.joined' }
   | { type: 'group.removed'; userId: number }
   | { type: 'group.role'; userId: number; role: MemberRole }
   | { type: 'group.left' }
   /** A finished call; `seconds` is how long it lasted once answered. */
   | { type: 'call.ended'; callId: string; callerId: number; reason: CallEnd; seconds: number }
 );
+
+/** One emoji on a message and who chose it, in the order they did. */
+export interface Reaction {
+  emoji: string;
+  userIds: number[];
+}
 
 export interface ChatMessage {
   id: number;
@@ -47,6 +55,8 @@ export interface ChatMessage {
   deleted: boolean;
   /** Who deleted it for everyone: the sender, or a group admin. */
   deletedById: number | null;
+  /** Missing on messages this device kept from before reactions. */
+  reactions?: Reaction[];
 }
 
 /** A one-to-one audio call, as the server keeps it. */
@@ -82,6 +92,7 @@ export interface ShownMessage {
   kind?: 'text' | 'system';
   system?: SystemEvent | null;
   editedAt?: string | null;
+  reactions?: Reaction[];
   replyTo?: { id: number; senderId: number | null; excerpt: string | null } | null;
   /** Still in the outbox: its key there, and why the server refused it, if it did. */
   clientMessageId?: string | null;
@@ -166,6 +177,36 @@ export interface Chat {
   /** How far every other member has received and read: the ticks on your messages. */
   receipts: Receipts;
   policies: { editInfo: GroupPolicy; addMember: GroupPolicy; send: GroupPolicy };
+  /** People waiting to join by invite link, if you may let them in. Missing in older copies. */
+  joinRequests?: number;
+}
+
+/** How long an invite link works; null is until it's revoked. */
+export type InviteExpiry = '1d' | '7d' | '30d';
+
+/** A group's invite link, for its admins (product-spec.md §4.9). */
+export interface GroupInvite {
+  id: number;
+  code: string;
+  createdAt: string;
+  expiresAt: string | null;
+  needsApproval: boolean;
+  joins: number;
+}
+
+export interface JoinRequest {
+  user: IUser;
+  createdAt: string;
+}
+
+/** What an invite link leads to, and where you stand. */
+export interface InvitePreview {
+  chatId: number;
+  title: string;
+  avatarUrl: string | null;
+  memberCount: number;
+  needsApproval: boolean;
+  state: 'open' | 'waiting' | 'declined' | 'member' | 'full';
 }
 
 /** A direct chat (or your Notes to self) that doesn't exist yet: the first message creates it. */
@@ -188,9 +229,11 @@ export type Update =
   | { seq: number; type: 'receipt'; data: { chatId: number } & Receipts }
   | { seq: number; type: 'message.edited'; data: { message: ChatMessage } }
   | { seq: number; type: 'message.deleted'; data: { message: ChatMessage } }
+  | { seq: number; type: 'message.reactions'; data: { chatId: number; messageId: number; reactions: Reaction[] } }
   | { seq: number; type: 'message.hidden'; data: { chatId: number; messageIds: number[] } };
 
-export type Ack<T> = ({ ok: true } & T) | { ok: false; error: string };
+/** `retryAfter` (seconds) comes with a refusal for going too fast: the same request may work then. */
+export type Ack<T> = ({ ok: true } & T) | { ok: false; error: string; retryAfter?: number };
 
 export interface TypingEvent {
   chatId: number;

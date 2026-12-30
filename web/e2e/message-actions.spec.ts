@@ -4,12 +4,12 @@ import { DESKTOP, bubble, composer, befriend, join, longPress, reload, say, sent
 /** What you can do to a message (product-spec.md §3.2–3.6), between real browsers. */
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
-const message = (page: Page, text: string) => page.locator('.msg', { has: page.locator('.bubble', { hasText: text }) });
+const message = (page: Page, text: string | RegExp) => page.locator('.msg', { has: page.locator('.bubble', { hasText: text }) });
 const deleteDialog = (page: Page) => page.getByRole('dialog', { name: /^Delete / });
 
 /** Picks an action for one message: from its ⋯ menu, or on a phone by long-pressing it. */
-async function act(page: Page, text: string, action: 'Reply' | 'Edit' | 'Info' | 'Copy' | 'Delete') {
-  if (test.info().project.name === 'phone') {
+async function act(page: Page, text: string | RegExp, action: 'Reply' | 'Edit' | 'Info' | 'Copy' | 'Delete', phone = test.info().project.name === 'phone') {
+  if (phone) {
     const bar = page.getByRole('toolbar', { name: 'Actions for selected messages' });
     await longPress(bubble(page, text), bar);
     await bar.getByRole('button', { name: action }).click();
@@ -100,6 +100,27 @@ test('deleting for everyone leaves a tombstone; deleting for me only touches my 
   await expect(bubble(me.page, 'You deleted this message')).toBeVisible();
   await expect(bubble(me.page, 'not needed here')).toHaveCount(0);
   await expect(bubble(friend.page, 'not needed here')).toBeVisible();
+});
+
+test('deleting for everyone takes the text out of replies that quote it', async ({ browser }) => {
+  const me = await join(browser, 'max');
+  const friend = await join(browser, 'nan', DESKTOP);
+  await befriend(me, friend);
+  await say(me.page, friend.username, 'a slip of the tongue');
+  await act(friend.page, 'a slip of the tongue', 'Reply', false);
+  await expect(composer(friend.page, me)).toBeFocused();
+  await friend.page.keyboard.type('what was that?');
+  await friend.page.keyboard.press('Enter');
+  const quotes = [me, friend].map(({ page }) => bubble(page, 'what was that?').locator('.quote-text'));
+  for (const quote of quotes) {
+    await expect(quote).toHaveText('a slip of the tongue');
+  }
+  // Its own text: the reply holds the same words, below it.
+  await act(me.page, /: a slip of the tongue/, 'Delete');
+  await deleteDialog(me.page).getByRole('button', { name: 'Delete', exact: true }).click();
+  for (const quote of quotes) {
+    await expect(quote).not.toContainText('slip');
+  }
 });
 
 test('someone else’s message can only be deleted for me', async ({ browser }) => {

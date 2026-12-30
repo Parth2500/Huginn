@@ -50,6 +50,7 @@ interface MessageRow {
   username: string | null;
   displayName: string | null;
   gone: boolean;
+  reaction: string | null;
 }
 
 /** "Export my data" (product-spec.md §7.1): one JSON document, produced a piece at a time. */
@@ -78,6 +79,8 @@ export class ExportService {
       ...(await this.notifications.settings(userId)),
     })}`;
     yield `,\n"blockedPeople": ${json(await this.blocked(userId))}`;
+    yield `,\n"joinRequests": ${json(await this.joinRequests(userId))}`;
+    yield `,\n"inviteLinks": ${json(await this.inviteLinks(userId))}`;
     yield `,\n"calls": ${json(await this.calls(userId))}`;
     yield ',\n"chats": [';
     let first = true;
@@ -160,6 +163,25 @@ export class ExportService {
         [userId],
       );
     return rows.map((row) => ({ ...person(row), blockedAt: row.createdAt }));
+  }
+
+  /** Groups you asked to join with an invite link, and aren't in yet. */
+  private joinRequests(userId: number): Promise<unknown[]> {
+    return this.dataSource.query(
+      `SELECT c.title AS "group", r."createdAt" AS "askedAt", r."declinedAt"
+         FROM group_join_request r JOIN chat c ON c.id = r."chatId"
+        WHERE r."userId" = $1 AND c."deletedAt" IS NULL ORDER BY r."createdAt"`,
+      [userId],
+    );
+  }
+
+  /** Invite links you made. Without the link itself: it would let anyone with the file join. */
+  private inviteLinks(userId: number): Promise<unknown[]> {
+    return this.dataSource.query(
+      `SELECT "chatId", "createdAt", "expiresAt", "revokedAt", "needsApproval"
+         FROM group_invite WHERE "createdById" = $1 ORDER BY id`,
+      [userId],
+    );
   }
 
   private async calls(userId: number) {
@@ -255,8 +277,9 @@ export class ExportService {
       `SELECT m.id, m."createdAt", m."editedAt", m."deletedForAllAt", m.kind, m.body,
               m.ciphertext IS NOT NULL AS encrypted,
               m."replyToMessageId", m."senderId", u.username, u."displayName",
-              u."deletedAt" IS NOT NULL AS gone
+              u."deletedAt" IS NOT NULL AS gone, r.emoji AS reaction
          FROM message m LEFT JOIN "user" u ON u."Id" = m."senderId"
+         LEFT JOIN message_reaction r ON r."messageId" = m.id AND r."userId" = $4
         WHERE m."chatId" = $1 AND m.id > $2 AND ($3::int IS NULL OR m.id <= $3)
           AND NOT EXISTS (SELECT 1 FROM message_hidden h WHERE h."messageId" = m.id AND h."userId" = $4)
         ORDER BY m.id LIMIT ${PAGE}`,
@@ -301,6 +324,7 @@ function message(row: MessageRow): string {
           : { text: row.body }),
     ...(row.editedAt && { editedAt: row.editedAt }),
     ...(row.replyToMessageId && { replyTo: row.replyToMessageId }),
+    ...(row.reaction && !row.deletedForAllAt && { yourReaction: row.reaction }),
   });
 }
 

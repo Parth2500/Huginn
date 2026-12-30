@@ -1,0 +1,22 @@
+section, form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+section { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+h3 { margin: 0; font-size: 14px; }
+ul { list-style: none; margin: 0; padding: 0; }
+.note { margin: 0; color: var(--text-2); font-size: 13px; }
+
+li:not(.person) {
+  display: grid;
+  gap: 4px;
+  padding: 10px 0;
+  & + li { border-top: 1px solid var(--line); }
+}
+.link { font-size: 14px; overflow-wrap: anywhere; user-select: all; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.end { justify-content: flex-end; }
+.revoke { color: var(--danger); }
+
+.person { display: flex; align-items: center; gap: 8px; min-height: 48px; }
+.who { flex: 1; min-width: 0; overflow-wrap: anywhere; small { display: block; color: var(--text-2); font-size: 13px; } }
+
+.check { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
+.check input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }

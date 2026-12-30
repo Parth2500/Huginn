@@ -197,6 +197,8 @@ test('when only admins can send, members get a notice instead of the composer', 
   await expect(info(ann.page).getByLabel('Who can send messages')).toHaveCount(0);
 
   await info(me.page).getByRole('listitem').filter({ hasText: ann.username }).getByRole('button', { name: 'Make admin' }).click();
+  // An admin sees more in there, which moves the close button.
+  await expect(button(ann.page, 'Create invite link')).toBeVisible();
   await closeInfo(ann.page);
   await say(ann.page, 'Notices', 'now I can');
   await expect(bubble(bob.page, 'now I can')).toBeVisible();

@@ -22,6 +22,8 @@ Huginn is software that anyone can host. This server is run by [name], and you c
 | Group names, descriptions, photos, members and roles | To run groups | As long as the group has members |
 | How far you received and read each chat, and when | For ticks and message info | Until you delete your account |
 | When you were last online | Shown to the people your privacy settings allow | Until you delete your account |
+| Your reactions to messages | Shown to the people in that chat | Until you take them back or delete your account |
+| Groups you asked to join with an invite link, and who made each link | So an admin can let you in | Until you're let in, the group is gone or you delete your account |
 | Calls: who, when, how long, and how they ended | Your call history | Until you delete your account; the other person's history keeps the call |
 | Signed-in devices: browser or app name, sign-in time, last use | To keep you signed in, and so you can sign a device out | 30 days without use, 90 days at most, or until you sign out |
 | For devices that can read encrypted chats: their public keys. The private keys never leave the device | So people can start an encrypted chat with you | Until you delete your account, or newer devices replace them |
@@ -32,8 +34,9 @@ Huginn is software that anyone can host. This server is run by [name], and you c
 **Messages are not end-to-end encrypted yet.** Whoever runs the server could read them in its
 database. [Change this paragraph once encrypted chats are switched on for everyone.]
 
-Failed sign-ins are counted for each email and internet address for 15 minutes, in memory only. The
-web server's own logs hold internet addresses and the pages asked for: [say how long they are kept].
+Failed sign-ins are counted for each email and internet address for 15 minutes, in memory only. To stop
+spam, the server also counts recent actions such as messages, searches and sign-ups, for each person or
+internet address, in memory only. The web server's own logs hold internet addresses and the pages asked for: [say how long they are kept].
 [Say whether backups are made, how often, and how long they are kept: `scripts/backup.sh` keeps the
 newest 14 unless told otherwise.]
 
@@ -65,7 +68,7 @@ A photo's address on this server is long and random, but anyone who has it can o
 - **Delete your account:** Settings, then Account, then *Delete my account*. It happens at once and
   can't be undone.
   - Deleted: your profile, email, password, linked sign-ins, devices, encryption keys, settings,
-    blocks, notes to self, read positions, message requests nobody accepted, and chats nobody else is in.
+    blocks, notes to self, reactions, read positions, requests to join a group, message requests nobody accepted, and chats nobody else is in.
   - Kept: messages you sent to other people. They are part of those people's chats, and show as from
     "Deleted account". To remove one, delete it for everyone before you delete your account.
   - Copies of your name and messages can stay on other people's devices, in files they exported, for

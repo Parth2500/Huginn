@@ -94,6 +94,34 @@ describe('encrypted chats', () => {
       (c: any) => c.id,
     );
 
+  it('counts toward the limit on new chats', async () => {
+    const eve = await person('mls.limit');
+    for (let i = 0; i < 20; i++) {
+      const to = await register(t.base, `mlscrowd${i}`);
+      await ask(eve.socket, 'message.send', {
+        toUserId: to.id,
+        clientMessageId: randomUUID(),
+        text: 'hi',
+      });
+    }
+    expect(await create(eve, await person('mls.last'))).toMatchObject({
+      ok: false,
+      error: "You've started a lot of new chats. Try again in 3 minutes.",
+    });
+  });
+
+  it('slows down a flood of key changes', async () => {
+    const eve = await person('mls.flood');
+    const { chat } = await create(eve, await person('mls.target'));
+    const replies = await Promise.all(
+      Array.from({ length: 80 }, () => commit(eve, chat.id, 0)),
+    );
+    expect(replies[0]).toMatchObject({ ok: true, accepted: false });
+    const refused = replies.filter((reply) => !reply.ok);
+    expect(refused.length).toBeGreaterThan(5);
+    expect(refused[0].retryAfter).toBe(1);
+  });
+
   it('starts a chat the other person sees with its first message, and stores no text', async () => {
     const [ann, bo] = [await person('mls.ann'), await person('mls.bo')];
     expect((ann.hello as any).encryption).toBe(true);
@@ -172,6 +200,12 @@ describe('encrypted chats', () => {
     const edit = (content: object) =>
       ask(cat.socket, 'message.edit', { messageId: message.id, ...content });
     expect(await edit({ text: 'plain' })).toMatchObject({ code: 'encrypt' });
+    expect(
+      await ask(cat.socket, 'message.react', {
+        messageId: message.id,
+        emoji: '👍',
+      }),
+    ).toMatchObject({ ok: false, error: expect.stringMatching(/encrypted/) });
     const newer = bytes();
     expect((await edit({ ciphertext: newer, epoch: 1 })).message).toMatchObject(
       { ciphertext: newer, text: null },
@@ -374,15 +408,17 @@ describe('encrypted chats', () => {
     expect(push.body).toBeUndefined();
     expect(push.ciphertext).toBeUndefined();
 
-    // Past the grace period of the connection that closed.
+    // Past the grace period of the connection that closed: last seen is saved, then announced.
     await vi.waitFor(
-      async () =>
-        expect(
-          await ask(ola.socket, 'presence.get', { userId: pip.id }),
-        ).toMatchObject({ online: false }),
+      () =>
+        expect(ola.events).toContainEqual({
+          name: 'presence',
+          data: expect.objectContaining({ userId: pip.id, online: false }),
+        }),
       { timeout: 5000 },
     );
     const before = await ask(ola.socket, 'presence.get', { userId: pip.id });
+    expect(before.lastSeenAt).toBeTruthy();
     const heard = ola.events.length;
     const quiet = await connect(t.base, pip, { mode: 'quiet' });
     open.push(quiet.socket);

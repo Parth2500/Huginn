@@ -1,9 +1,11 @@
 import { ConflictException, Injectable } from '@nestjs/common';
-import { DataSource, EntityManager } from 'typeorm';
+import { DataSource, EntityManager, In } from 'typeorm';
 import { SessionsService } from 'src/auth/sessions.service';
 import { CallsService } from 'src/chat/calls.service';
 import { UpdatePayload } from 'src/chat/chat.types';
+import { reactionsOf } from 'src/chat/chat.mappers';
 import { ChatRuleError, ChatsService } from 'src/chat/chats.service';
+import { MessageReaction } from 'src/chat/entities/message-reaction.entity';
 import { GroupsService } from 'src/chat/groups.service';
 import { Addressed, UpdatesService } from 'src/chat/updates.service';
 import { removeAvatarFile } from 'src/user/controller/user.controller';
@@ -21,6 +23,11 @@ interface Outcome {
   photos: (string | null)[];
   left: IPublicUser;
 }
+
+type Entry = { userId: number; payload: UpdatePayload };
+
+/** Most reactions-changed updates one deletion sends; older ones go when a device loads them again. */
+const MAX_REACTION_UPDATES = 5000;
 
 const changedJustNow = () =>
   new ConflictException('One of your chats changed just now. Try again.');
@@ -108,8 +115,16 @@ export class DeleteAccountService {
       [userId],
     );
     const chatIds = memberships.map((m) => m.chatId);
+    // Groups they followed an invite link to, and wait to be let into.
+    const asked: { chatId: number }[] = await manager.query(
+      'SELECT "chatId" FROM group_join_request WHERE "userId" = $1',
+      [userId],
+    );
+    const askedIds = asked.map((a) => a.chatId);
     // Chats before people, the order every other change takes its locks in.
-    await this.chats.lockChats(manager, chatIds);
+    await this.chats.lockChats(manager, [
+      ...new Set([...chatIds, ...askedIds]),
+    ]);
     const user = await manager.findOneOrFail(User, {
       where: { Id: userId },
       lock: { mode: 'pessimistic_write' },
@@ -119,8 +134,10 @@ export class DeleteAccountService {
     const [late]: unknown[] = await manager.query(
       `SELECT 1 FROM chat_member m JOIN chat c ON c.id = m."chatId"
         WHERE m."userId" = $1 AND (m."chatId" <> ALL($2)
-          OR (c.kind = 'group' AND c."deletedAt" IS NULL AND m.status = 'active')) LIMIT 1`,
-      [userId, chatIds],
+          OR (c.kind = 'group' AND c."deletedAt" IS NULL AND m.status = 'active'))
+       UNION ALL
+       SELECT 1 FROM group_join_request WHERE "userId" = $1 AND "chatId" <> ALL($3) LIMIT 1`,
+      [userId, chatIds, askedIds],
     );
     if (late) {
       throw changedJustNow();
@@ -166,6 +183,16 @@ export class DeleteAccountService {
         WHERE "userId" = $1`,
       [userId],
     );
+
+    await manager.query('DELETE FROM group_join_request WHERE "userId" = $1', [
+      userId,
+    ]);
+    // The link belongs to the group and keeps working; who made it is forgotten.
+    await manager.query(
+      'UPDATE group_invite SET "createdById" = NULL WHERE "createdById" = $1',
+      [userId],
+    );
+    const entries = await this.removeReactions(manager, userId);
 
     const sessions: { id: string }[] = await manager.query(
       'SELECT id FROM session WHERE "userId" = $1',
@@ -214,12 +241,12 @@ export class DeleteAccountService {
 
     // The other person in each direct chat gets it again, with who it is now with.
     // Not if they removed it from their list, or it would come back.
-    const entries: { userId: number; payload: UpdatePayload }[] = requests.map(
-      (r) => ({
-        userId: r.userId,
-        payload: { type: 'chat.removed', data: { chatId: r.chatId } },
-      }),
-    );
+    for (const { chatId, userId: to } of requests) {
+      entries.push({
+        userId: to,
+        payload: { type: 'chat.removed', data: { chatId } },
+      });
+    }
     const partners: { chatId: number; userId: number }[] = await manager.query(
       `SELECT o."chatId", o."userId" FROM chat_member o JOIN chat_member m ON m."chatId" = o."chatId"
         WHERE m."userId" = $1 AND o."userId" <> $1 AND o."hiddenAt" IS NULL`,
@@ -232,12 +259,59 @@ export class DeleteAccountService {
         ])),
       );
     }
+    // Admins see how many people wait to join; that number went down.
+    const admins: { chatId: number; ids: number[] }[] = await manager.query(
+      `SELECT m."chatId", array_agg(m."userId") AS ids
+         FROM chat_member m JOIN chat c ON c.id = m."chatId"
+        WHERE m."chatId" = ANY($1) AND m.status = 'active' AND m.role <> 'member'
+          AND c."deletedAt" IS NULL GROUP BY m."chatId"`,
+      [askedIds],
+    );
+    for (const { chatId, ids } of admins) {
+      entries.push(...(await this.chats.announceNew(manager, chatId, ids)));
+    }
     return {
       updates: await this.updates.append(manager, entries),
       sessionIds: sessions.map((s) => s.id),
       photos,
       left: toPublicUser(await manager.findOneByOrFail(User, { Id: userId })),
     };
+  }
+
+  /** Takes back every reaction, and returns the updates for people who may have seen them. */
+  private async removeReactions(
+    manager: EntityManager,
+    userId: number,
+  ): Promise<Entry[]> {
+    const seen: { messageId: number; chatId: number; userId: number }[] =
+      await manager.query(
+        `SELECT r."messageId", m."chatId", o."userId"
+           FROM message_reaction r JOIN message m ON m.id = r."messageId"
+           JOIN chat_member o ON o."chatId" = m."chatId" AND o.status IN ('active', 'request')
+            AND m.id > o."joinedAfterMessageId" AND m.id > o."clearedBeforeMessageId"
+          WHERE r."userId" = $1 AND o."userId" <> $1 AND NOT r.private
+          ORDER BY m.id DESC LIMIT ${MAX_REACTION_UPDATES}`,
+        [userId],
+      );
+    await manager.delete(MessageReaction, { userId });
+    const left = new Map<number, MessageReaction[]>();
+    for (const row of await manager.find(MessageReaction, {
+      where: { messageId: In([...new Set(seen.map((s) => s.messageId))]) },
+      order: { createdAt: 'ASC', userId: 'ASC' },
+    })) {
+      left.set(row.messageId, [...(left.get(row.messageId) ?? []), row]);
+    }
+    return seen.map(({ messageId, chatId, userId: viewer }) => ({
+      userId: viewer,
+      payload: {
+        type: 'message.reactions',
+        data: {
+          chatId,
+          messageId,
+          reactions: reactionsOf(left.get(messageId) ?? [], viewer),
+        },
+      },
+    }));
   }
 
   /** Deletes chats with their messages, members and calls. Returns their photos, to delete too. */

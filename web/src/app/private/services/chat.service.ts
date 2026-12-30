@@ -105,6 +105,7 @@ export class ChatService {
   private buffered: Update[] = [];
   private flushing = false;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
+  private catchUpTimer: ReturnType<typeof setTimeout> | undefined;
   /** The chat on screen: its messages don't count as unread while the tab is visible. */
   private viewingChatId: number | undefined;
   private started = false;
@@ -146,20 +147,22 @@ export class ChatService {
     this.started = true;
     this.me = me;
     this.db.open(me.Id!);
-    const [chats, outbox, seq, drafts, requestsSeen] = await Promise.all([
+    const [chats, outbox, seq, drafts, requestsSeen, next] = await Promise.all([
       this.db.getChats(),
       this.db.getOutbox(),
       this.db.getSeq(),
       this.db.getDrafts(),
       this.db.getRequestsSeen(),
+      this.db.getChatsNext(),
     ]);
     if (this.me?.Id !== me.Id) {
       return; // signed out while the cache loaded
     }
-    this.chats.restore(chats, requestsSeen);
+    this.chats.restore(chats, requestsSeen, next);
     this.outbox.restore(outbox);
     this.drafts.restore(drafts);
-    this.seq = seq ?? 0;
+    // A device that never kept where its chat list ends loads the list again.
+    this.seq = next === undefined ? 0 : (seq ?? 0);
     this.connection.set('connecting');
     this.socket.connectAs(me.Id!);
   }
@@ -169,6 +172,7 @@ export class ChatService {
     this.me = null;
     this.socket.disconnect();
     clearTimeout(this.retryTimer);
+    clearTimeout(this.catchUpTimer);
     this.catchingUp = null;
     this.buffered = [];
     this.viewingChatId = undefined;
@@ -290,6 +294,20 @@ export class ChatService {
     this.messages.replace(result.message);
     this.chats.applyChanged(result.message);
     return null;
+  }
+
+  /**
+   * Sets your reaction to a message, or takes it away with null (`message.react`). It shows when the
+   * update comes back. Returns null, or why it didn't work.
+   */
+  async react(messageId: number, emoji: string | null): Promise<string | null> {
+    const result = await this.socket.request('message.react', { messageId, emoji });
+    if (result.ok) {
+      return null;
+    }
+    return result.error === 'offline'
+      ? "You're offline. Try again when the connection is back."
+      : result.error;
   }
 
   /** Who your message reached and read it (`message.info`); a string is why it couldn't load. */
@@ -622,22 +640,35 @@ export class ChatService {
   /** Brings this device up to date. Concurrent calls share one run. */
   private catchUp(serverSeq?: number): Promise<void> {
     if (!this.catchingUp) {
-      this.catchingUp = this.runCatchUp(serverSeq).finally(() => {
-        this.catchingUp = null;
-        const pending = this.buffered.sort((a, b) => a.seq - b.seq);
-        this.buffered = [];
-        pending.forEach((update) => this.onUpdate(update));
-      });
+      clearTimeout(this.catchUpTimer);
+      const run: Promise<void> = this.runCatchUp(serverSeq)
+        .catch(() => false)
+        .then((done) => {
+          if (this.catchingUp !== run) {
+            return; // signed out meanwhile
+          }
+          this.catchingUp = null;
+          const pending = this.buffered.sort((a, b) => a.seq - b.seq);
+          this.buffered = [];
+          if (done) {
+            pending.forEach((update) => this.onUpdate(update));
+            void this.flushOutbox(); // sends wait while catching up
+          } else if (this.socket.ioSocket.connected) {
+            // The server keeps the updates, so the next try gets them. Offline, connecting is that try.
+            this.catchUpTimer = setTimeout(() => void this.catchUp(), RETRY_MS);
+          }
+        });
+      this.catchingUp = run;
     }
     return this.catchingUp;
   }
 
-  private async runCatchUp(serverSeq?: number) {
+  /** False when the server didn't answer, so this device is still behind. */
+  private async runCatchUp(serverSeq?: number): Promise<boolean> {
     const me = this.me;
     const cached = this.chats.loaded();
     if (!cached || this.seq === 0) {
-      await this.reload(serverSeq);
-      return;
+      return this.reload(serverSeq);
     }
     for (;;) {
       const result = await this.socket.request<{
@@ -647,11 +678,14 @@ export class ChatService {
         reset: boolean;
       }>('sync', { sinceSeq: this.seq });
       if (!result.ok || this.me !== me) {
-        return;
+        return false;
       }
       if (result.reset) {
-        await this.reload(result.seq);
-        return;
+        const reloaded = await this.reload(result.seq);
+        if (reloaded && this.connection() === 'online') {
+          void this.refreshOpenChat(); // its messages went with the old state; `onHello` does this too
+        }
+        return reloaded;
       }
       for (const update of result.updates) {
         if (update.seq > this.seq) {
@@ -660,13 +694,13 @@ export class ChatService {
         }
       }
       if (!result.hasMore) {
-        return;
+        return true;
       }
     }
   }
 
   /** Starts from the server's current state: the chat list, from sequence `serverSeq` on. */
-  private async reload(serverSeq?: number) {
+  private async reload(serverSeq?: number): Promise<boolean> {
     const me = this.me;
     let seq = serverSeq;
     if (seq === undefined) {
@@ -680,13 +714,14 @@ export class ChatService {
       'chats.list',
     );
     if (!page.ok || this.me !== me) {
-      return;
+      return false;
     }
     this.messages.clear();
     this.chats.replace(page.chats, page.next);
     if (seq !== undefined) {
       this.setSeq(seq);
     }
+    return true;
   }
 
   private apply(update: Update, live: boolean) {
@@ -708,6 +743,11 @@ export class ChatService {
         const { chatId } = update.data;
         this.chats.remove(chatId);
         this.messages.clearUpTo(chatId, Number.MAX_SAFE_INTEGER);
+        // Nothing on screen could retry or delete these any more.
+        this.outbox
+          .entries()
+          .filter((e) => e.chatId === chatId)
+          .forEach((e) => this.outbox.remove(e.clientMessageId));
         this.read.next(chatId);
         return;
       }
@@ -715,14 +755,17 @@ export class ChatService {
         const message = update.data.message;
         this.messages.add(message);
         const mine = message.sender?.Id === this.me?.Id;
+        if (mine && message.clientMessageId) {
+          this.outbox.remove(message.clientMessageId); // stored: its acknowledgement is on the way
+        }
         if (!mine) {
           this.queueDelivered(message.chatId, message.id);
         }
         const looking = this.viewingChatId === message.chatId && document.visibilityState === 'visible';
         const known = this.chats.get(message.chatId);
         const waiting = !!known && isRequest(known);
-        // Requests have no unread count: they don't call for attention.
-        if (!this.chats.applyMessage(message, !mine && !looking && !waiting)) {
+        // Requests, and lines like "Maya added Bob", have no unread count: they don't call for attention.
+        if (!this.chats.applyMessage(message, mine ? 'own' : !!message.sender && !looking && !waiting)) {
           void this.fetchChat(message.chatId);
         }
         if (known?.me.archivedAt || waiting) {
@@ -731,6 +774,9 @@ export class ChatService {
         if (looking && !mine) {
           this.markRead(message.chatId);
         }
+        if (mine) {
+          this.read.next(message.chatId);
+        }
         return;
       }
       case 'receipt': {
@@ -738,14 +784,20 @@ export class ChatService {
         this.chats.applyReceipts(chatId, receipts);
         return;
       }
-      case 'message.edited': {
-        this.messages.replace(update.data.message);
-        this.chats.applyChanged(update.data.message);
+      case 'message.edited':
+      case 'message.deleted': {
+        const { message } = update.data;
+        this.messages.replace(message);
+        this.chats.applyChanged(message);
+        const chat = this.chats.get(message.chatId);
+        if (message.deleted && chat?.unreadCount === 0 && !chat.me.markedUnread) {
+          this.read.next(message.chatId);
+        }
         return;
       }
-      case 'message.deleted': {
-        this.messages.replace(update.data.message);
-        this.chats.applyChanged(update.data.message);
+      case 'message.reactions': {
+        const { chatId, messageId, reactions } = update.data;
+        this.messages.setReactions(chatId, messageId, reactions);
         return;
       }
       case 'message.hidden': {
@@ -907,7 +959,7 @@ export class ChatService {
           }
         }
         this.messages.add(result.message);
-        this.chats.applyMessage(result.message, false);
+        this.chats.applyMessage(result.message, 'own');
       }
     } finally {
       this.flushing = false;

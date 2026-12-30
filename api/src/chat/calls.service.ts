@@ -228,7 +228,7 @@ export class CallsService implements OnModuleInit, OnModuleDestroy {
     const chat =
       callerId === calleeId
         ? null
-        : await this.chats.findDirect(callerId, calleeId);
+        : await this.chats.findDirect(callerId, calleeId, manager);
     if (!chat) {
       throw refused;
     }
@@ -240,12 +240,12 @@ export class CallsService implements OnModuleInit, OnModuleDestroy {
       throw refused;
     }
     if (
-      (await this.chats.hasBlocked(calleeId, callerId)) ||
-      (await this.chats.hasBlocked(callerId, calleeId))
+      (await this.chats.hasBlocked(calleeId, callerId, manager)) ||
+      (await this.chats.hasBlocked(callerId, calleeId, manager))
     ) {
       throw refused;
     }
-    const privacy = await this.chats.privacyOf([calleeId]);
+    const privacy = await this.chats.privacyOf([calleeId], manager);
     if (privacy.get(calleeId)?.callPolicy === 'nobody') {
       throw refused;
     }
@@ -314,6 +314,7 @@ export class CallsService implements OnModuleInit, OnModuleDestroy {
       reason: call.reason as 'completed' | 'declined' | 'missed' | 'failed',
       seconds,
     };
+    await this.chats.lockChats(manager, [call.chatId]);
     const line = await manager.save(
       manager.create(Message, {
         chatId: call.chatId,

@@ -640,6 +640,99 @@ describe('Your account: export and deletion', () => {
       }
     });
 
+    it('takes reactions back live, and forgets invite links made and joins asked for', async () => {
+      const ana = await register(t.base, 'z_ana');
+      const ben = await register(t.base, 'z_ben');
+      const cat = await register(t.base, 'z_cat');
+      const eli = await register(t.base, 'z_eli');
+      const direct = await befriend(ana, ben);
+      const theirs = (await send(ben, { chatId: direct }, 'nice one')).message;
+      await request(ana, 'message.react', {
+        messageId: theirs.id,
+        emoji: '👍',
+      });
+      await request(ben, 'message.react', {
+        messageId: theirs.id,
+        emoji: '🎉',
+      });
+
+      const invite = async (who: Account, chatId: number) =>
+        (
+          await api(t.base, who.cookie, `/chats/${chatId}/invites`, {
+            method: 'POST',
+            body: JSON.stringify({ needsApproval: true }),
+          })
+        ).json() as Promise<{ code: string }>;
+      const enter = (who: Account, code: string) =>
+        api(t.base, who.cookie, `/invites/${code}/join`, { method: 'POST' });
+      await openToGroups(t.base, cat, eli);
+      const group = async (owner: Account, title: string) =>
+        (
+          await request(owner, 'group.create', {
+            title,
+            memberIds: [cat.id, eli.id],
+          })
+        ).chat.id as number;
+      // Ana made a link to her own group, and waits to be let into Ben's.
+      const hers = await group(ana, 'Hers');
+      const link = await invite(ana, hers);
+      const his = await group(ben, 'His');
+      expect((await enter(ana, (await invite(ben, his)).code)).status).toBe(
+        200,
+      );
+
+      const { data } = await exported(ana);
+      expect(data.joinRequests).toMatchObject([
+        { group: 'His', declinedAt: null },
+      ]);
+      expect(data.inviteLinks).toMatchObject([
+        { chatId: hers, needsApproval: true },
+      ]);
+      expect(JSON.stringify(data)).not.toContain(link.code);
+      const messages = data.chats.find((c: any) => c.id === direct).messages;
+      expect(messages.at(-1)).toMatchObject({
+        text: 'nice one',
+        yourReaction: '👍',
+      });
+
+      const live = await connect(t.base, ben);
+      expect((await remove(ana)).status).toBe(200);
+      await pause(300);
+      const changes = live
+        .updates()
+        .filter((u: any) => u.type === 'message.reactions');
+      expect(changes.map((u: any) => u.data)).toEqual([
+        {
+          chatId: direct,
+          messageId: theirs.id,
+          reactions: [{ emoji: '🎉', userIds: [ben.id] }],
+        },
+      ]);
+      const about = live
+        .updates()
+        .filter((u: any) => u.data.chat?.id === his)
+        .at(-1);
+      expect(about?.data.chat.joinRequests).toBe(0);
+      live.socket.close();
+
+      const waiting = await api(t.base, ben.cookie, `/chats/${his}/invites`);
+      expect((await waiting.json()).requests).toEqual([]);
+      for (const [table, column] of [
+        ['message_reaction', 'userId'],
+        ['group_join_request', 'userId'],
+        ['group_invite', 'createdById'],
+      ]) {
+        const [{ n }] = await db.query(
+          `SELECT count(*)::int AS n FROM ${table} WHERE "${column}" = $1`,
+          [ana.id],
+        );
+        expect([table, n]).toEqual([table, 0]);
+      }
+      // The group keeps its link.
+      const dan = await register(t.base, 'z_dan');
+      expect((await enter(dan, link.code)).status).toBe(200);
+    });
+
     it('leaves a chat the other person removed from their list off it', async () => {
       const ana = await register(t.base, 'h_ana');
       const ben = await register(t.base, 'h_ben');

@@ -1,4 +1,4 @@
-import { CdkDrag, CdkDragDrop, CdkDropList, moveItemInArray } from '@angular/cdk/drag-drop';
+import { CdkDrag, type CdkDragDrop, CdkDropList } from '@angular/cdk/drag-drop';
 import { NgClass, NgTemplateOutlet } from '@angular/common';
 import {
   ChangeDetectionStrategy,
@@ -138,9 +138,8 @@ export class ChatListComponent {
     return this.listChats().filter((chat) => !pinned.has(chat));
   });
   /** Dragging needs a mouse or pen, and not while choosing chats. */
-  readonly canDrag = computed(
-    () => this.pinnedRows().length > 1 && !this.selecting() && matchMedia('(pointer: fine)').matches,
-  );
+  readonly reorderable = computed(() => this.pinnedRows().length > 1 && matchMedia('(pointer: fine)').matches);
+  readonly canDrag = computed(() => this.reorderable() && !this.selecting());
 
   /** Selection mode (product-spec.md §1.8): rows toggle instead of opening. */
   readonly selecting = signal(false);
@@ -559,7 +558,7 @@ export class ChatListComponent {
   dropPin(event: CdkDragDrop<unknown>) {
     if (event.previousIndex !== event.currentIndex) {
       const ids = this.pinnedRows().map((chat) => chat.id);
-      moveItemInArray(ids, event.previousIndex, event.currentIndex);
+      moveItem(ids, event.previousIndex, event.currentIndex);
       void this.reorder(ids);
     }
   }
@@ -574,7 +573,7 @@ export class ChatListComponent {
     const ids = this.pinnedRows().map((c) => c.id);
     const from = ids.indexOf(chat.id);
     this.closeMenu();
-    moveItemInArray(ids, from, from + (direction === 'up' ? -1 : 1));
+    moveItem(ids, from, from + (direction === 'up' ? -1 : 1));
     void this.reorder(ids);
   }
 
@@ -742,4 +741,9 @@ export class ChatListComponent {
   directPartner(chat: Chat): IUser | undefined {
     return chatPartner(chat, this.me());
   }
+}
+
+/** The CDK has this too, but one import from there would bring all of it into the first download. */
+function moveItem<T>(list: T[], from: number, to: number) {
+  list.splice(to, 0, ...list.splice(from, 1));
 }

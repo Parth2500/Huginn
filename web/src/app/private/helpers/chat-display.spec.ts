@@ -157,6 +157,7 @@ describe('group lines and limits', () => {
     const event = { type: 'group.removed', actorId: 1, userId: 2, names: { 2: 'Sam' } } as const;
     expect(systemText(event, { Id: 1 }, [])).toBe('You removed Sam');
     expect(systemText(event, { Id: 2 }, [{ Id: 1, username: 'maya' }])).toBe('maya removed you');
+    expect(systemText({ type: 'group.joined', actorId: 2, names: { 2: 'Sam' } }, { Id: 1 }, [])).toBe('Sam joined with an invite link');
   });
 
   it('says why you cannot write', () => {

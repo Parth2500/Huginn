@@ -108,14 +108,21 @@
   <!-- Chats: pins first (drag to reorder them), then the rest -->
   @if (loaded() && folder() !== 'requests' && listChats().length > 0) {
     @if (pinnedRows().length > 0) {
-      <ul class="pinned" cdkDropList cdkDropListLockAxis="y" [cdkDropListDisabled]="!canDrag()"
-        (cdkDropListDropped)="dropPin($event)" aria-label="Pinned chats">
-        @for (chat of pinnedRows(); track chat.id) {
-          <li class="row" cdkDrag [cdkDragData]="chat" [class.menu-open]="menu()?.chat?.id === chat.id">
-            <ng-container *ngTemplateOutlet="rowBody; context: { $implicit: chat }" />
-          </li>
-        }
-      </ul>
+      <!-- Dragging is a fifth of the app's code, so it only loads where there's something to drag. -->
+      @defer (when reorderable()) {
+        <ul class="pinned" cdkDropList cdkDropListLockAxis="y" [cdkDropListDisabled]="!canDrag()"
+          (cdkDropListDropped)="dropPin($event)" aria-label="Pinned chats">
+          @for (chat of pinnedRows(); track chat.id) {
+            <li class="row" cdkDrag [cdkDragData]="chat" [class.menu-open]="menu()?.chat?.id === chat.id">
+              <ng-container *ngTemplateOutlet="rowBody; context: { $implicit: chat }" />
+            </li>
+          }
+        </ul>
+      } @placeholder {
+        <ng-container *ngTemplateOutlet="stillPins" />
+      } @error {
+        <ng-container *ngTemplateOutlet="stillPins" />
+      }
     }
     @if (otherRows().length > 0) {
       <ul>
@@ -174,6 +181,16 @@
   <app-confirm-dialog [title]="text.title" [body]="text.body" [action]="text.action"
     (confirm)="confirmAction()" (cancel)="cancelConfirm()" />
 }
+
+<ng-template #stillPins>
+  <ul class="pinned" aria-label="Pinned chats">
+    @for (chat of pinnedRows(); track chat.id) {
+      <li class="row" [class.menu-open]="menu()?.chat?.id === chat.id">
+        <ng-container *ngTemplateOutlet="rowBody; context: { $implicit: chat }" />
+      </li>
+    }
+  </ul>
+</ng-template>
 
 <!-- One chat row: the row button and its menu chevron. -->
 <ng-template #rowBody let-chat>

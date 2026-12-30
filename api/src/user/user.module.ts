@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { RateLimitsModule } from 'src/rate-limits/rate-limits.module';
 import { User } from './entities/user.entity';
 import { UserController } from './controller/user.controller';
 import { AvatarController } from './controller/avatar.controller';
@@ -13,7 +14,7 @@ const providers = [
 ];
 
 @Module({
-  imports: [TypeOrmModule.forFeature([User])],
+  imports: [TypeOrmModule.forFeature([User]), RateLimitsModule],
   controllers: [UserController, AvatarController],
   providers: [...providers],
   exports: [...providers],
