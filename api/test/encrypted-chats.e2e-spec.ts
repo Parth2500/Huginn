@@ -391,6 +391,30 @@ describe('encrypted chats', () => {
     ).toBe(true);
   });
 
+  it('drops the keys of a deleted account, and of chats that go with it', async () => {
+    const [gus, hal] = [await person('mls.gus'), await person('mls.hal')];
+    const notes = await create(gus, gus, {
+      deviceIds: [],
+      welcome: undefined,
+    });
+    const { chat } = await create(gus, hal);
+    await send(gus, chat.id, { ciphertext: bytes(), epoch: 1 });
+    const deleted = await api(t.base, gus.cookie, '/account/delete', {
+      method: 'POST',
+      body: JSON.stringify({ password: 'Secret#123' }),
+    });
+    expect(deleted.status).toBe(200);
+    const left = (table: string, column: string, ids: number[]) =>
+      t.app
+        .get(DataSource)
+        .query(`SELECT 1 FROM ${table} WHERE "${column}" = ANY($1)`, [ids]);
+    // Hal never accepted, so that chat goes too.
+    const chats = [notes.chat.id, chat.id];
+    expect(await left('mls_group', 'chatId', chats)).toEqual([]);
+    expect(await left('mls_welcome', 'chatId', chats)).toEqual([]);
+    expect(await left('device', 'id', [una.deviceId])).toEqual([]);
+  });
+
   it('tells a phone to decrypt the preview itself, over a connection nobody notices', async () => {
     const [ola, pip] = [await person('mls.ola'), await person('mls.pip')];
     const { chat } = await create(ola, pip);
