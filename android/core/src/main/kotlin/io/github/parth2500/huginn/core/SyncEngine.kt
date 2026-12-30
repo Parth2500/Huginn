@@ -832,10 +832,14 @@ class SyncEngine(
             "message.edited", "message.deleted" -> {
                 if (type == "message.deleted") store.removePlain(listOf(message().id))
                 // An edit this phone can't read mustn't pass off the old text as the new one.
-                val message = reveal(message(), keepOld = false)
+                val shared = reveal(message(), keepOld = false)
+                val chat = store.chat(shared.chatId)
+                val held = store.message(shared.id)
+                // The copy sent to everyone leaves out reactions only you can see, so the ones here stay.
+                val old = held ?: chat?.lastMessage?.takeIf { it.id == shared.id }
+                val message = if (shared.deleted || old == null) shared else shared.copy(reactions = old.reactions)
                 // Only what's already here: a lone old message would leave a hole in the history.
-                if (store.message(message.id) != null) store.putMessages(listOf(message))
-                val chat = store.chat(message.chatId)
+                if (held != null) store.putMessages(listOf(message))
                 // In an encrypted chat the quote is what the replier sent, so an edit leaves it.
                 if (message.deleted || chat?.mls == null) requote(message)
                 if (chat != null) {
