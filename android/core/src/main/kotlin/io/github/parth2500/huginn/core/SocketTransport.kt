@@ -78,6 +78,12 @@ class SocketTransport(private val session: Session) : Transport {
                         .onSuccess { emitEvent(ServerEvent.SettingsChanged(it)) }
                 }
             }
+            on("notify") { args ->
+                read(args)?.let { data ->
+                    runCatching { HuginnJson.decodeFromJsonElement(MessageNotice.serializer(), data) }
+                        .onSuccess { emitEvent(ServerEvent.Notify(it)) }
+                }
+            }
             on("typing") { args ->
                 read(args)?.let { data ->
                     runCatching {
