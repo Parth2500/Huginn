@@ -52,6 +52,7 @@ interface MessageRow {
   displayName: string | null;
   gone: boolean;
   reaction: string | null;
+  savedAt: Date | null;
 }
 
 /** "Export my data" (product-spec.md §7.1): one JSON document, produced a piece at a time. */
@@ -315,9 +316,11 @@ export class ExportService {
       `SELECT m.id, m."createdAt", m."editedAt", m."deletedForAllAt", m.kind, m.body,
               m.ciphertext IS NOT NULL AS encrypted,
               m."replyToMessageId", m."senderId", u.username, u."displayName",
-              u."deletedAt" IS NOT NULL AS gone, r.emoji AS reaction
+              u."deletedAt" IS NOT NULL AS gone, r.emoji AS reaction,
+              kept."savedAt"
          FROM message m LEFT JOIN "user" u ON u."Id" = m."senderId"
          LEFT JOIN message_reaction r ON r."messageId" = m.id AND r."userId" = $4
+         LEFT JOIN saved_message kept ON kept."messageId" = m.id AND kept."userId" = $4
         WHERE m."chatId" = $1 AND m.id > $2 AND ($3::int IS NULL OR m.id <= $3)
           AND NOT EXISTS (SELECT 1 FROM message_hidden h WHERE h."messageId" = m.id AND h."userId" = $4)
         ORDER BY m.id LIMIT ${PAGE}`,
@@ -363,6 +366,7 @@ function message(row: MessageRow): string {
     ...(row.editedAt && { editedAt: row.editedAt }),
     ...(row.replyToMessageId && { replyTo: row.replyToMessageId }),
     ...(row.reaction && !row.deletedForAllAt && { yourReaction: row.reaction }),
+    ...(row.savedAt && !row.deletedForAllAt && { savedAt: row.savedAt }),
   });
 }
 

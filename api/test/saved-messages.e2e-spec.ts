@@ -1,8 +1,11 @@
 import { randomUUID } from 'crypto';
+import { DataSource } from 'typeorm';
 import {
   Account,
   ask,
   connect,
+  deleteAccount,
+  exportedMessage,
   openToGroups,
   pause,
   register,
@@ -156,5 +159,27 @@ describe('saved messages', () => {
     const all = [...first.saved, ...second.saved].map((s) => s.message.id);
     expect(second.next).toBeNull();
     expect(all).toEqual([...ids].reverse());
+  });
+
+  it('shows in your export, and goes with your account', async () => {
+    const eve = await register(t.base, 'eve.save');
+    await openToGroups(t.base, eve);
+    const [a, e] = [await open(ana), await open(eve)];
+    const chatId = await group(a, eve, ben);
+    const id = await say(a, chatId, 'the door code');
+    await save(e, [id]);
+    expect(await exportedMessage(t.base, eve, id)).toMatchObject({
+      text: 'the door code',
+      savedAt: expect.any(String),
+    });
+    expect(await exportedMessage(t.base, ana, id)).not.toHaveProperty(
+      'savedAt',
+    );
+    expect((await deleteAccount(t.base, eve)).status).toBe(200);
+    expect(
+      await t.app
+        .get(DataSource)
+        .query('SELECT 1 FROM saved_message WHERE "userId" = $1', [eve.id]),
+    ).toEqual([]);
   });
 });

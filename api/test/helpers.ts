@@ -161,3 +161,22 @@ export async function openToGroups(base: string, ...accounts: Account[]) {
     c.socket.close();
   }
 }
+
+/** One message as "Export my data" has it. */
+export async function exportedMessage(
+  base: string,
+  account: Account,
+  messageId: number,
+): Promise<any> {
+  const response = await api(base, account.cookie, '/account/export');
+  const { chats } = JSON.parse(await response.text());
+  return chats
+    .flatMap((chat: any) => chat.messages)
+    .find((m: any) => m.id === messageId);
+}
+
+export const deleteAccount = (base: string, account: Account) =>
+  api(base, account.cookie, '/account/delete', {
+    method: 'POST',
+    body: JSON.stringify({ password: 'Secret#123' }),
+  });
