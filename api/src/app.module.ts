@@ -16,6 +16,7 @@ import { AuthMiddleWare } from './middleware/auth.middleware';
 import { OriginMiddleware } from './middleware/origin.middleware';
 import { ChatModule } from './chat/chat.module';
 import { AccountModule } from './account/account.module';
+import { ReportsModule } from './reports/reports.module';
 import { EncryptionModule } from './encryption/encryption.module';
 import { HttpMetricsMiddleware } from './metrics/http-metrics.middleware';
 import { MetricsModule } from './metrics/metrics.module';
@@ -26,6 +27,7 @@ const modules = [
   ChatModule,
   EncryptionModule,
   AccountModule,
+  ReportsModule,
   MetricsModule,
 ];
 

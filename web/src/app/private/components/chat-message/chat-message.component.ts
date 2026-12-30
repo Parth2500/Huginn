@@ -78,6 +78,9 @@ export class ChatMessageComponent {
   /** Your own stored message: Info is in its menu. */
   readonly canInfo = input(false);
   readonly info = output<void>();
+  /** Someone else's stored message: Report is in its menu. */
+  readonly canReport = input(false);
+  readonly report = output<void>();
   /** Who wrote the message this one quotes: "You" or their name. */
   readonly quoteName = input('');
   /** Jumped to: the bubble flashes once. */
@@ -130,7 +133,7 @@ export class ChatMessageComponent {
     return this.unreadable() ? 'Message' : 'Deleted message';
   });
 
-  choose(action: 'reply' | 'edit' | 'copy' | 'select' | 'remove' | 'info') {
+  choose(action: 'reply' | 'edit' | 'copy' | 'select' | 'remove' | 'info' | 'report') {
     this.menuOpen.set(false);
     this[action].emit();
   }

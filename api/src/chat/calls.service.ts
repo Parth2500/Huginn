@@ -1,6 +1,6 @@
 import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Subject } from 'rxjs';
-import { DataSource, EntityManager, In, Not } from 'typeorm';
+import { DataSource, EntityManager, In, IsNull, Not } from 'typeorm';
 import { IPublicUser, toPublicUser } from 'src/user/entities/user.interface';
 import { User } from 'src/user/entities/user.entity';
 import { withPhotoPrivacy } from 'src/user/photo-privacy';
@@ -327,6 +327,11 @@ export class CallsService implements OnModuleInit, OnModuleDestroy {
       Chat,
       { id: call.chatId },
       { lastMessageId: line.id, lastActivityAt: line.createdAt },
+    );
+    await manager.update(
+      ChatMember,
+      { chatId: call.chatId, activityAt: Not(IsNull()) },
+      { activityAt: null },
     );
     const both = [call.callerId, call.calleeId];
     const [message] = await toMessageDtos(manager, [line]);

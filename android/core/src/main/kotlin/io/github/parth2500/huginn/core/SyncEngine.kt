@@ -45,7 +45,7 @@ private const val WATCH_BATCH_MS = 50L
 private const val MAX_WATCHED = 500
 
 /** Raise when a stored model changes shape or gains a field: the cache is then loaded afresh. */
-const val CACHE_VERSION = 7L
+const val CACHE_VERSION = 8L
 
 /**
  * Drops a cache written by another version, keeping unsent messages and the place in the updates:

@@ -103,6 +103,9 @@
         }
         <button type="button" role="menuitem" (click)="choose('select')"><app-icon name="list-checks" />Select</button>
         <div class="divider" role="separator"></div>
+        @if (canReport()) {
+          <button type="button" role="menuitem" class="danger" (click)="choose('report')"><app-icon name="flag" />Report…</button>
+        }
         <button type="button" role="menuitem" class="danger" (click)="choose('remove')"><app-icon name="trash" />Delete…</button>
       </div>
     }

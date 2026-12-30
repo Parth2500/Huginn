@@ -180,12 +180,13 @@ messages, invite links (✓ done on the server, web and Android 2026-12-30, [#32
 
 - **Scale:** the Socket.IO Redis adapter, presence in Redis, read replicas, PgBouncer,
   partitioning messages, a fan-out queue.
-- **Safety:** rate limits everywhere (built: architecture.md §4.4), reporting with moderation tools, abuse detection on
+- **Safety:** rate limits everywhere (built: architecture.md §4.4), reporting
+  (built on the server and web: product-spec.md §5.3), suspending accounts, abuse detection on
   metadata.
 - **Operations:** metrics, tracing, alerts, load tests to 100,000 sockets, backups with tested
   restores. Metrics and backups are built ([architecture §13](architecture.md#13-operations)).
 - **Compliance** ([#37](https://github.com/Parth2500/Huginn/issues/37)): export my data and delete
-  my account (server and web done 2026-12-30), a privacy policy written from the real data flows
+  my account (server, web and Android done 2026-12-30), a privacy policy written from the real data flows
   ([draft](privacy-policy-draft.md), to be finished by the server's owner), and destroying the
   encrypted backup, once 2.6 adds it.
 

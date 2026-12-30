@@ -1,9 +1,11 @@
 package io.github.parth2500.huginn.core
 
 import java.io.IOException
+import java.io.OutputStream
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -46,6 +48,13 @@ sealed interface SignInResult {
     data object Unreachable : SignInResult
 }
 
+sealed interface DeleteResult {
+    data object Deleted : DeleteResult
+    data class Refused(val message: String) : DeleteResult
+    /** No answer came back, so it may have happened or not. */
+    data object Unanswered : DeleteResult
+}
+
 /** Someone Heimdall knows and this server doesn't yet: [ticket] lets them choose a username, for half an hour. */
 sealed interface HeimdallResult {
     data class Done(val result: SignInResult) : HeimdallResult
@@ -71,6 +80,9 @@ private fun base64Url(bytes: ByteArray) = Base64.getUrlEncoder().withoutPadding(
 private const val OFFLINE = "No connection. Try again when you're back."
 
 class AuthClient(private val http: OkHttpClient) {
+    /** For work the server may take a while over. */
+    private val patient = http.newBuilder().readTimeout(60, TimeUnit.SECONDS).build()
+
     private class Answer(val code: Int, val body: String, private val cookies: List<String>) {
         val ok get() = code in 200..299
 
@@ -79,11 +91,11 @@ class AuthClient(private val http: OkHttpClient) {
     }
 
     /** Null when the server can't be reached. */
-    private suspend fun ask(url: HttpUrl?, cookie: String? = null, build: Request.Builder.() -> Unit = {}): Answer? = withContext(Dispatchers.IO) {
+    private suspend fun ask(url: HttpUrl?, cookie: String? = null, client: OkHttpClient = http, build: Request.Builder.() -> Unit = {}): Answer? = withContext(Dispatchers.IO) {
         if (url == null) return@withContext null
         val request = Request.Builder().url(url).apply { cookie?.let { header("Cookie", it) } }.apply(build).build()
         try {
-            http.newCall(request).execute().use { Answer(it.code, it.body.string(), it.headers("Set-Cookie")) }
+            client.newCall(request).execute().use { Answer(it.code, it.body.string(), it.headers("Set-Cookie")) }
         } catch (_: IOException) {
             null
         }
@@ -165,7 +177,7 @@ class AuthClient(private val http: OkHttpClient) {
 
     /** One change to your account. Returns why not, or null. */
     private suspend fun change(session: Session, path: String, build: Request.Builder.() -> Unit): String? {
-        val answer = ask(url(session, path), session.cookie, build) ?: return OFFLINE
+        val answer = ask(url(session, path), session.cookie, build = build) ?: return OFFLINE
         return if (answer.ok) null else refusal(answer)
     }
 
@@ -227,6 +239,35 @@ class AuthClient(private val http: OkHttpClient) {
     suspend fun updateProfile(session: Session, changes: Map<String, String>): String? =
         change(session, "api/users/me") { patch(json { changes.forEach { (key, value) -> put(key, value.trim()) } }) }
 
+    /** Writes everything Huginn has about you to [out], as one JSON file. Returns why not, or null; then [out] is not whole. */
+    suspend fun exportData(session: Session, out: OutputStream): String? = withContext(Dispatchers.IO) {
+        val url = url(session, "api/account/export") ?: return@withContext OFFLINE
+        try {
+            patient.newCall(Request.Builder().url(url).header("Cookie", session.cookie).build()).execute().use {
+                when {
+                    // A file cut short ends in an IOException, never as a shorter file.
+                    it.isSuccessful -> { it.body.byteStream().copyTo(out); null }
+                    it.code == 429 -> "Your export is already being made. Wait for it to finish."
+                    else -> "Couldn't export your data. Try again."
+                }
+            }
+        } catch (_: IOException) {
+            "Couldn't export your data. Check your connection and try again."
+        }
+    }
+
+    /** Deletes your account for good. [proof] is your password, or without one ([byPassword] false) your username. */
+    suspend fun deleteAccount(session: Session, byPassword: Boolean, proof: String): DeleteResult {
+        val answer = ask(url(session, "api/account/delete"), session.cookie, patient) {
+            post(json { if (byPassword) put("password", proof) else put("username", proof.trim()) })
+        } ?: return DeleteResult.Unanswered
+        return when {
+            answer.ok -> DeleteResult.Deleted
+            answer.code in 400..499 -> DeleteResult.Refused(refusal(answer))
+            else -> DeleteResult.Refused("Your account couldn't be deleted. Try again.")
+        }
+    }
+
     /** Your signed-in devices, most recent first. Null when they couldn't be loaded. */
     suspend fun devices(session: Session): List<Device>? = withContext(Dispatchers.IO) {
         val url = session.server.toHttpUrlOrNull()?.resolve("api/auth/sessions") ?: return@withContext null
@@ -274,7 +315,7 @@ class AuthClient(private val http: OkHttpClient) {
 
     /** One answer read as [T], or a failure whose message can be shown: [Refused] when asking again won't help. */
     private suspend inline fun <reified T> read(session: Session, path: String, noinline build: Request.Builder.() -> Unit = {}): Result<T> {
-        val answer = ask(url(session, path), session.cookie, build) ?: return Result.failure(Exception(OFFLINE))
+        val answer = ask(url(session, path), session.cookie, build = build) ?: return Result.failure(Exception(OFFLINE))
         if (!answer.ok) return Result.failure(if (answer.code < 500) Refused(refusal(answer)) else Exception(refusal(answer)))
         return runCatching { HuginnJson.decodeFromString<T>(answer.body) }
             .recoverCatching { throw Exception("The server's answer couldn't be read. Try again.") }
@@ -359,7 +400,7 @@ class AuthClient(private val http: OkHttpClient) {
             .getValue("devices").jsonArray.map { HuginnJson.decodeFromJsonElement(ClaimedDevice.serializer(), it) }
 
     private suspend inline fun <reified T> encryption(session: Session, path: String, noinline build: Request.Builder.() -> Unit): T {
-        val answer = ask(url(session, "api/encryption/$path"), session.cookie, build) ?: throw IOException(OFFLINE)
+        val answer = ask(url(session, "api/encryption/$path"), session.cookie, build = build) ?: throw IOException(OFFLINE)
         if (!answer.ok) throw Refused(refusal(answer))
         return HuginnJson.decodeFromString(answer.body)
     }

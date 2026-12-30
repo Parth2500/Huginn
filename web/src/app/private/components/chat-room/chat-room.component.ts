@@ -5,7 +5,9 @@ import {
   Component,
   DestroyRef,
   ElementRef,
+  Injector,
   LOCALE_ID,
+  afterNextRender,
   computed,
   effect,
   inject,
@@ -38,6 +40,7 @@ import {
   composerNotice,
   draftTarget,
   isRequest,
+  isUnreadable,
   messageWords,
   personName,
   systemText,
@@ -50,6 +53,7 @@ import { MessagesStore } from '../../state/messages.store';
 import { DraftsStore } from '../../state/drafts.store';
 import { OutboxStore } from '../../state/outbox.store';
 import { ConfirmDialogComponent } from 'src/app/shared/confirm-dialog/confirm-dialog.component';
+import { ReportDialogComponent } from '../report-dialog/report-dialog.component';
 import { EmojiPickerComponent } from '../emoji-picker/emoji-picker.component';
 import { ReactionBarComponent } from '../reaction-bar/reaction-bar.component';
 import { ReactionsDialogComponent } from '../reactions-dialog/reactions-dialog.component';
@@ -106,6 +110,7 @@ export type StreamRow =
     ReactionsDialogComponent,
     LoadFailedComponent,
     MessageInfoComponent,
+    ReportDialogComponent,
     MessageSearchBarComponent,
     MessageSearchResultsComponent,
     IconComponent,
@@ -121,6 +126,7 @@ export type StreamRow =
   ],
 })
 export class ChatRoomComponent implements AfterViewInit {
+  private readonly injector = inject(Injector);
   private readonly encryption = inject(Encryption);
   private chatService = inject(ChatService);
   readonly calls = inject(CallsService);
@@ -251,6 +257,8 @@ export class ChatRoomComponent implements AfterViewInit {
   /** Message info, open in the drawer, and what gets focus back when it closes. */
   readonly infoFor = signal<ChatMessage | null>(null);
   private infoReturn: HTMLElement | null = null;
+  /** The message being reported to the moderators. */
+  readonly reporting = signal<ChatMessage | null>(null);
   /** The message the emoji picker, or the list of who reacted, is open for. */
   private readonly pickingId = signal<number | undefined>(undefined);
   private readonly reactionsId = signal<number | undefined>(undefined);
@@ -518,6 +526,29 @@ export class ChatRoomComponent implements AfterViewInit {
   closeInfo() {
     this.infoFor.set(null);
     this.infoReturn?.focus();
+  }
+
+  /** Someone else's words, stored and readable here: there is something to show the moderators. */
+  canReport(message: ShownMessage): boolean {
+    const { id, text, sender } = message;
+    return id !== undefined && !!text && !isUnreadable(message) && !!sender && !sender.deleted && sender.Id !== this.me().Id;
+  }
+
+  startReport(message: ShownMessage) {
+    this.endSelecting();
+    this.reporting.set(this.history()?.messages.find((m) => m.id === message.id) ?? null);
+  }
+
+  /** The menu that opened it is closed by now: back to that message's ⋯ button. */
+  endReport() {
+    const id = this.reporting()?.id;
+    this.reporting.set(null);
+    if (id !== undefined) {
+      // Once the dialog is gone: nothing behind it can take focus before.
+      afterNextRender(() => this.messageElement(id)?.querySelector<HTMLElement>('.more')?.focus(), {
+        injector: this.injector,
+      });
+    }
   }
 
   private stored(messageId: number | undefined): ChatMessage | undefined {
@@ -979,6 +1010,7 @@ export class ChatRoomComponent implements AfterViewInit {
     this.replying.set(null);
     this.editing.set(null);
     this.infoFor.set(null);
+    this.reporting.set(null);
     this.pickingId.set(undefined);
     this.reactionsId.set(undefined);
     const chat = this.chat();

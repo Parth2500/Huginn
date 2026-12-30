@@ -240,8 +240,9 @@ divider.
   and ⋯. The ⋯ menu has:
   - *Reply*, *Copy text*, *Edit* (own, within 15 minutes), *Info* (own)
   - *Forward* (Phase 4), *Select*, *Pin* (Phase 4)
-  - *Delete…*
-- **Phone:** long-press selects the message and shows an action sheet with the same items.
+  - *Report…* (other people's messages), *Delete…*
+- **Phone:** long-press selects the message and shows an action sheet with the same items. On the web
+  it's a bar at the bottom, icon over label.
   Swipe right to reply, with a haptic tick.
 - **Delete dialog:**
 

@@ -16,6 +16,7 @@ const PAGE = 1000;
 const NOTES = [
   'Messages are the ones you can see in Huginn: not those you cleared or deleted for yourself, nor what a group said before you joined or after you left.',
   'Messages in encrypted chats are marked "encrypted" and have no text: only your devices can read them, not the server that made this file.',
+  'Reports are the ones you sent. If someone reports you, you are not told, here or in the app.',
   'Drafts and downloaded copies are kept on your devices only, so they are not in this file.',
   'Your password (stored only as a hash), session tokens and push addresses are left out, because they could be used to act as you.',
 ];
@@ -81,6 +82,7 @@ export class ExportService {
     yield `,\n"blockedPeople": ${json(await this.blocked(userId))}`;
     yield `,\n"joinRequests": ${json(await this.joinRequests(userId))}`;
     yield `,\n"inviteLinks": ${json(await this.inviteLinks(userId))}`;
+    yield `,\n"reports": ${json(await this.reports(userId))}`;
     yield `,\n"calls": ${json(await this.calls(userId))}`;
     yield ',\n"chats": [';
     let first = true;
@@ -106,6 +108,11 @@ export class ExportService {
         lastSeenAt: true,
       },
     });
+    const [{ moderator }]: { moderator: boolean }[] =
+      await this.dataSource.query(
+        'SELECT EXISTS (SELECT 1 FROM moderator WHERE "userId" = $1) AS moderator',
+        [userId],
+      );
     if (!user) {
       throw new NotFoundException('That account could not be found.');
     }
@@ -117,6 +124,7 @@ export class ExportService {
       email: user.email,
       joinedAt: user.created_at,
       lastSeenAt: user.lastSeenAt,
+      moderator,
       photo: await photoOf(user.avatarUrl),
     };
   }
@@ -182,6 +190,36 @@ export class ExportService {
          FROM group_invite WHERE "createdById" = $1 ORDER BY id`,
       [userId],
     );
+  }
+
+  /** Reports you sent to the moderators. */
+  private async reports(userId: number) {
+    const rows: (PersonRow & {
+      group: string | null;
+      reason: string;
+      note: string | null;
+      messages: { id: number; sentAt: string; text: string }[];
+      sentAt: Date;
+    })[] = await this.dataSource.query(
+      `SELECT r.reason, r.note, r.messages, r."createdAt" AS "sentAt", c.title AS "group",
+              u."Id" AS id, u.username, u."displayName", u."deletedAt" IS NOT NULL AS gone
+         FROM report r LEFT JOIN "user" u ON u."Id" = r."personId"
+         LEFT JOIN chat c ON c.id = r."groupId"
+        WHERE r."reporterId" = $1 ORDER BY r.id`,
+      [userId],
+    );
+    return rows.map((row) => ({
+      about: row.id === null ? null : person(row),
+      group: row.group,
+      reason: row.reason,
+      details: row.note,
+      messages: row.messages.map(({ id, sentAt, text }) => ({
+        id,
+        sentAt,
+        text,
+      })),
+      sentAt: row.sentAt,
+    }));
   }
 
   private async calls(userId: number) {

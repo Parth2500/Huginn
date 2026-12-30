@@ -18,6 +18,8 @@ data class User(
     val displayName: String? = null,
     val avatarUrl: String? = null,
     val role: String? = null,
+    /** They deleted their account: only their id means anything, and [displayName] says so. */
+    val deleted: Boolean = false,
 )
 
 /** How far one other person got with your message. Times are missing for people who hide them. */

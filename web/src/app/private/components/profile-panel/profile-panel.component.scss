@@ -7,9 +7,6 @@
   pointer-events: none;
 }
 
-/* A dialog inherits pointer-events from where it's declared, even in the top layer. */
-app-block-dialog { pointer-events: auto; }
-
 .scrim {
   position: absolute;
   inset: 0;

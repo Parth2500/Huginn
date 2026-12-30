@@ -24,6 +24,8 @@ Huginn is software that anyone can host. This server is run by [name], and you c
 | When you were last online | Shown to the people your privacy settings allow | Until you delete your account |
 | Your reactions to messages | Shown to the people in that chat | Until you take them back or delete your account |
 | Groups you asked to join with an invite link, and who made each link | So an admin can let you in | Until you're let in, the group is gone or you delete your account |
+| Reports you send to the moderators: who or which group, why, and a copy of the reported messages | So the moderators can act on them | As long as the person or group reported is here; your name goes when you delete your account |
+| Reports about you: why, and a copy of the reported messages | The same. You aren't told, and the export doesn't say so | Until you delete your account |
 | Calls: who, when, how long, and how they ended | Your call history | Until you delete your account; the other person's history keeps the call |
 | Signed-in devices: browser or app name, sign-in time, last use | To keep you signed in, and so you can sign a device out | 30 days without use, 90 days at most, or until you sign out |
 | For devices that can read encrypted chats: their public keys. The private keys never leave the device | So people can start an encrypted chat with you | Until you delete your account, or newer devices replace them |
@@ -46,6 +48,8 @@ There is no advertising, analytics or tracking, and the app loads nothing from o
 
 - **People you talk to** get your messages, your name and, if your settings allow it, your photo,
   online status and read receipts.
+- **This server's moderators** get what you report: the reported messages, your reason and your name.
+  They can't see anything else in your chats. The person you report isn't told.
 - **Push services.** A notification to a browser goes through its maker (Google, Mozilla, Apple or
   Microsoft), encrypted so that they can't read it. A notification to the Android app goes through
   Google, which **can** read the sender's name and the preview. Turn previews off in Settings, then
@@ -68,9 +72,10 @@ A photo's address on this server is long and random, but anyone who has it can o
 - **Delete your account:** Settings, then Account, then *Delete my account*. It happens at once and
   can't be undone.
   - Deleted: your profile, email, password, linked sign-ins, devices, encryption keys, settings,
-    blocks, notes to self, reactions, read positions, requests to join a group, message requests nobody accepted, and chats nobody else is in.
+    blocks, reports about you, notes to self, reactions, read positions, requests to join a group, message requests nobody accepted, and chats nobody else is in.
   - Kept: messages you sent to other people. They are part of those people's chats, and show as from
     "Deleted account". To remove one, delete it for everyone before you delete your account.
+  - Reports you sent stay, without your name. A report of a group can keep your messages, without your name.
   - Copies of your name and messages can stay on other people's devices, in files they exported, for
     up to 30 days in the log above, and in backups for as long as those are kept.
 - [Add the rights the law gives people where you are, and which authority they can complain to.]

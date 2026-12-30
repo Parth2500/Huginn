@@ -88,6 +88,18 @@ function receiptsOf(rows: WatermarkRow[], viewerId: number): Receipts {
   };
 }
 
+/**
+ * When a chat last moved in one person's list (m: chat_member, c: chat). For a former member, a
+ * group's activity ends when they did.
+ */
+export const ACTIVITY = `COALESCE(m."leftAt", m."activityAt", c."lastActivityAt")`;
+
+/** What one chat looks the same in for everyone it's announced to, loaded once for all of them. */
+interface SharedLoads {
+  viewerIds: number[];
+  loads: Map<string, Promise<unknown>>;
+}
+
 const directKey = (a: number, b: number) => (a < b ? `${a}:${b}` : `${b}:${a}`);
 
 /** Settings about chats and appearance (product-spec.md §7). */
@@ -127,9 +139,7 @@ export class ChatsService {
       .select(['m.chatId'])
       .where('m.userId = :userId', { userId })
       .andWhere('c.deletedAt IS NULL')
-      .andWhere(
-        '(m.hiddenAt IS NULL OR COALESCE(m.leftAt, c.lastActivityAt) > m.hiddenAt)',
-      )
+      .andWhere(`(m.hiddenAt IS NULL OR ${ACTIVITY} > m.hiddenAt)`)
       .andWhere(
         folder === 'requests'
           ? `m.status = 'request' AND NOT EXISTS (SELECT 1 FROM block b WHERE b."blockerId" = m."userId" AND b."blockedId" = c."createdById")`
@@ -142,19 +152,15 @@ export class ChatsService {
             ? 'm.archivedAt IS NULL'
             : '1 = 1',
       )
-      // For a former member, a group's activity ends when they did.
-      .addSelect('COALESCE(m.leftAt, c.lastActivityAt)', 'activity')
+      .addSelect(ACTIVITY, 'activity')
       .orderBy('activity', 'DESC')
       .addOrderBy('c.id', 'DESC')
       .limit(LIST_PAGE + 1);
     if (before) {
-      query.andWhere(
-        '(COALESCE(m.leftAt, c.lastActivityAt), c.id) < (:at, :id)',
-        {
-          at: before.lastActivityAt,
-          id: before.id,
-        },
-      );
+      query.andWhere(`(${ACTIVITY}, c.id) < (:at, :id)`, {
+        at: before.lastActivityAt,
+        id: before.id,
+      });
     }
     const page = (await query.getMany()).map((m) => m.chatId);
     const hasMore = page.length > LIST_PAGE;
@@ -205,7 +211,7 @@ export class ChatsService {
            JOIN chat c ON c.id = m."chatId"
           WHERE m."userId" = $1 AND m.status = 'active'
             AND m."archivedAt" IS NOT NULL AND c."deletedAt" IS NULL
-            AND (m."hiddenAt" IS NULL OR c."lastActivityAt" > m."hiddenAt")`,
+            AND (m."hiddenAt" IS NULL OR ${ACTIVITY} > m."hiddenAt")`,
         [userId],
       );
     const [requests]: { count: string }[] = await this.dataSource.query(
@@ -214,7 +220,7 @@ export class ChatsService {
          JOIN chat c ON c.id = m."chatId"
         WHERE m."userId" = $1 AND m.status = 'request' AND c."deletedAt" IS NULL
           AND NOT EXISTS (SELECT 1 FROM block b WHERE b."blockerId" = m."userId" AND b."blockedId" = c."createdById")
-          AND (m."hiddenAt" IS NULL OR c."lastActivityAt" > m."hiddenAt")`,
+          AND (m."hiddenAt" IS NULL OR ${ACTIVITY} > m."hiddenAt")`,
       [userId],
     );
     return {
@@ -545,6 +551,9 @@ export class ChatsService {
     await this.logMoves(manager, before, after);
     const entries: { userId: number; payload: UpdatePayload }[] = [];
     for (const chatId of chatIds) {
+      // Who may see other ticks now, by the messages it's about: most of a group has the same.
+      const moved = new Map<string, { range: number[]; people: number[] }>();
+      const receipts = new Map<number, Receipts>();
       const was = before.filter((r) => r.chatId === chatId);
       const now = after.filter((r) => r.chatId === chatId);
       for (const { userId } of now) {
@@ -553,21 +562,32 @@ export class ChatsService {
         if (a.deliveredUpTo === b.deliveredUpTo && a.readUpTo === b.readUpTo) {
           continue;
         }
-        // Only worth telling them if one of their own messages changed tick.
         const values = [
           a.deliveredUpTo,
           a.readUpTo,
           b.deliveredUpTo,
           b.readUpTo,
         ];
-        const theirs: unknown[] = await manager.query(
-          `SELECT 1 FROM message WHERE "chatId" = $1 AND "senderId" = $2 AND id > $3 AND id <= $4 LIMIT 1`,
-          [chatId, userId, Math.min(...values), Math.max(...values)],
+        const range = [Math.min(...values), Math.max(...values)];
+        const same = moved.get(range.join()) ?? { range, people: [] };
+        same.people.push(userId);
+        moved.set(range.join(), same);
+        receipts.set(userId, b);
+      }
+      // Only worth telling them if one of their own messages changed tick.
+      for (const { range, people } of moved.values()) {
+        const senders: { senderId: number }[] = await manager.query(
+          `SELECT DISTINCT "senderId" FROM message
+            WHERE "chatId" = $1 AND id > $2 AND id <= $3 AND "senderId" = ANY($4)`,
+          [chatId, ...range, people],
         );
-        if (theirs.length > 0) {
+        for (const { senderId } of senders) {
           entries.push({
-            userId,
-            payload: { type: 'receipt', data: { chatId, ...b } },
+            userId: senderId,
+            payload: {
+              type: 'receipt',
+              data: { chatId, ...receipts.get(senderId) },
+            },
           });
         }
       }
@@ -701,54 +721,77 @@ export class ChatsService {
     return (await this.summaries(userId, [chatId], manager))[0] ?? null;
   }
 
-  /** Full summaries for one viewer: members, last visible message, unread count and own state. */
+  /**
+   * Full summaries for one viewer: members, last visible message, unread count and own state.
+   * Doing the same chats for several people in a row, pass `shared`.
+   */
   async summaries(
     userId: number,
     chatIds: number[],
     manager: EntityManager = this.dataSource.manager,
+    shared: SharedLoads = { viewerIds: [userId], loads: new Map() },
   ): Promise<ChatSummary[]> {
     if (chatIds.length === 0) {
       return [];
     }
-    const chats = await manager.find(Chat, { where: { id: In(chatIds) } });
-    const members = await manager.find(ChatMember, {
-      where: { chatId: In(chatIds) },
-      relations: { user: true },
-    });
+    const once = <T>(what: string, load: () => Promise<T>): Promise<T> => {
+      if (!shared.loads.has(what)) {
+        shared.loads.set(what, load());
+      }
+      return shared.loads.get(what) as Promise<T>;
+    };
+    // Copies, because a former member's is changed below.
+    const chats = (
+      await once('chats', () =>
+        manager.find(Chat, { where: { id: In(chatIds) } }),
+      )
+    ).map((chat) => ({ ...chat }));
+    const members = await once('members', () =>
+      manager.find(ChatMember, {
+        where: { chatId: In(chatIds) },
+        relations: { user: true },
+      }),
+    );
     const mine = new Map(
       members.filter((m) => m.userId === userId).map((m) => [m.chatId, m]),
     );
-    const photoPrivacy = await this.privacyOf(
-      [...new Set(members.map((m) => m.userId))],
-      manager,
+    const photoPrivacy = await once('privacy', () =>
+      this.privacyOf([...new Set(members.map((m) => m.userId))], manager),
     );
 
-    // Someone who left or was removed sees nothing that happened afterwards.
+    // Someone who left or was removed sees nothing that happened afterwards, and what someone
+    // you blocked writes moves nothing.
     for (const chat of chats) {
       const own = mine.get(chat.id);
       if (own?.leftAfterMessageId) {
         chat.lastMessageId = own.leftAfterMessageId;
         chat.lastActivityAt = own.leftAt!;
+      } else if (own?.activityAt) {
+        chat.lastActivityAt = own.activityAt;
       }
     }
     const lastIds = chats
       .map((c) => c.lastMessageId)
       .filter((id): id is number => !!id);
     const lastMessages = lastIds.length
-      ? await manager.find(Message, {
-          where: { id: In(lastIds) },
-          relations: { sender: true, replyTo: true },
-        })
+      ? await once(`last ${lastIds.join()}`, () =>
+          manager.find(Message, {
+            where: { id: In(lastIds) },
+            relations: { sender: true, replyTo: true },
+          }),
+        )
       : [];
     const byId = new Map(lastMessages.map((m) => [m.id, m]));
     // "Delete for me" on a chat's last message: its preview is the newest one left.
-    const hiddenLast: { messageId: number }[] = lastIds.length
-      ? await manager.query(
-          `SELECT "messageId" FROM message_hidden WHERE "userId" = $1 AND "messageId" = ANY($2)`,
-          [userId, lastIds],
+    const hiddenLast: { userId: number; messageId: number }[] = lastIds.length
+      ? await once(`hidden ${lastIds.join()}`, () =>
+          manager.query(
+            `SELECT "userId", "messageId" FROM message_hidden WHERE "userId" = ANY($1) AND "messageId" = ANY($2)`,
+            [shared.viewerIds, lastIds],
+          ),
         )
       : [];
-    for (const { messageId } of hiddenLast) {
+    for (const { messageId } of hiddenLast.filter((h) => h.userId === userId)) {
       const hidden = byId.get(messageId);
       if (!hidden) {
         continue;
@@ -770,34 +813,37 @@ export class ChatsService {
       }
     }
 
-    const unread: { chatId: number; count: string }[] = await manager
-      .createQueryBuilder(Message, 'msg')
-      .innerJoin(
-        ChatMember,
-        'cm',
-        'cm.chatId = msg.chatId AND cm.userId = :userId',
-        { userId },
-      )
-      .select('msg.chatId', 'chatId')
-      .addSelect('COUNT(*)', 'count')
-      .where('msg.chatId IN (:...chatIds)', { chatIds })
-      .andWhere('msg.id > cm.lastReadMessageId')
-      .andWhere('msg.id > cm.clearedBeforeMessageId')
-      .andWhere('cm.status = :active', { active: 'active' })
-      // System messages ("Maya created the group") never count as unread.
-      .andWhere('msg.senderId IS NOT NULL AND msg.senderId <> :userId', {
-        userId,
-      })
-      .andWhere('msg.deletedForAllAt IS NULL')
-      // Messages hidden for you (sent while you had blocked the sender) never count.
-      .andWhere(
-        'NOT EXISTS (SELECT 1 FROM message_hidden h WHERE h."messageId" = msg.id AND h."userId" = :userId)',
-        { userId },
-      )
-      .groupBy('msg.chatId')
-      .getRawMany();
+    const unread = await once('unread', () =>
+      manager
+        .createQueryBuilder(Message, 'msg')
+        .innerJoin(
+          ChatMember,
+          'cm',
+          'cm.chatId = msg.chatId AND cm.userId IN (:...viewerIds)',
+          { viewerIds: shared.viewerIds },
+        )
+        .select('msg.chatId', 'chatId')
+        .addSelect('cm.userId', 'userId')
+        .addSelect('COUNT(*)', 'count')
+        .where('msg.chatId IN (:...chatIds)', { chatIds })
+        .andWhere('msg.id > cm.lastReadMessageId')
+        .andWhere('msg.id > cm.clearedBeforeMessageId')
+        .andWhere('cm.status = :active', { active: 'active' })
+        // System messages ("Maya created the group") never count as unread.
+        .andWhere('msg.senderId IS NOT NULL AND msg.senderId <> cm.userId')
+        .andWhere('msg.deletedForAllAt IS NULL')
+        // Messages hidden for you (sent while you had blocked the sender) never count.
+        .andWhere(
+          'NOT EXISTS (SELECT 1 FROM message_hidden h WHERE h."messageId" = msg.id AND h."userId" = cm.userId)',
+        )
+        .groupBy('msg.chatId')
+        .addGroupBy('cm.userId')
+        .getRawMany<{ chatId: number; userId: number; count: string }>(),
+    );
     const unreadBy = new Map(
-      unread.map((u) => [Number(u.chatId), Number(u.count)]),
+      unread
+        .filter((u) => Number(u.userId) === userId)
+        .map((u) => [Number(u.chatId), Number(u.count)]),
     );
 
     const administered = members
@@ -806,23 +852,36 @@ export class ChatsService {
           m.userId === userId && m.status === 'active' && m.role !== 'member',
       )
       .map((m) => m.chatId);
-    const waiting: { chatId: number; count: number }[] = administered.length
-      ? await manager.query(
-          `SELECT "chatId", COUNT(*)::int AS count FROM group_join_request
-            WHERE "chatId" = ANY($1) AND "declinedAt" IS NULL GROUP BY "chatId"`,
-          [administered],
+    const waiting = administered.length
+      ? await once(
+          'waiting',
+          (): Promise<{ chatId: number; count: number }[]> =>
+            manager.query(
+              `SELECT "chatId", COUNT(*)::int AS count FROM group_join_request
+                WHERE "chatId" = ANY($1) AND "declinedAt" IS NULL GROUP BY "chatId"`,
+              [chatIds],
+            ),
         )
       : [];
-    const waitingBy = new Map(waiting.map((w) => [w.chatId, w.count]));
+    // Only for the groups you run: nobody else is told who is waiting.
+    const waitingBy = new Map(
+      waiting
+        .filter((w) => administered.includes(w.chatId))
+        .map((w) => [w.chatId, w.count]),
+    );
 
-    const watermarks = await this.watermarkRows(manager, chatIds);
+    const watermarks = await once('watermarks', () =>
+      this.watermarkRows(manager, chatIds),
+    );
     const blockedByMe = new Set(
-      (
-        await manager.find(Block, {
-          where: { blockerId: userId },
-          select: { blockedId: true },
-        })
-      ).map((b) => b.blockedId),
+      chats.some((c) => c.kind === 'direct')
+        ? (
+            await manager.find(Block, {
+              where: { blockerId: userId },
+              select: { blockedId: true },
+            })
+          ).map((b) => b.blockedId)
+        : [],
     );
     const lastDtos = new Map(
       (await toMessageDtos(manager, [...byId.values()], userId)).map((m) => [
@@ -831,10 +890,11 @@ export class ChatsService {
       ]),
     );
     const groups = new Map(
-      (await manager.findBy(MlsGroup, { chatId: In(chatIds) })).map((g) => [
-        g.chatId,
-        { groupId: g.groupId, epoch: g.epoch },
-      ]),
+      (
+        await once('mls', () =>
+          manager.findBy(MlsGroup, { chatId: In(chatIds) }),
+        )
+      ).map((g) => [g.chatId, { groupId: g.groupId, epoch: g.epoch }]),
     );
     const summaries: ChatSummary[] = [];
     for (const chat of chats) {
@@ -1130,8 +1190,9 @@ export class ChatsService {
     memberIds: number[],
   ): Promise<{ userId: number; payload: UpdatePayload }[]> {
     const entries: { userId: number; payload: UpdatePayload }[] = [];
+    const shared: SharedLoads = { viewerIds: memberIds, loads: new Map() };
     for (const userId of memberIds) {
-      const chat = await this.summary(userId, chatId, manager);
+      const [chat] = await this.summaries(userId, [chatId], manager, shared);
       if (chat) {
         entries.push({ userId, payload: { type: 'chat.new', data: { chat } } });
       }
@@ -1267,11 +1328,9 @@ export class ChatsService {
           [ids],
         )
       : [];
+    const byId = new Map(rows.map((r) => [r.userId, r]));
     return new Map(
-      ids.map((id) => [
-        id,
-        rows.find((r) => r.userId === id) ?? { ...DEFAULT_PRIVACY },
-      ]),
+      ids.map((id) => [id, byId.get(id) ?? { ...DEFAULT_PRIVACY }]),
     );
   }
 
@@ -1319,15 +1378,19 @@ export class ChatsService {
       return false;
     }
     const privacy = await this.privacyOf(ids, manager);
-    for (const id of ids) {
-      if (
-        privacy.get(id)?.groupAddPolicy !== 'everyone' &&
-        !(await this.sharesChat(manager, adderId, id))
-      ) {
-        return false;
-      }
+    const contactsOnly = ids.filter(
+      (id) => privacy.get(id)?.groupAddPolicy !== 'everyone',
+    );
+    if (contactsOnly.length === 0) {
+      return true;
     }
-    return true;
+    const [{ sharing }]: { sharing: number }[] = await manager.query(
+      `SELECT COUNT(DISTINCT y."userId")::int AS sharing
+         FROM chat_member x JOIN chat_member y ON y."chatId" = x."chatId"
+        WHERE x."userId" = $1 AND y."userId" = ANY($2) AND x.status = 'active' AND y.status = 'active'`,
+      [adderId, contactsOnly],
+    );
+    return sharing === new Set(contactsOnly).size;
   }
 
   /** How chats behave and look (the switches default to on, the theme to the system's). */
@@ -1559,19 +1622,23 @@ export class ChatsService {
       .map((u) => toPublicUser(u));
   }
 
-  /** Everyone who shares at least one chat with the user: the people who see their presence. */
-  async contactIds(userId: number): Promise<number[]> {
+  /**
+   * Everyone who shares at least one chat with the user: the people who see their presence. With
+   * `among`, only those of these people, which is much less work for someone in many groups.
+   */
+  async contactIds(userId: number, among?: number[]): Promise<number[]> {
     const rows: { id: number }[] = await this.dataSource.query(
       `SELECT DISTINCT other."userId" AS id
          FROM chat_member mine
          JOIN chat_member other ON other."chatId" = mine."chatId"
         WHERE mine."userId" = $1 AND other."userId" <> $1
           AND mine.status = 'active' AND other.status = 'active'
+          ${among ? 'AND other."userId" = ANY($2)' : ''}
           AND NOT EXISTS (
             SELECT 1 FROM block b
              WHERE (b."blockerId" = $1 AND b."blockedId" = other."userId")
                 OR (b."blockerId" = other."userId" AND b."blockedId" = $1))`,
-      [userId],
+      among ? [userId, among] : [userId],
     );
     return rows.map((row) => Number(row.id));
   }

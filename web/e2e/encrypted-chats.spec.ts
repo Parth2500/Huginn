@@ -161,6 +161,41 @@ test('a new device reads what comes after it, and says so about the rest', async
   await expect(bubble(b.page, 'from the laptop')).toBeVisible();
 });
 
+test('a report carries what this browser decrypted, and only that', async ({ browser }) => {
+  const [a, b] = await pair(browser);
+  await say(b.page, a.username, 'cheap coins, act now');
+  await bubble(a.page, 'cheap coins').hover();
+  await a.page.getByRole('button', { name: 'More actions' }).last().click();
+  await a.page.getByRole('menuitem', { name: 'Report…' }).click();
+  const dialog = a.page.getByRole('dialog', { name: 'Report this message?' });
+  await expect(dialog.locator('blockquote')).toHaveText('cheap coins, act now');
+  await dialog.getByRole('radio', { name: 'Spam or a scam' }).check();
+  await dialog.getByRole('button', { name: 'Send report' }).click();
+  await expect(a.page.getByText('Report sent.')).toBeVisible();
+
+  const mod = await join(browser, 'mod', DESKTOP);
+  expect((await fetch(`http://localhost:3001/moderator/${mod.username}`, { method: 'POST' })).ok).toBe(true);
+  await reload(mod.page);
+  await mod.page.getByRole('button', { name: 'Settings' }).first().click();
+  await mod.page.getByRole('button', { name: /^Reports/ }).click();
+  const report = mod.page.locator('.report', { hasText: `@${b.username}` });
+  await expect(report.locator('blockquote')).toHaveText('cheap coins, act now');
+  await expect(report).toContainText("these words come from the reporter and can't be checked");
+
+  // A device that came later has no words to send: not from the message, nor from the profile.
+  const laptop = await openApp(browser, a.username, DESKTOP);
+  await open(laptop, b);
+  await unreadable(laptop).last().hover();
+  await laptop.getByRole('button', { name: 'More actions' }).last().click();
+  await expect(laptop.getByRole('menuitem', { name: 'Delete…' })).toBeVisible();
+  await expect(laptop.getByRole('menuitem', { name: 'Report…' })).toHaveCount(0);
+  await laptop.keyboard.press('Escape');
+  await laptop.getByRole('button', { name: `View profile of ${b.username}` }).first().click();
+  await laptop.getByRole('button', { name: `Report @${b.username}…` }).click();
+  await expect(laptop.getByRole('dialog', { name: `Report @${b.username}?` })).toBeVisible();
+  await expect(laptop.getByRole('checkbox', { name: /^Include their last/ })).toHaveCount(0);
+});
+
 test('Notes to self are encrypted, and reach your other devices', async ({ browser }) => {
   const me = await newcomer(browser, 'cy');
   await openChatWith(me.page, { username: 'Notes to self' });

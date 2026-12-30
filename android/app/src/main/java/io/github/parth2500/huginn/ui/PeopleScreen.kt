@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.parth2500.huginn.R
+import io.github.parth2500.huginn.core.contactChats
 import io.github.parth2500.huginn.core.ChatStore
 import io.github.parth2500.huginn.core.Session
 import io.github.parth2500.huginn.core.chatTitle
@@ -47,7 +48,7 @@ fun PeopleScreen(store: ChatStore, session: Session, onOpen: (Long) -> Unit, onN
     val colors = MaterialTheme.colorScheme
     val all by remember(store) { store.chats() }.collectAsState(emptyList())
     val people = remember(all) {
-        (visibleChats(all) + visibleChats(all, archived = true)).filter { it.kind == "direct" }
+        contactChats(visibleChats(all) + visibleChats(all, archived = true), session.userId)
             .sortedBy { chatTitle(it, session.userId).lowercase() }
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalTabBarInset.current)) {

@@ -1,0 +1,26 @@
+.tabs { display: flex; gap: 8px; button[aria-pressed='true'] { border-color: var(--accent); color: var(--accent-ink); } }
+
+.report {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  p { margin: 0; overflow-wrap: anywhere; }
+}
+.words { white-space: pre-wrap; }
+
+figure { margin: 0; }
+blockquote {
+  max-height: 240px;
+  margin: 0;
+  padding: 8px 12px;
+  overflow: auto;
+  border-radius: var(--radius-m);
+  background: var(--surface-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+figcaption { margin-top: 4px; font-size: 13px; color: var(--text-2); }
+.buttons { display: flex; flex-wrap: wrap; gap: 8px; }

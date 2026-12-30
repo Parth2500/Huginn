@@ -56,6 +56,11 @@ const LIMITS = {
     every: 1,
     message: "You're checking usernames too fast.",
   },
+  report: {
+    burst: 20,
+    every: 3 * MINUTE,
+    message: "You've sent a lot of reports.",
+  },
   signUp: {
     get burst() {
       return signUps();

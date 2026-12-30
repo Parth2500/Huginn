@@ -270,11 +270,15 @@ export class GroupsService {
     await this.requireKeys(manager, chat.id, ids);
     // New (and returning) members see history from here on.
     const from = chat.lastMessageId ?? 0;
-    for (const id of ids) {
-      const fresh = {
+    const joinedAt = new Date();
+    await manager.upsert(
+      ChatMember,
+      ids.map((id) => ({
+        chatId: chat.id,
+        userId: id,
         status: 'active' as const,
         role: 'member' as const,
-        joinedAt: new Date(),
+        joinedAt,
         joinedAfterMessageId: from,
         lastReadMessageId: from,
         lastDeliveredMessageId: from,
@@ -285,14 +289,9 @@ export class GroupsService {
         pinnedAt: null,
         pinOrder: null,
         markedUnread: false,
-      };
-      const where = { chatId: chat.id, userId: id };
-      if (await manager.exists(ChatMember, { where })) {
-        await manager.update(ChatMember, where, fresh);
-      } else {
-        await manager.insert(ChatMember, { ...where, ...fresh });
-      }
-    }
+      })),
+      ['chatId', 'userId'],
+    );
     // Whatever they had asked for is settled.
     await manager.delete(GroupJoinRequest, {
       chatId: chat.id,

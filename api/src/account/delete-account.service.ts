@@ -179,7 +179,7 @@ export class DeleteAccountService {
     // What stays of those memberships says nothing about them: no pins, mutes or read positions.
     await manager.query(
       `UPDATE chat_member SET status = 'active', "pinnedAt" = NULL, "pinOrder" = NULL,
-              "archivedAt" = NULL, "mutedUntil" = NULL, "hiddenAt" = NULL, "markedUnread" = false
+              "archivedAt" = NULL, "mutedUntil" = NULL, "hiddenAt" = NULL, "activityAt" = NULL, "markedUnread" = false
         WHERE "userId" = $1`,
       [userId],
     );
@@ -192,6 +192,7 @@ export class DeleteAccountService {
       'UPDATE group_invite SET "createdById" = NULL WHERE "createdById" = $1',
       [userId],
     );
+    await this.removeReports(manager, userId);
     const entries = await this.removeReactions(manager, userId);
 
     const sessions: { id: string }[] = await manager.query(
@@ -276,6 +277,29 @@ export class DeleteAccountService {
       photos,
       left: toPublicUser(await manager.findOneByOrFail(User, { Id: userId })),
     };
+  }
+
+  /**
+   * Reports about them go. Ones they made stay for the moderators, without their name, and so do
+   * reports of a group with their messages in it.
+   */
+  private async removeReports(manager: EntityManager, userId: number) {
+    await manager.query('DELETE FROM moderator WHERE "userId" = $1', [userId]);
+    await manager.query('DELETE FROM report WHERE "personId" = $1', [userId]);
+    for (const column of ['reporterId', 'closedById']) {
+      await manager.query(
+        `UPDATE report SET "${column}" = NULL WHERE "${column}" = $1`,
+        [userId],
+      );
+    }
+    await manager.query(
+      `UPDATE report SET messages = (
+          SELECT jsonb_agg(CASE WHEN m -> 'sender' -> 'id' = to_jsonb($1::int)
+                   THEN m || '{"sender": {"id": null, "username": null}}' ELSE m END ORDER BY n)
+            FROM jsonb_array_elements(messages) WITH ORDINALITY AS a (m, n))
+        WHERE messages @> jsonb_build_array(jsonb_build_object('sender', jsonb_build_object('id', $1::int)))`,
+      [userId],
+    );
   }
 
   /** Takes back every reaction, and returns the updates for people who may have seen them. */

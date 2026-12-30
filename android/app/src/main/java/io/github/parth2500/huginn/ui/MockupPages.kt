@@ -80,6 +80,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import io.github.parth2500.huginn.core.handle
 import io.github.parth2500.huginn.core.Privacy
 import io.github.parth2500.huginn.core.Refused
 import io.github.parth2500.huginn.core.SyncEngine
@@ -440,7 +441,7 @@ internal fun ForwardPage(store: ChatStore, session: Session, count: Int, onBack:
                             Column {
                                 Text(chatTitle(chat, session.userId), fontWeight = FontWeight.SemiBold)
                                 Text(
-                                    partner?.let { "@${it.username}" } ?: "${chat.members.size} members".takeIf { chat.kind == "group" } ?: "Notes",
+                                    partner?.let { handle(it).orEmpty() } ?: "${chat.members.size} members".takeIf { chat.kind == "group" } ?: "Notes",
                                     color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
                                 )
                             }
