@@ -9,6 +9,9 @@ const SNOOZE_KEY = 'huginn.notifyBanner';
 /** This device's master switch. It isn't a server setting: each device chooses for itself. */
 const OFF_KEY = 'huginn.notifyOff';
 
+/** How long a notification waits for its message to be decrypted, before it goes without words. */
+const DECRYPT_MS = 3000;
+
 const read = (key: string) => {
   try {
     return localStorage.getItem(key);
@@ -172,11 +175,15 @@ export class NotificationsService {
     if (!this.enabled()) {
       return;
     }
+    const chime = this.chime(notice, action === 'nothing');
     if (action === 'system' && this.permission() === 'granted') {
+      if (notice.encrypted) {
+        notice = { ...notice, body: await this.chat.previewOf(notice, DECRYPT_MS) };
+      }
       const registration = await navigator.serviceWorker.getRegistration();
       registration?.active?.postMessage({ type: 'notify', notice });
     }
-    await this.chime(notice, action === 'nothing');
+    await chime;
   }
 
   /**

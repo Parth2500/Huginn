@@ -97,6 +97,10 @@
     </button>
   }
 
+  @if (unencrypted()) {
+    <p class="unencrypted">Not encrypted</p>
+  }
+
   <div class="stage">
   <!-- Quiet while searching, or every highlight would be read out; the search bar speaks instead. -->
   <div class="stream" #messages role="log" [attr.aria-live]="search.active() ? 'off' : 'polite'" [attr.aria-busy]="!loaded()"
@@ -265,7 +269,7 @@
       @if (replying(); as quoted) {
         <div class="compose-strip">
           <app-icon name="reply"></app-icon>
-          <span class="strip-text"><b>Replying to {{ quoteName(quoted.sender?.Id) }}</b> · {{ quoted.text }}</span>
+          <span class="strip-text"><b>Replying to {{ quoteName(quoted.sender?.Id) }}</b> · {{ words(quoted) }}</span>
           <button type="button" class="icon-btn" (click)="cancelCompose()" aria-label="Cancel reply"><app-icon name="x"></app-icon></button>
         </div>
       } @else if (editing()) {

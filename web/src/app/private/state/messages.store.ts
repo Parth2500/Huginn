@@ -1,7 +1,7 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { ChatMessage, Reaction } from 'src/app/models/chat.interface';
 import { IUser } from 'src/app/models/user.interface';
-import { requoted, withUpdatedSender } from '../helpers/chat-display';
+import { isUnreadable, keepWords, requoted, withUpdatedSender } from '../helpers/chat-display';
 import { LocalDb } from './local-db';
 
 export interface ChatHistory {
@@ -56,25 +56,24 @@ export class MessagesStore {
     const keepsOlder = overlaps && known.length > 0 && known[0].id < oldestInPage;
     const next = { messages, hasMore: keepsOlder ? current!.hasMore : hasMore, loaded: true };
     this.set(chatId, next);
-    void this.db.putMessages(page);
+    void this.db.putMessages(among(messages, page));
     void this.db.setHasMore(chatId, next.hasMore);
   }
 
   applyOlder(chatId: number, page: ChatMessage[], hasMore: boolean) {
     const current = this.history(chatId);
-    this.set(chatId, {
-      messages: merge(current?.messages ?? [], page),
-      hasMore,
-      loaded: true,
-    });
-    void this.db.putMessages(page);
+    const messages = merge(current?.messages ?? [], page);
+    this.set(chatId, { messages, hasMore, loaded: true });
+    void this.db.putMessages(among(messages, page));
     void this.db.setHasMore(chatId, hasMore);
   }
 
   /** A new message, live or from catch-up. Kept even for chats not opened yet. */
   add(message: ChatMessage) {
     const current = this.history(message.chatId);
-    if (current?.messages.some((m) => m.id === message.id)) {
+    const known = current?.messages.find((m) => m.id === message.id);
+    // One that couldn't be decrypted may be readable now.
+    if (known && (!isUnreadable(known) || isUnreadable(message))) {
       return;
     }
     void this.db.putMessages([message]);
@@ -154,6 +153,12 @@ function byId(a: ChatMessage, b: ChatMessage) {
 
 function merge(a: ChatMessage[], b: ChatMessage[]): ChatMessage[] {
   const map = new Map<number, ChatMessage>();
-  [...a, ...b].forEach((m) => map.set(m.id, m));
+  [...a, ...b].forEach((m) => map.set(m.id, keepWords(m, map.get(m.id))));
   return [...map.values()].sort(byId);
+}
+
+/** The merged copies of what is in `page`. */
+function among(messages: ChatMessage[], page: ChatMessage[]): ChatMessage[] {
+  const ids = new Set(page.map((m) => m.id));
+  return messages.filter((m) => ids.has(m.id));
 }
