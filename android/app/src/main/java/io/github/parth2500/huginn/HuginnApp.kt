@@ -19,6 +19,7 @@ import io.github.parth2500.huginn.call.openCallScreen
 import io.github.parth2500.huginn.call.showRinging
 import io.github.parth2500.huginn.core.AuthClient
 import io.github.parth2500.huginn.core.Encryption
+import io.github.parth2500.huginn.core.InviteLink
 import io.github.parth2500.huginn.core.Session
 import io.github.parth2500.huginn.core.SocketTransport
 import io.github.parth2500.huginn.core.Status
@@ -91,6 +92,9 @@ class HuginnApp : Application(), SingletonImageLoader.Factory {
 
     /** A chat a notification asked for; the screens take it from here. */
     var requestedChat by mutableStateOf<Long?>(null)
+
+    /** An invite link that was opened; it waits here through a sign-in. */
+    var requestedInvite by mutableStateOf<InviteLink?>(null)
 
     /** False in a build without google-services.json. */
     val pushAvailable get() = FirebaseApp.getApps(this).isNotEmpty()
@@ -243,6 +247,7 @@ class HuginnApp : Application(), SingletonImageLoader.Factory {
         // Stops pushes even if the server can't be told now.
         if (pushAvailable) FirebaseMessaging.getInstance().deleteToken()
         requestedChat = null
+        requestedInvite = null
         _ringing.value = null
         answering?.cancel()
         cancelAll(this)

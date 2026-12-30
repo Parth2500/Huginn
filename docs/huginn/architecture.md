@@ -319,6 +319,7 @@ rate, set well above what a person does by hand:
 | `message.send` and `message.edit` | 60 | 1 a second | person |
 | `mls.commit` | 60 | 1 a second | person |
 | Starting a direct chat (a first message, or `mls.create`) | 20 | 1 every 3 minutes | person |
+| Joining by invite link (REST) | 20 | 1 a minute | person |
 | `typing` (dropped silently) | 10 | 1 a second | person |
 | Search and looking up a person (REST) | 30 | 2 a second | person |
 | Username check | 30 | 1 a second | address |

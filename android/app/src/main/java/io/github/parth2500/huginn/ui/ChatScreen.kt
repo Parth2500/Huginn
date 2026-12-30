@@ -141,6 +141,7 @@ import io.github.parth2500.huginn.core.chatTitle
 import io.github.parth2500.huginn.core.clockTime
 import io.github.parth2500.huginn.core.ChatChange
 import io.github.parth2500.huginn.core.isMuted
+import io.github.parth2500.huginn.core.joinRequestsText
 import io.github.parth2500.huginn.core.composerNotice
 import io.github.parth2500.huginn.core.dayLabel
 import io.github.parth2500.huginn.core.personName
@@ -166,7 +167,7 @@ private val ReadTick = Color(0xFF22D3EE)
 /** docs/mockups/pages/Chat.html, with what works today. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: Long, onInfo: (Chat) -> Unit, onBack: () -> Unit) {
+fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: Long, onInfo: (Chat) -> Unit, onRequests: () -> Unit, onBack: () -> Unit) {
     val meId = session.userId
     val chat by remember(chatId) { store.chats().map { all -> all.find { it.id == chatId } } }.collectAsState(null)
     val stored by remember(chatId) { store.messages(chatId) }.collectAsState(null)
@@ -265,6 +266,13 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
             },
         )
         StatusStrip(status)
+        joinRequestsText(chat?.joinRequests)?.let {
+            Text(
+                it, Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primaryContainer)
+                    .clickable(role = Role.Button, onClickLabel = "Review", onClick = onRequests).padding(horizontal = 16.dp, vertical = 14.dp),
+                color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+            )
+        }
         if (encryptNew && chat != null && chat?.mls == null) {
             Text(
                 "Not encrypted", Modifier.fillMaxWidth().padding(vertical = 4.dp), textAlign = TextAlign.Center,

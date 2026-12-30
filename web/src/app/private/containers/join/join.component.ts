@@ -13,6 +13,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
+import { appLink } from 'src/app/core/app-link';
 import { AuthService } from 'src/app/core/auth.service';
 import { returnAfterSignIn } from 'src/app/core/return-to';
 import { InvitePreview } from 'src/app/models/chat.interface';
@@ -44,6 +45,9 @@ export class JoinComponent implements OnInit {
   readonly busy = signal(false);
 
   private readonly said = viewChild<ElementRef<HTMLElement>>('said');
+
+  /** The same link in the Android app, on a phone that may have it. */
+  readonly app = computed(() => appLink(`/join/${this.code()}`));
 
   readonly heading = computed(() => (this.dead() ? "This link doesn't work" : "You're invited to a group"));
 

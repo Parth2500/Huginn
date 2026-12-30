@@ -3,6 +3,9 @@
     @if (notice) {
       <p class="form-note" role="status">{{ notice }}</p>
     }
+    @if (app) {
+      <a class="btn btn-secondary btn-block" [href]="app">Open in the Huginn app</a>
+    }
     @if (serverError) {
       <div class="form-alert" role="alert">
         <app-icon name="alert-circle" />

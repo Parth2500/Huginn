@@ -34,6 +34,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -76,6 +78,7 @@ import io.github.parth2500.huginn.core.ChatFilter
 import io.github.parth2500.huginn.core.Session
 import io.github.parth2500.huginn.core.SyncEngine
 import io.github.parth2500.huginn.core.User
+import io.github.parth2500.huginn.core.inviteLink
 import io.github.parth2500.huginn.push.cancel
 
 /** Chats and You behind the bottom bar; a chat opens over them. */
@@ -90,6 +93,7 @@ fun Navigation(app: HuginnApp, session: Session, engine: SyncEngine) {
     var writeTo by remember { mutableStateOf<User?>(null) }
     // Over the open chat: its group's info, and a person's profile above that.
     var info by rememberSaveable { mutableStateOf(false) }
+    var review by rememberSaveable { mutableStateOf(false) }
     var person by remember { mutableStateOf<User?>(null) }
     // Keeps a chat's draft and scroll while its info is on screen.
     val kept = rememberSaveableStateHolder()
@@ -117,8 +121,23 @@ fun Navigation(app: HuginnApp, session: Session, engine: SyncEngine) {
         }
     }
 
+    app.requestedInvite?.let { link ->
+        JoinTray(app.auth, session, link, onOpen = { app.requestedInvite = null; app.requestedChat = it }) { app.requestedInvite = null }
+    }
+
+    // An invite link to this server opens here, not in the browser.
+    val browser = LocalUriHandler.current
+    val links = remember(browser, session.server) {
+        object : UriHandler {
+            override fun openUri(uri: String) {
+                val invite = inviteLink(uri)?.takeIf { it.server == session.server }
+                if (invite != null) app.requestedInvite = invite else browser.openUri(uri)
+            }
+        }
+    }
+
     // A chat slides in over the list and back out.
-    AnimatedContent(
+    CompositionLocalProvider(LocalUriHandler provides links) { AnimatedContent(
         openChat,
         transitionSpec = {
             if (targetState != null) slideInHorizontally { it } togetherWith fadeOut()
@@ -146,7 +165,7 @@ fun Navigation(app: HuginnApp, session: Session, engine: SyncEngine) {
             } else if (info) {
                 GroupInfoScreen(
                     app.store, app.auth, engine, session, chatId,
-                    onPerson = { person = it }, onGone = { show(null) }, onBack = { info = false },
+                    onPerson = { person = it }, review = review, onGone = { show(null) }, onBack = { info = false },
                 )
             } else {
                 BackHandler { openChat = null }
@@ -155,9 +174,11 @@ fun Navigation(app: HuginnApp, session: Session, engine: SyncEngine) {
                     ChatScreen(
                         app.store, engine, session, chatId,
                         onInfo = { chat ->
+                            review = false
                             if (chat.kind == "group") info = true
                             else person = chat.members.find { it.id != session.userId }
                         },
+                        onRequests = { review = true; info = true },
                     ) { openChat = null }
                 }
             }
@@ -268,7 +289,7 @@ fun Navigation(app: HuginnApp, session: Session, engine: SyncEngine) {
                 }
             }
         }
-    }
+    } }
 }
 
 /** How much of the page's bottom the floating tab bar covers. */

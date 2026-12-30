@@ -246,7 +246,7 @@ class DisplayTest {
         val owner = GroupAction.entries.filter { can(it, "owner", strict) }
         assertEquals(GroupAction.entries.toList(), owner)
         assertEquals(
-            listOf(GroupAction.SEND, GroupAction.EDIT_INFO, GroupAction.ADD_MEMBER, GroupAction.REMOVE_MEMBER),
+            listOf(GroupAction.SEND, GroupAction.EDIT_INFO, GroupAction.ADD_MEMBER, GroupAction.REMOVE_MEMBER, GroupAction.INVITE),
             GroupAction.entries.filter { can(it, "admin", strict, target = "member") },
         )
         assertEquals(false, can(GroupAction.REMOVE_MEMBER, "admin", strict, target = "admin"))
