@@ -188,6 +188,8 @@ data class Chat(
     val createdAt: String? = null,
     /** Set when the chat is encrypted, which never changes. */
     val mls: MlsInfo? = null,
+    /** People waiting for an admin to let them in; 0 for everyone else. Null: this server has no invite links. */
+    val joinRequests: Int? = null,
 )
 
 @Serializable
