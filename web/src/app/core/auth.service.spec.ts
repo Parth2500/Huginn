@@ -42,6 +42,14 @@ describe('AuthService', () => {
     http.expectOne('api/auth/session').flush(maya);
   });
 
+  it('stays signed in when the server has an error of its own', async () => {
+    localStorage.setItem('huginn.lastUser', JSON.stringify({ Id: 1, username: 'maya' }));
+    const check = auth.check();
+    http.expectOne('api/auth/session').flush(null, { status: 500, statusText: 'Internal Server Error' });
+    expect(await check).toEqual({ Id: 1, username: 'maya' });
+    expect(localStorage.getItem('huginn.lastUser')).not.toBeNull();
+  });
+
   it('treats 401 as signed out and forgets the remembered profile', async () => {
     localStorage.setItem('huginn.lastUser', JSON.stringify({ Id: 1 }));
     const check = auth.check();
