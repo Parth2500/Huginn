@@ -149,6 +149,17 @@ To start again after a reboot with rootless Podman:
 `systemctl --user enable --now podman-restart.service` and `loginctl enable-linger`
 (that service only restarts containers whose policy is `always`).
 
+### Reports
+
+People can report messages, profiles and groups. To choose who reads the reports (in
+*Settings → Reports*), name a moderator:
+
+```bash
+podman compose -f docker-compose.prod.yml --env-file .env.prod exec api node dist/moderators.js add <username>
+```
+
+`remove <username>` takes it back, and without arguments it lists them.
+
 ### Backups
 
 ```bash

@@ -180,6 +180,10 @@ export class InvitesService {
       ): Promise<{ change: GroupChange | null; preview: InvitePreview }> => {
         const { chatId } = await this.byCode(manager, code);
         await this.chats.lockChats(manager, [chatId]);
+        // Someone deleting their account on another device can't join while it happens.
+        if (!(await this.chats.holdPeople(manager, [userId]))) {
+          throw new InviteGoneError();
+        }
         // Read again under the lock: it may have been revoked while we waited.
         const invite = await this.byCode(manager, code);
         const chat = await this.liveChat(manager, chatId);

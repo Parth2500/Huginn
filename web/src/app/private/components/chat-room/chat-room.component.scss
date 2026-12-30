@@ -91,6 +91,18 @@
 
 @keyframes dot { 0%, 60%, 100% { opacity: 0.3; transform: none; } 30% { opacity: 1; transform: translateY(-2px); } }
 
+/* Only where new chats are encrypted and this one isn't */
+
+.unencrypted {
+  flex: none;
+  padding: 4px 20px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+}
+
 /* Stream */
 
 .stream {

@@ -14,6 +14,7 @@ import { ChatMember } from './entities/chat-member.entity';
 import { Chat } from './entities/chat.entity';
 import { Block } from './entities/block.entity';
 import { MessageHidden } from './entities/message-hidden.entity';
+import { MessageReaction } from './entities/message-reaction.entity';
 import { Message } from './entities/message.entity';
 import { MessageDto, UpdatePayload } from './chat.types';
 import { toMessageDtos } from './chat.mappers';
@@ -416,6 +417,13 @@ export class MessagesService {
         await this.chatsService.recipientIds(chatId, manager)
       ).filter((id) => id !== senderId);
       if (
+        await manager.exists(User, {
+          where: { Id: In(others), deletedAt: Not(IsNull()) },
+        })
+      ) {
+        throw new ChatRuleError('This person deleted their account.');
+      }
+      if (
         others.length > 0 &&
         (await manager.exists(Block, {
           where: { blockerId: senderId, blockedId: In(others) },
@@ -561,10 +569,20 @@ export class MessagesService {
       }
       // The same lock as sending and commits, so the epoch can't change underneath.
       await this.chatsService.lockChats(manager, [message.chatId]);
-      const [current] = await manager.find(Message, {
+      // Locked and read again: deleted for everyone meanwhile, the new words mustn't be stored.
+      const current = await manager.findOneOrFail(Message, {
         where: { id: messageId },
-        select: { id: true, body: true, ciphertext: true },
+        select: {
+          id: true,
+          body: true,
+          ciphertext: true,
+          deletedForAllAt: true,
+        },
+        lock: { mode: 'pessimistic_write' },
       });
+      if (current.deletedForAllAt) {
+        throw new ChatRuleError("That message can't be edited.");
+      }
       // Announced twice, an encrypted edit couldn't be decrypted the second time.
       const changed = content.ciphertext
         ? !current.ciphertext?.equals(content.ciphertext)
@@ -719,6 +737,9 @@ export class MessagesService {
             ciphertext: null,
           },
         );
+        await manager.delete(MessageReaction, {
+          messageId: In(fresh.map((m) => m.id)),
+        });
       }
       const deleted = await toMessageDtos(
         manager,

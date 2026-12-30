@@ -166,6 +166,10 @@ describe('encrypted chats', () => {
       id: sent.message.id,
       excerpt: null,
     });
+    // A device that comes online looks here for groups it isn't in.
+    const groups = [{ chatId, groupId, epoch: 1 }];
+    expect(await ask(ann.socket, 'mls.groups')).toMatchObject({ groups });
+    expect(await ask(bo.socket, 'mls.groups')).toMatchObject({ groups });
     const rows = await t.app
       .get(DataSource)
       .query(`SELECT body FROM message WHERE "chatId" = $1`, [chatId]);
@@ -200,6 +204,12 @@ describe('encrypted chats', () => {
     const edit = (content: object) =>
       ask(cat.socket, 'message.edit', { messageId: message.id, ...content });
     expect(await edit({ text: 'plain' })).toMatchObject({ code: 'encrypt' });
+    expect(
+      await ask(cat.socket, 'message.react', {
+        messageId: message.id,
+        emoji: '👍',
+      }),
+    ).toMatchObject({ ok: false, error: expect.stringMatching(/encrypted/) });
     const newer = bytes();
     expect((await edit({ ciphertext: newer, epoch: 1 })).message).toMatchObject(
       { ciphertext: newer, text: null },
@@ -379,6 +389,30 @@ describe('encrypted chats', () => {
     expect(
       (await send(ned, made.chat.id, { ciphertext: bytes(), epoch: 1 })).ok,
     ).toBe(true);
+  });
+
+  it('drops the keys of a deleted account, and of chats that go with it', async () => {
+    const [zed, yan] = [await person('mls.zed'), await person('mls.yan')];
+    const notes = await create(zed, zed, {
+      deviceIds: [],
+      welcome: undefined,
+    });
+    const { chat } = await create(zed, yan);
+    await send(zed, chat.id, { ciphertext: bytes(), epoch: 1 });
+    const deleted = await api(t.base, zed.cookie, '/account/delete', {
+      method: 'POST',
+      body: JSON.stringify({ password: 'Secret#123' }),
+    });
+    expect(deleted.status).toBe(200);
+    const left = (table: string, column: string, ids: number[]) =>
+      t.app
+        .get(DataSource)
+        .query(`SELECT 1 FROM ${table} WHERE "${column}" = ANY($1)`, [ids]);
+    // Yan never accepted, so that chat goes too.
+    const chats = [notes.chat.id, chat.id];
+    expect(await left('mls_group', 'chatId', chats)).toEqual([]);
+    expect(await left('mls_welcome', 'chatId', chats)).toEqual([]);
+    expect(await left('device', 'id', [zed.deviceId])).toEqual([]);
   });
 
   it('tells a phone to decrypt the preview itself, over a connection nobody notices', async () => {

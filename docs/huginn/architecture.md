@@ -197,6 +197,8 @@ group_join_request (chat_id, user_id) PK, invite_id FK, created_at, declined_at
 
 message_hidden  (user_id, message_id) PK                     -- "delete for me"
 
+message_reaction (message_id, user_id) PK, emoji, private BOOL, created_at   -- private: only its author sees it
+
 block           (blocker_id, blocked_id) PK, created_at
 
 device          id PK (UUID), user_id FK, label, created_at, last_seen_at, revoked_at,
@@ -207,6 +209,11 @@ key_package     id PK, device_id FK, package BYTEA, created_at, used_at   -- Pha
 push_subscription id PK, device_id FK, endpoint, p256dh, auth, created_at, failed_at
 
 user_update     (user_id, seq) PK, type, data JSONB, created_at           -- sync log (§5), pruned at 30 days
+
+report          id PK, reporter_id, person_id, group_id, reason, note, messages JSONB, created_at,
+                closed_at, closed_by_id, outcome                          -- Phase 5 (§9.2)
+
+moderator       user_id PK                                                 -- Phase 5 (§9.2)
 
 media           id PK, owner_id, chat_id, blob_key, byte_size, mime_hint, created_at   -- Phase 3 (ciphertext only)
 ```
@@ -260,6 +267,7 @@ Built in 0.4:
 | `chat.read` | `{ chatId, upTo: messageId }`, capped at the chat's newest; also delivers | `{}`, plus `receipt` updates for the senders (1.5) |
 | `message.info` | `{ messageId }`: your own | `{ entries[]: { user, delivered, deliveredAt, read, readAt }, readCount }` (1.4) |
 | `message.edit` | `{ messageId, text }`: your own, within 15 minutes | `{ message }`, plus `message.edited` to every member (1.4) |
+| `message.react` | `{ messageId, emoji }`: one emoji, or `null` to take yours away | `{}`, plus `message.reactions` to every member who can see the message (4, [#26](https://github.com/Parth2500/Huginn/issues/26)) |
 | `chat.delivered` | `{ chatId, upTo: messageId }`, capped likewise | `{}`, plus `receipt` updates (1.5) |
 | `settings.get` / `settings.update` | `{ readReceipts }` for now; the rest with Settings (1.11) | `{ settings }`; your other tabs get a `settings` event |
 | `group.create` | `{ title, description?, memberIds[] }` | `{ chat }` |
@@ -300,6 +308,8 @@ When the number of people waiting changes, each admin gets `chat.new` with the n
   `system: { type, … }` with no text and worded by each client (built: `group.created`),
   `message.edited` (to every member: the message with its new text and `editedAt`),
   `message.deleted` (to every member: the message again as a tombstone, with `deletedById`)
+  `message.reactions` (`{ chatId, messageId, reactions[]: { emoji, userIds[] } }`, the whole set each
+  time, so a device never has to add them up)
   and `message.hidden` (to your own devices: `{ chatId, messageIds }` deleted for you). Coming
   with their features: `message.edited`, `chat.updated`, `chat.member`, `receipt`,
   `user.updated` and `block`.
@@ -319,10 +329,12 @@ rate, set well above what a person does by hand:
 | `message.send` and `message.edit` | 60 | 1 a second | person |
 | `mls.commit` | 60 | 1 a second | person |
 | Starting a direct chat (a first message, or `mls.create`) | 20 | 1 every 3 minutes | person |
+| Joining by invite link (REST) | 20 | 1 a minute | person |
 | `typing` (dropped silently) | 10 | 1 a second | person |
 | Search and looking up a person (REST) | 30 | 2 a second | person |
 | Username check | 30 | 1 a second | address |
 | Sign-up | 20 | 20 an hour (`SIGN_UPS_PER_HOUR`) | address |
+| Reports (REST) | 20 | 1 every 3 minutes | person |
 
 - Over a socket limit the ack is `{ ok: false, error, retryAfter }`; over HTTP it is 429 with
   `Retry-After`. A refused request isn't counted, so retrying never makes the wait longer.
@@ -440,8 +452,9 @@ when the server can't be reached, the web app answers contacts and groups from i
 
 ### 7.1 Choice: MLS
 
-**MLS** (Messaging Layer Security, RFC 9420) is used for every chat kind, through **OpenMLS**
-compiled to WebAssembly and run in a web worker.
+**MLS** (Messaging Layer Security, RFC 9420) is used for every chat kind, through Wire's
+**core-crypto**, which is built on **OpenMLS**: on Android as a native library, in the browser as
+WebAssembly run in a web worker.
 
 - **Why MLS:**
   - One protocol for self, direct and group chats.
@@ -466,7 +479,9 @@ compiled to WebAssembly and run in a web worker.
 - **Each browser profile is a device.**
   - On first use it generates an MLS signature key pair and uploads several **KeyPackages**,
     which others use to add the device to groups.
-  - Keys are stored in IndexedDB, wrapped by a non-extractable WebCrypto key.
+  - The key store is core-crypto's own encrypted database, in the browser's private file system
+    (OPFS). The key to it, and the secret that names the device to the server, are in IndexedDB,
+    wrapped by a non-extractable WebCrypto key. Signing out deletes both.
 - **Linking a new device:**
   1. The new device signs in through Heimdall.
   2. An existing device approves it, by scanning a QR code or confirming a short code.
@@ -475,6 +490,22 @@ compiled to WebAssembly and run in a web worker.
   new.
 - **Self chat** is an MLS group of just the user's own devices.
 
+**In the browser** (`web/src/app/private/encryption/`):
+
+- **Loading:** the library is about 3 MB compressed, so it's fetched only once there is something to
+  encrypt. It's served as it comes, from `/core-crypto/<version>/`, copied there by `angular.json`.
+- **Several tabs:** the key store can be open only once per browser. `KeyHolder` passes it around
+  with a Web Lock. A tab keeps it until another one asks, because opening takes about 0.3 s.
+- **Each message decrypts once,** so its text is kept in IndexedDB (`plain`), under the hash of its
+  ciphertext, before MLS moves on. Whichever tab decrypts an update moves `decryptedSeq`, and the
+  others read what it kept. What the server sends again is matched by that hash, and must be the
+  same message, chat and sender.
+- **Updates are worked through one at a time,** in order. If the keys can't be opened, the updates
+  are tried again; after a minute they go on, and `skippedSeq` remembers where to return to.
+- **A browser that can't keep keys** (no OPFS, private windows in some browsers, plain http) never
+  registers as a device. Its owner's new chats are plain, and say "Not encrypted". Chats that are
+  encrypted show "Couldn't decrypt this message" there.
+
 ### 7.4 Messages under MLS
 
 - `message.body_ciphertext` holds the MLS application message. Inside, the decrypted payload is
@@ -482,7 +513,8 @@ compiled to WebAssembly and run in a web worker.
   `{ kind, text, replyTo: { id, senderId, excerpt }, entities, linkPreview, media: { key, digest, … } }`.
 - **Edit** is a new application message `{ editOf, text }`. **Delete for everyone** is
   `{ deleteOf }`, and the server also wipes the target's ciphertext. Reactions (Phase 4) follow
-  the same pattern.
+  the same pattern. Until chats are encrypted they are plain rows in `message_reaction`, and an
+  encrypted chat refuses `message.react`, or the server would learn them.
 - **Receipts and typing stay plaintext metadata.** The server needs them to route and store
   watermarks, and they carry no content.
 - **Membership changes** (add, remove, leave) are MLS commits made by an authorised member's
@@ -586,6 +618,42 @@ Built for 1.9 ([#9](https://github.com/Parth2500/Huginn/issues/9)) in `api/src/n
   notifications or read receipts, but they do move the delivered watermark (✓✓). Accepting
   sets the status to `active`. Until then the sender's own state has `awaitingAcceptance: true`; a
   `chat.state` update to the sender clears it.
+
+### 9.1 Export and account deletion (Phase 5)
+
+- `GET /api/account/export` streams one JSON document, reading messages 1,000 at a time. A failure
+  part way breaks the connection, so half a file never looks whole. One export at a time per person.
+- `POST /api/account/delete` takes `{ password }`, or `{ username }` for an account without one.
+  Wrong passwords count towards the sign-in limit. `DeleteAccountService` ends a call in progress,
+  leaves each group in a transaction of its own, then erases the rest in one.
+- The `user` row stays, emptied, with `deleted_at` set, because messages and direct chats point to
+  it. `toPublicUser` turns such a row into `{ displayName: "Deleted account", deleted: true }`.
+  Names kept in system lines are replaced too.
+- The other person in a direct chat gets `chat.new` again, so devices that were away learn of it;
+  open apps also get `userUpdated`. A request nobody accepted sends `chat.removed`.
+- **With encryption:** the person's devices go, and with them their key packages and waiting welcomes.
+  Encrypted messages are marked in the export without a text, which the server doesn't have.
+
+### 9.2 Reports (Phase 5)
+
+`api/src/reports/`, over REST:
+
+| Request | Who | What |
+|---|---|---|
+| `POST /api/reports` | anyone signed in | report a person or a group, with a reason, a note and up to 20 messages |
+| `GET /api/reports/access` | anyone signed in | whether you're a moderator, and how many reports are open |
+| `GET /api/reports?closed&before` | moderators | a page of reports, newest first |
+| `POST /api/reports/:id/close` | moderators | `acted` or `dismissed` |
+
+- The server only takes messages the reporter can see, and stores its **own copy** of the text, so a
+  report can't be made up and deleting the message doesn't undo it. For an encrypted chat it can't
+  read the message, so it keeps the reporter's text and marks it `verified: false`, until message
+  franking (§7.5).
+- Moderators see a report's messages and nothing else of the chat.
+- Deleting an account (§9.1) removes the reports about it and its moderator role, and takes its name
+  out of reports it made, closed, or has messages in.
+- Whoever runs the server picks moderators with `node dist/moderators.js add <username>`; there is no
+  way to become one through the API.
 
 ---
 

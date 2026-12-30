@@ -135,3 +135,22 @@ test('a revoked link stops working', async ({ browser }) => {
   await page.getByRole('link', { name: 'Go to your chats' }).click();
   await expect(page.locator('.side-head')).toBeVisible();
 });
+
+test('on an Android phone the link can go to the app', async ({ browser }) => {
+  const me = await withGroup(browser, 'pam', 'Phone tree');
+  const link = await makeLink(me.page);
+  const app = `io.github.parth2500.huginn://join?link=${encodeURIComponent(link)}`;
+  const phone = await browser.newContext({
+    userAgent: 'Mozilla/5.0 (Linux; Android 16; K) AppleWebKit/537.36 Chrome/140.0.0.0 Mobile Safari/537.36',
+  });
+  const page = await phone.newPage();
+  // Before signing in here too: the app may be signed in already.
+  await page.goto(link);
+  await expect(page.getByRole('link', { name: 'Open in the Huginn app' })).toHaveAttribute('href', app);
+  await page.getByLabel('Email').fill(`${me.username}@e2e.test`);
+  await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
+  await button(page, 'Sign in').click();
+  // Already a member: nothing to join.
+  await expect(button(page, 'Open group')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open in the Huginn app' })).toHaveCount(0);
+});

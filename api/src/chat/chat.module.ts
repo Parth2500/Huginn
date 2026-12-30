@@ -28,6 +28,7 @@ import { Message } from './entities/message.entity';
 import { WatermarkLog } from './entities/watermark-log.entity';
 import { UserUpdate } from './entities/user-update.entity';
 import { MessagesService } from './messages.service';
+import { ReactionsService } from './reactions.service';
 import { MlsService } from './mls.service';
 import { UpdatesService } from './updates.service';
 
@@ -65,8 +66,10 @@ import { UpdatesService } from './updates.service';
     GroupsService,
     InvitesService,
     MessagesService,
+    ReactionsService,
     MlsService,
     UpdatesService,
   ],
+  exports: [CallsService, ChatsService, GroupsService, UpdatesService],
 })
 export class ChatModule {}

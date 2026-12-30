@@ -240,8 +240,9 @@ divider.
   and ⋯. The ⋯ menu has:
   - *Reply*, *Copy text*, *Edit* (own, within 15 minutes), *Info* (own)
   - *Forward* (Phase 4), *Select*, *Pin* (Phase 4)
-  - *Delete…*
-- **Phone:** long-press selects the message and shows an action sheet with the same items.
+  - *Report…* (other people's messages), *Delete…*
+- **Phone:** long-press selects the message and shows an action sheet with the same items. On the web
+  it's a bar at the bottom, icon over label.
   Swipe right to reply, with a haptic tick.
 - **Delete dialog:**
 
@@ -390,6 +391,9 @@ Delete message?
   Group info at the list.
 - The link's own page shows the group's photo, name and member count, then **Join group** or
   **Ask to join**.
+- On Android, *Invite links* in Group info ("2 waiting" beside it) opens a page of its own, with the
+  form in a bottom tray. A link opens as a tray too, with the same card.
+- On an Android phone the link's page and the sign-in before it offer **Open in the Huginn app**.
 
 ### 4.6 Leave group (owner)
 

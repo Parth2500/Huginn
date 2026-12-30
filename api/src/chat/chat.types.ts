@@ -40,6 +40,12 @@ export type SystemEvent = {
     }
 );
 
+/** One emoji on a message and who chose it, in the order they did. */
+export interface ReactionDto {
+  emoji: string;
+  userIds: number[];
+}
+
 export interface MessageDto {
   id: number;
   chatId: number;
@@ -62,6 +68,8 @@ export interface MessageDto {
   deleted: boolean;
   /** Who deleted it for everyone: the sender, or a group admin. */
   deletedById: number | null;
+  /** The emoji first used comes first. Empty once deleted for everyone. */
+  reactions: ReactionDto[];
 }
 
 export interface MemberDto extends IPublicUser {
@@ -200,6 +208,11 @@ export type UpdatePayload =
   | { type: 'message.edited'; data: { message: MessageDto } }
   /** Deleted for everyone: the message comes again as a tombstone (no text). */
   | { type: 'message.deleted'; data: { message: MessageDto } }
+  /** All of a message's reactions, after one was added, changed or taken away. */
+  | {
+      type: 'message.reactions';
+      data: { chatId: number; messageId: number; reactions: ReactionDto[] };
+    }
   /** Deleted for me: only your own devices hear it. */
   | { type: 'message.hidden'; data: { chatId: number; messageIds: number[] } }
   /** These devices of yours were added to an encrypted chat: get the welcome (`mls.welcomes`). */

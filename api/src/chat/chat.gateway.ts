@@ -20,7 +20,10 @@ import {
   IUser,
   toPublicUser,
 } from 'src/user/entities/user.interface';
-import { UserEventsService } from 'src/user/services/user-events.service';
+import {
+  AccountDeleted,
+  UserEventsService,
+} from 'src/user/services/user-events.service';
 import {
   IUserService,
   UserToken,
@@ -38,6 +41,7 @@ import { ChatPreferences, ChatRuleError, ChatsService } from './chats.service';
 import { GroupChange, GroupsService } from './groups.service';
 import { MessageContent, MessagesService } from './messages.service';
 import { encryptionEnabled, MlsService } from './mls.service';
+import { ReactionsService } from './reactions.service';
 import {
   mayDisturb,
   Notice,
@@ -122,6 +126,7 @@ export class ChatGateway
     private readonly devices: DeviceSender,
     private readonly groups: GroupsService,
     private readonly calls: CallsService,
+    private readonly reactions: ReactionsService,
     private readonly metrics: MetricsService,
     private readonly mls: MlsService,
     private readonly limiter: RateLimiter,
@@ -132,6 +137,9 @@ export class ChatGateway
     this.subscriptions.push(
       this.userEvents.profileUpdated.subscribe(
         (user) => void this.onProfileUpdated(user),
+      ),
+      this.userEvents.accountDeleted.subscribe(
+        (gone) => void this.onAccountDeleted(gone),
       ),
       this.sessions.ended.subscribe((sessionId) => this.endSession(sessionId)),
       this.groups.changed.subscribe(
@@ -319,10 +327,14 @@ export class ChatGateway
 
   /** Whether `viewer` may see `target`'s online status and last seen, and what it is. */
   private async presenceOf(viewerId: number, targetId: number) {
-    if (
-      viewerId === targetId ||
-      !(await this.chats.presenceAudience(targetId)).includes(viewerId)
-    ) {
+    const audience =
+      viewerId === targetId
+        ? []
+        : await this.chats.presenceAudience(
+            targetId,
+            await this.chats.contactIds(targetId, [viewerId]),
+          );
+    if (audience.length === 0) {
       return {};
     }
     const online = (await this.onlineAmong([targetId])).length > 0;
@@ -357,7 +369,12 @@ export class ChatGateway
       }
       await socket.join(ids.map(watchChannel));
       // Who may see you is who you may see.
-      const audience = new Set(await this.chats.presenceAudience(user.Id));
+      const audience = new Set(
+        await this.chats.presenceAudience(
+          user.Id,
+          await this.chats.contactIds(user.Id, ids),
+        ),
+      );
       const shown = ids.filter((id) => audience.has(id));
       const lastSeen = await this.chats.lastSeenAmong(shown);
       const online = new Set(await this.onlineAmong(shown));
@@ -648,6 +665,9 @@ export class ChatGateway
         throw new ChatRuleError("That person couldn't be found.");
       }
       const direct = await this.chats.findDirect(user.Id, other.Id);
+      if (other.deletedAt && !direct) {
+        throw new ChatRuleError("That person couldn't be found.");
+      }
       const [partner] = await this.chats.withPhotoPrivacy(
         [toPublicUser(other)],
         user.Id,
@@ -935,6 +955,11 @@ export class ChatGateway
     );
   }
 
+  @SubscribeMessage('mls.groups')
+  onMlsGroups(socket: Socket) {
+    return this.handle(socket, (user) => this.mls.groups(user.Id));
+  }
+
   @SubscribeMessage('mls.welcomes')
   onMlsWelcomes(socket: Socket) {
     return this.handle(socket, () =>
@@ -964,6 +989,23 @@ export class ChatGateway
       );
       this.publish(updates);
       return { message };
+    });
+  }
+
+  /** Your reaction to a message: one emoji, or `null` to take it away. */
+  @SubscribeMessage('message.react')
+  onMessageReact(
+    socket: Socket,
+    request: { messageId?: unknown; emoji?: unknown },
+  ) {
+    return this.handle(socket, async (user) => {
+      const { updates } = await this.reactions.react(
+        user.Id,
+        Number(request?.messageId),
+        request?.emoji,
+      );
+      this.publish(updates);
+      return {};
     });
   }
 
@@ -1456,6 +1498,13 @@ export class ChatGateway
     const [shown] = await this.chats.withPhotoPrivacy([user]);
     this.toUsers(contacts).emit('userUpdated', shown);
     this.toUsers([user.Id]).emit('userUpdated', user);
+  }
+
+  /** Open apps rename the person to "Deleted account" and stop showing them online. */
+  private async onAccountDeleted({ user, audience, updates }: AccountDeleted) {
+    this.publish(updates as Addressed[]);
+    this.toUsers(audience).emit('userUpdated', user);
+    await this.tellPresence(audience, { userId: user.Id, online: false });
   }
 
   private async openChannel(socket: Socket, chatId: number) {

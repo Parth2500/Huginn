@@ -13,6 +13,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
+import io.github.parth2500.huginn.core.partnerOf
 import io.github.parth2500.huginn.core.groupFallbackUrl
 import io.github.parth2500.huginn.core.groupPictureUrl
 import io.github.parth2500.huginn.core.sameRun
@@ -64,6 +65,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.activity.compose.BackHandler
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.mutableIntStateOf
@@ -90,6 +92,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
@@ -140,7 +143,10 @@ import io.github.parth2500.huginn.core.Tick
 import io.github.parth2500.huginn.core.chatTitle
 import io.github.parth2500.huginn.core.clockTime
 import io.github.parth2500.huginn.core.ChatChange
+import io.github.parth2500.huginn.core.canReact
 import io.github.parth2500.huginn.core.isMuted
+import io.github.parth2500.huginn.core.myReaction
+import io.github.parth2500.huginn.core.joinRequestsText
 import io.github.parth2500.huginn.core.composerNotice
 import io.github.parth2500.huginn.core.dayLabel
 import io.github.parth2500.huginn.core.personName
@@ -166,7 +172,7 @@ private val ReadTick = Color(0xFF22D3EE)
 /** docs/mockups/pages/Chat.html, with what works today. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: Long, onInfo: (Chat) -> Unit, onBack: () -> Unit) {
+fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: Long, onInfo: (Chat) -> Unit, onRequests: () -> Unit, onBack: () -> Unit) {
     val meId = session.userId
     val chat by remember(chatId) { store.chats().map { all -> all.find { it.id == chatId } } }.collectAsState(null)
     val stored by remember(chatId) { store.messages(chatId) }.collectAsState(null)
@@ -185,6 +191,9 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
     var infoFor by remember(chatId) { mutableStateOf<Message?>(null) }
     var actionsFor by remember(chatId) { mutableStateOf<Message?>(null) }
     var deleting by remember(chatId) { mutableStateOf<Message?>(null) }
+    // The messages the emoji picker and the list of who reacted are open for.
+    var reactingTo by remember(chatId) { mutableStateOf<Long?>(null) }
+    var reactionsOf by remember(chatId) { mutableStateOf<Long?>(null) }
     var blocking by remember(chatId) { mutableStateOf(false) }
     val withMic = rememberWithMic()
     var attaching by remember(chatId) { mutableStateOf(false) }
@@ -222,6 +231,7 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
         Toast.makeText(context, text, Toast.LENGTH_LONG).show()
     }
     fun find(id: Long?) = stored?.filterIsInstance<Stored.Sent>()?.find { it.message.id == id }?.message
+    fun react(messageId: Long, emoji: String?) { scope.launch { report(engine.react(messageId, emoji)) } }
 
     LaunchedEffect(chat == null) {
         chat?.let { if (arrival == null && it.unreadCount > 0) arrival = it.me.lastReadMessageId to it.unreadCount }
@@ -265,6 +275,13 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
             },
         )
         StatusStrip(status)
+        joinRequestsText(chat?.joinRequests)?.let {
+            Text(
+                it, Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primaryContainer)
+                    .clickable(role = Role.Button, onClickLabel = "Review", onClick = onRequests).padding(horizontal = 16.dp, vertical = 14.dp),
+                color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+            )
+        }
         if (encryptNew && chat != null && chat?.mls == null) {
             Text(
                 "Not encrypted", Modifier.fillMaxWidth().padding(vertical = 4.dp), textAlign = TextAlign.Center,
@@ -287,7 +304,7 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
                     val covered = searching && listing && query != null
                     Box(if (covered) Modifier.clearAndSetSemantics { } else Modifier) {
                         CompositionLocalProvider(LocalSearch provides query.takeIf { searching }) {
-                            Messages(current, list, meId, engine, hasOlder && status == Status.ONLINE, arrival, focus, selected.orEmpty()) { message ->
+                            Messages(current, list, meId, engine, hasOlder && status == Status.ONLINE, arrival, focus, selected.orEmpty(), { reactionsOf = it.id }) { message ->
                                 selected?.let { now -> selected = if (message.id in now) now - message.id else now + message.id } ?: run { actionsFor = message }
                             }
                         }
@@ -383,7 +400,7 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
                 Entry("Mute notifications", R.drawable.ic_muted, inset = 24.dp) { options = false; muteMenu = true }
             }
             Entry("Clear chat", R.drawable.ic_close, inset = 24.dp) { options = false; clearing = true }
-            if (current.kind == "direct" && current.me.status != "request") {
+            if (partnerOf(current, meId)?.deleted == false && current.me.status != "request") {
                 Entry(if (current.me.blocked) "Unblock" else "Block", R.drawable.ic_close, danger = !current.me.blocked, inset = 24.dp) {
                     options = false
                     val other = current.members.find { it.id != meId }
@@ -397,28 +414,45 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
     }
     val picked = actionsFor
     if (current != null && picked != null) {
-        ModalBottomSheet(onDismissRequest = { actionsFor = null }) {
-            @Composable
-            fun action(label: String, onClick: () -> Unit) = ListItem(
-                headlineContent = { Text(label) },
-                modifier = Modifier.clickable(role = Role.Button) { actionsFor = null; onClick() },
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-            )
-            if (!picked.deleted) {
-                if (composerNotice(current) == null) action("Reply") { editing = null; replyingTo = picked.id }
-                if (picked.ciphertext == null) action("Copy text") {
-                    context.getSystemService(ClipboardManager::class.java)
-                        .setPrimaryClip(ClipData.newPlainText("Message", picked.text.orEmpty()))
+        // Opens in full, and scrolls when the phone is sideways, so Delete is never cut off.
+        ModalBottomSheet({ actionsFor = null }, sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))) {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                @Composable
+                fun action(label: String, onClick: () -> Unit) = ListItem(
+                    headlineContent = { Text(label) },
+                    modifier = Modifier.clickable(role = Role.Button) { actionsFor = null; onClick() },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                )
+                if (canReact(current, picked)) {
+                    val mine = myReaction(find(picked.id) ?: picked, meId)
+                    QuickReactionBar(mine, { actionsFor = null; react(picked.id, it) }) { actionsFor = null; reactingTo = picked.id }
                 }
-                if (canEdit(picked, meId)) {
-                    action("Edit") { replyingTo = null; editText = picked.text.orEmpty(); editing = picked.id }
+                if (!picked.deleted) {
+                    if (composerNotice(current) == null) action("Reply") { editing = null; replyingTo = picked.id }
+                    if (picked.ciphertext == null) action("Copy text") {
+                        context.getSystemService(ClipboardManager::class.java)
+                            .setPrimaryClip(ClipData.newPlainText("Message", picked.text.orEmpty()))
+                    }
+                    if (canEdit(picked, meId)) {
+                        action("Edit") { replyingTo = null; editText = picked.text.orEmpty(); editing = picked.id }
+                    }
                 }
+                if (!picked.deleted && picked.ciphertext == null) action("Forward") { forwarding = picked }
+                if (picked.sender?.id == meId && current.kind != "self") action("Info") { infoFor = picked }
+                action("Delete") { deleting = picked }
+                Spacer(Modifier.height(16.dp))
             }
-            if (!picked.deleted && picked.ciphertext == null) action("Forward") { forwarding = picked }
-            if (picked.sender?.id == meId && current.kind != "self") action("Info") { infoFor = picked }
-            action("Delete") { deleting = picked }
-            Spacer(Modifier.height(16.dp))
         }
+    }
+    find(reactingTo)?.takeIf { current != null && canReact(current, it) }?.let { message ->
+        EmojiPicker(myReaction(message, meId), { reactingTo = null }) { reactingTo = null; react(message.id, it) }
+    }
+    val reacted = find(reactionsOf)?.takeIf { it.reactions.isNotEmpty() }
+    // The last reaction went: don't open again when the next one comes.
+    LaunchedEffect(reacted == null) { if (reacted == null) reactionsOf = null }
+    if (current != null && reacted != null) {
+        val remove = { reactionsOf = null; react(reacted.id, null) }
+        ReactionsSheet(current, reacted, session, { reactionsOf = null }, remove.takeIf { canReact(current, reacted) })
     }
     if (current != null && blocking) {
         val name = chatTitle(current, meId)
@@ -514,6 +548,7 @@ private fun Header(
         if (chat == null) return@Row
         val title = chatTitle(chat, meId)
         val partner = chat.members.find { it.id != meId }
+        val gone = partnerOf(chat, meId)?.deleted == true
         Row(
             Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
                 .clickable(enabled = chat.kind != "self", onClickLabel = "Details") { onInfo(chat) }.padding(vertical = 4.dp, horizontal = 4.dp),
@@ -538,17 +573,17 @@ private fun Header(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (typing) {
                         TypingDots(colors.primary)
-                    } else if (chat.kind != "self") {
+                    } else if (chat.kind != "self" && !gone) {
                         val dot = if (here) OnlineGreen else colors.outline
                         Box(Modifier.padding(end = 2.dp).size(8.dp).background(dot, CircleShape))
                     }
-                    status?.let {
+                    status?.takeIf { it.isNotEmpty() }?.let {
                         Text(it, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
         }
-        if (chat.kind != "self") {
+        if (chat.kind != "self" && !gone) {
             IconButton(onClick = onCall) { Icon(painterResource(R.drawable.ic_call), "Call") }
         }
         IconButton(onClick = onOptions) { Icon(painterResource(R.drawable.ic_more), "Chat options") }
@@ -557,7 +592,8 @@ private fun Header(
 
 @Composable
 private fun Messages(
-    chat: Chat, list: List<Stored>, meId: Long, engine: SyncEngine, showOlder: Boolean, unread: Pair<Long, Int>?, focus: Long?, marked: Set<Long>, onActions: (Message) -> Unit,
+    chat: Chat, list: List<Stored>, meId: Long, engine: SyncEngine, showOlder: Boolean, unread: Pair<Long, Int>?, focus: Long?, marked: Set<Long>,
+    onReactions: (Message) -> Unit, onActions: (Message) -> Unit,
 ) {
     val state = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -655,6 +691,9 @@ private fun Messages(
                                     }
                                 },
                             ) { onActions(item.message) }
+                            if (item.message.reactions.isNotEmpty()) {
+                                ReactionChips(item.message.reactions, meId, item.message.sender?.id == meId) { onReactions(item.message) }
+                            }
                         }
                     is Stored.Waiting -> Waiting(
                         item, first, last,

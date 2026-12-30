@@ -9,6 +9,26 @@ export function plainText(text: string): string {
   return richText.transform(text).map((part) => part.text).join('');
 }
 
+export const UNREADABLE = "Couldn't decrypt this message";
+
+/** An encrypted message this browser has no words for. */
+export const isUnreadable = (message: Pick<ChatMessage, 'ciphertext'>) => message.ciphertext != null;
+
+/**
+ * `message`, with the words this device already shows for it if it came without. An answer from the
+ * server can overtake the update that decrypts what's in it.
+ */
+export function keepWords(message: ChatMessage, known: ChatMessage | null | undefined): ChatMessage {
+  return known?.id === message.id && isUnreadable(message) && !message.deleted && known.text !== null
+    ? { ...message, text: known.text, replyTo: known.replyTo, ciphertext: null }
+    : message;
+}
+
+/** What a message says, on one line and without formatting markers. */
+export function messageWords(message: Pick<ChatMessage, 'text' | 'ciphertext'>): string {
+  return isUnreadable(message) ? UNREADABLE : plainText(message.text ?? '');
+}
+
 /** The other person in a direct chat, or undefined for a group. */
 export function chatPartner(chat: OpenChat | undefined | null, me: IUser): IUser | undefined {
   if (!chat || chat.kind !== 'direct') {
@@ -22,7 +42,7 @@ export function contacts(chats: Chat[], me: IUser): IUser[] {
   const found = new Map<number, IUser>();
   for (const chat of chats) {
     for (const user of chat.members) {
-      if (user.Id !== undefined && user.Id !== me.Id) {
+      if (user.Id !== undefined && user.Id !== me.Id && !user.deleted) {
         found.set(user.Id, user);
       }
     }
@@ -66,12 +86,17 @@ export function withUpdatedSender(message: ChatMessage, user: IUser): ChatMessag
 /** How much of a quoted message a reply carries (as on the server). */
 const EXCERPT_LENGTH = 140;
 
-/** `message` after `changed` was edited or deleted: itself, a reply quoting it, or neither. */
+/**
+ * `message` after `changed` was edited or deleted: itself, a reply quoting it, or neither. This
+ * version goes to everyone alike, so what only you may see, such as a reaction someone who blocked
+ * you doesn't know of, comes from the copy held here.
+ */
 export function requoted(message: ChatMessage, changed: ChatMessage): ChatMessage {
   if (message.id === changed.id) {
-    return changed;
+    return changed.deleted ? changed : { ...message, ...changed, reactions: message.reactions };
   }
-  return message.replyTo?.id === changed.id
+  // Words that can't be decrypted leave the quote as its sender wrote it.
+  return message.replyTo?.id === changed.id && (changed.deleted || !isUnreadable(changed))
     ? {
         ...message,
         replyTo: { ...message.replyTo, excerpt: changed.deleted ? null : (changed.text ?? '').slice(0, EXCERPT_LENGTH) },
@@ -195,6 +220,9 @@ export function byListOrder(a: Chat, b: Chat): number {
 
 /** Why you can't write here, or null when you can. Mirrors the server's rules. */
 export function composerNotice(chat: OpenChat): string | null {
+  if (chat.kind === 'direct' && (chat.members as IUser[]).some((m) => m.deleted)) {
+    return 'This person deleted their account.';
+  }
   if (chat.id === undefined || chat.kind !== 'group') {
     return null;
   }

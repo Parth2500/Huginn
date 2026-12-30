@@ -449,9 +449,15 @@ Quiet, solid and compact.
 - A right drawer like the profile drawer (360px, Float shadow over the Scrim): your message as an own bubble with its full date, then "Read by N of M" (avatar, name, time), "Delivered to" and "Waiting". Readers who don't share receipts are counted in a muted line, never named. A direct chat shows just Delivered and Read with their times. Esc or the scrim closes it and focus returns.
 
 ### Message Actions
-- **Hover pill (pointer devices):** beside the bubble, two 28px surface circles with the Rest lift: Reply and ⋯. ⋯ opens a floating menu (180px, Float shadow, 36px rows with 16px icons): Reply, Copy text, Edit (yours, within 15 minutes), Select, then Delete… in danger ink under a divider. On touch screens the pill is hidden; a long-press selects, and the bar offers Reply and Edit for one message.
+- **Hover pill (pointer devices):** beside the bubble, 28px surface circles with the Rest lift: React, Reply and ⋯. ⋯ opens a floating menu (180px, Float shadow, 36px rows with 16px icons): Reply, Copy text, Edit (yours, within 15 minutes), Select, then Delete… in danger ink under a divider. On touch screens the pill is hidden; a long-press selects, and the bar offers Reply and Edit for one message.
 - **Quote:** inside the bubble above the text, a 3px bar in the quoted person's tone (on own bubbles, on-accent-2) over an 8% current-colour wash: their name (12px 700) and one line of their words (13px). Tapping it scrolls to the original, loading older pages if needed, and rings that bubble in 35% indigo that fades over 600ms.
 - **Composer strip:** "Replying to Maya · …" or "Editing message · Esc to cancel", on the raised surface with a 3px indigo bar and a dismiss button. While editing, the send button shows a check. "edited" sits in italics before the time.
+
+### Reactions
+- **Quick bar:** a pill (surface, hairline, Float shadow) 4px above the row, on the bubble's side: six 36px emoji and a plus. Yours has an indigo ring on Indigo Wash, and choosing it again takes it away. It opens from the smile button that leads the hover pill. On touch screens it sits above the selection bar while one message is selected, with 44px targets.
+- **Chips:** 26px pills under the bubble (32px on touch), an emoji and, from two up, a count. Yours has an indigo border on Indigo Wash. A chip opens the list of who reacted (you first, with Remove), in a 360px modal.
+- **Picker:** a 360px modal, or a bottom sheet on phones, with a search field over named groups in 40px cells. The search has focus, except on touch screens, where the keyboard would cover the emoji.
+- **Android:** the quick bar leads the long-press sheet, in 48dp targets. The picker and the list of who reacted are bottom sheets, and chips are 32dp.
 
 ### System Lines
 - "You created the group “Launch crew”": centred, 12.5px muted text on a pill of 70% surface, never a bubble, no avatar or tick. They break bubble runs, never count as unread and can't be selected, replied to or deleted.
@@ -505,6 +511,7 @@ Quiet, solid and compact.
 - A native modal dialog: at most 400px wide, 24px padding, 16px radius, hairline, Float shadow, over the Scrim. It rises 6px and fades in over 200ms.
 - An 18px 650-weight title that names the result ("Delete chat with Sam Rivera?"), one muted sentence of consequence, then Cancel (secondary) and the action (danger) right-aligned, 8px apart. Below 480px wide the buttons stack, action on top, at 44px.
 - Cancel has focus first, Esc and a click on the scrim cancel, and focus goes back to where it was (or to the list, when the row is gone).
+- **With proof (Delete my account):** a labelled field sits between the sentence and the actions and has focus first instead. Enter submits it, a refusal shows as the field's error line, and while the action runs its label reads "Deleting…" and nothing can be pressed.
 
 ### Chips
 - **Style:** 32px pill, raised surface, 1px hairline, 14px 500 text, with an xs avatar leading.

@@ -1,6 +1,6 @@
 <ng-template #words let-chunks>@for (chunk of chunks; track $index) {@if (chunk.hit) {<mark>{{ chunk.text }}</mark>} @else {{{ chunk.text }}}}</ng-template>
 <div class="msg" [class.own]="own()" [class.first]="first()" [class.last]="last()" [class.fresh]="fresh()"
-  [class.flash]="flash()" [class.found]="found()" [class.menu-open]="menuOpen()"
+  [class.flash]="flash()" [class.found]="found()" [class.menu-open]="menuOpen() || reacting()"
   [class.pending]="status() === 'pending' || status() === 'stalled'" [class.selecting]="selecting()" [class.picked]="picked()"
   (click)="onClick($event)" (pointerdown)="pressStart($event)" (pointerup)="pressEnd()" (pointercancel)="pressEnd()"
   (pointermove)="pressEnd()">
@@ -31,7 +31,7 @@
         <span class="quote-text">{{ quoteText() }}</span>
       </button>
     }
-    <p class="text"><span class="visually-hidden">{{ own() ? 'You' : (message().sender | displayName) }}: </span>@if (message().deleted) {<em class="deleted">{{ tombstone() }}</em>} @else {@for (part of parts(); track $index) {@switch (part.style) {@case ('bold') {<b><ng-container [ngTemplateOutlet]="words" [ngTemplateOutletContext]="{ $implicit: part.chunks }" /></b>} @case ('italic') {<i><ng-container [ngTemplateOutlet]="words" [ngTemplateOutletContext]="{ $implicit: part.chunks }" /></i>} @case ('strike') {<s><ng-container [ngTemplateOutlet]="words" [ngTemplateOutletContext]="{ $implicit: part.chunks }" /></s>} @case ('code') {<code><ng-container [ngTemplateOutlet]="words" [ngTemplateOutletContext]="{ $implicit: part.chunks }" /></code>} @default {@if (part.href) {<a [href]="part.href" target="_blank" rel="noopener noreferrer"><ng-container [ngTemplateOutlet]="words" [ngTemplateOutletContext]="{ $implicit: part.chunks }" /></a>} @else {<ng-container [ngTemplateOutlet]="words" [ngTemplateOutletContext]="{ $implicit: part.chunks }" />}}}}}<span class="meta">
+    <p class="text"><span class="visually-hidden">{{ own() ? 'You' : (message().sender | displayName) }}: </span>@if (message().deleted) {<em class="deleted">{{ tombstone() }}</em>} @else if (unreadable()) {<em class="deleted">{{ unreadableText }}</em>} @else {@for (part of parts(); track $index) {@switch (part.style) {@case ('bold') {<b><ng-container [ngTemplateOutlet]="words" [ngTemplateOutletContext]="{ $implicit: part.chunks }" /></b>} @case ('italic') {<i><ng-container [ngTemplateOutlet]="words" [ngTemplateOutletContext]="{ $implicit: part.chunks }" /></i>} @case ('strike') {<s><ng-container [ngTemplateOutlet]="words" [ngTemplateOutletContext]="{ $implicit: part.chunks }" /></s>} @case ('code') {<code><ng-container [ngTemplateOutlet]="words" [ngTemplateOutletContext]="{ $implicit: part.chunks }" /></code>} @default {@if (part.href) {<a [href]="part.href" target="_blank" rel="noopener noreferrer"><ng-container [ngTemplateOutlet]="words" [ngTemplateOutletContext]="{ $implicit: part.chunks }" /></a>} @else {<ng-container [ngTemplateOutlet]="words" [ngTemplateOutletContext]="{ $implicit: part.chunks }" />}}}}}<span class="meta">
     @if (message().editedAt && !message().deleted) {
       <span class="edited">edited</span>
     }
@@ -72,12 +72,18 @@
 </div>
 @if (actions()) {
   <div class="actions">
+    @if (canReact()) {
+      <button #reactButton type="button" class="act react" (click)="toggleReacting()" [attr.aria-expanded]="reacting()"
+        aria-label="React" title="React">
+        <app-icon name="smile" />
+      </button>
+    }
     @if (canReply()) {
       <button type="button" class="act" (click)="reply.emit()" aria-label="Reply" title="Reply">
         <app-icon name="reply" />
       </button>
     }
-    <button type="button" class="act more" (click)="menuOpen.set(!menuOpen())" aria-haspopup="menu"
+    <button type="button" class="act more" (click)="reacting.set(false); menuOpen.set(!menuOpen())" aria-haspopup="menu"
       [attr.aria-expanded]="menuOpen()" aria-label="More actions" title="More">
       <app-icon name="more-horizontal" />
     </button>
@@ -97,12 +103,23 @@
         }
         <button type="button" role="menuitem" (click)="choose('select')"><app-icon name="list-checks" />Select</button>
         <div class="divider" role="separator"></div>
+        @if (canReport()) {
+          <button type="button" role="menuitem" class="danger" (click)="choose('report')"><app-icon name="flag" />Report…</button>
+        }
         <button type="button" role="menuitem" class="danger" (click)="choose('remove')"><app-icon name="trash" />Delete…</button>
       </div>
     }
   </div>
 }
+@if (reacting()) {
+  <app-reaction-bar #bar class="react-pop" [mine]="mine()" (choose)="react.emit($event); closeReacting()"
+    (more)="moreReactions.emit(); closeReacting()" (keydown.escape)="$event.stopPropagation(); closeReacting()" />
+}
 </div>
+@if (!message().deleted && message().reactions?.length) {
+  <app-reaction-chips [class.own]="own()" [class.indent]="!own() && showSender()" [class.picking]="!own() && selecting()" [reactions]="message().reactions!" [meId]="meId()"
+    (open)="showReactions.emit()" />
+}
 @if (status() === 'failed') {
   <div class="failed-note" [class.own]="own()">
     @if (showWhy()) {

@@ -73,6 +73,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import io.github.parth2500.huginn.R
+import io.github.parth2500.huginn.core.contactChats
+import io.github.parth2500.huginn.core.partnerOf
 import io.github.parth2500.huginn.core.AuthClient
 import io.github.parth2500.huginn.core.ChatStore
 import io.github.parth2500.huginn.core.HuginnJson
@@ -240,9 +242,8 @@ internal fun People(
     val colors = MaterialTheme.colorScheme
     val contacts by remember(store) {
         store.chats().map { all ->
-            (visibleChats(all) + visibleChats(all, archived = true))
-                .filter { it.kind == "direct" }
-                .mapNotNull { chat -> chat.members.find { it.id != session.userId } }
+            contactChats(visibleChats(all) + visibleChats(all, archived = true), session.userId)
+                .mapNotNull { partnerOf(it, session.userId) }
         }
     }.collectAsState(emptyList())
     var found by remember { mutableStateOf<List<User>?>(emptyList()) }

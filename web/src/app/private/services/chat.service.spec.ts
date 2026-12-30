@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { Chat, ChatMessage, Update } from 'src/app/models/chat.interface';
 import { DevicePrefs } from 'src/app/core/device-prefs.service';
+import { Encryption } from '../encryption/encryption.service';
 import { ChatsStore } from '../state/chats.store';
 import { LocalDb } from '../state/local-db';
 import { MessagesStore } from '../state/messages.store';
@@ -40,6 +41,19 @@ class FakeSocket {
   requests = (event: string) => this.asked.filter((r) => r.event === event);
 }
 
+/** Encryption where nothing is encrypted. */
+const plainOnly = {
+  start: () => undefined,
+  stop: () => undefined,
+  prepare: async () => undefined,
+  revealUpdate: async (update: Update) => update,
+  reveal: async (messages: ChatMessage[]) => messages,
+  revealChats: async (chats: Chat[]) => chats,
+  recoverFrom: async () => null,
+  startedAt: async () => undefined,
+  encryptNew: () => false,
+};
+
 const settled = () => new Promise((done) => setTimeout(done));
 
 describe('ChatService: keeping up with the server', () => {
@@ -61,11 +75,13 @@ describe('ChatService: keeping up with the server', () => {
       providers: [
         { provide: CustomSocketService, useValue: socket },
         { provide: LocalDb, useValue: db },
+        { provide: Encryption, useValue: plainOnly },
         { provide: DevicePrefs, useValue: { apply: () => undefined, clear: () => undefined } },
       ],
     });
     service = TestBed.inject(ChatService);
     await service.start({ Id: 1 });
+    service.connection.set('online');
   });
   afterEach(() => service.stop());
 
@@ -75,6 +91,7 @@ describe('ChatService: keeping up with the server', () => {
 
   it('stops asking when the connection drops while it catches up', async () => {
     socket.hear('update', arrives(13, message(53, 2))); // 11 and 12 are missing
+    await settled();
     const request = vi.spyOn(socket, 'request');
     // Without a limit, the old endless loop would hang this test instead of failing it.
     request.mockImplementation(async () => {
@@ -91,6 +108,7 @@ describe('ChatService: keeping up with the server', () => {
 
   it('sends what was written while it caught up', async () => {
     socket.hear('update', arrives(12, message(52, 2)));
+    await settled();
     service.send({ chatId: 9 }, 'meanwhile');
     await settled();
     expect(socket.requests('message.send')).toEqual([]);
@@ -103,9 +121,11 @@ describe('ChatService: keeping up with the server', () => {
   it('shows a sent message once when its update beats the acknowledgement', async () => {
     const outbox = TestBed.inject(OutboxStore);
     service.send({ chatId: 9 }, 'hello');
+    await settled();
     const [{ data, answer }] = socket.requests('message.send');
     const stored = message(51, 1, { clientMessageId: data.clientMessageId });
     socket.hear('update', arrives(11, stored));
+    await settled();
     expect(outbox.entries()).toEqual([]);
     answer({ ok: true, message: stored, chatId: 9 });
     await settled();
@@ -113,23 +133,27 @@ describe('ChatService: keeping up with the server', () => {
     expect(TestBed.inject(ChatsStore).get(9)?.lastMessage?.id).toBe(51);
   });
 
-  it('does not count lines like "Maya added Bob" as unread', () => {
+  it('does not count lines like "Maya added Bob" as unread', async () => {
     socket.hear('update', arrives(11, message(51, 2, { sender: null, kind: 'system' })));
+    await settled();
     expect(TestBed.inject(ChatsStore).get(9)).toMatchObject({ unreadCount: 0, lastMessage: { id: 51 } });
     socket.hear('update', arrives(12, message(52, 2)));
+    await settled();
     expect(TestBed.inject(ChatsStore).get(9)?.unreadCount).toBe(1);
   });
 
   it('lets go of unsent messages to a group that was deleted', async () => {
     service.send({ chatId: 9 }, 'too late');
+    await settled();
     socket.requests('message.send')[0].answer({ ok: false, error: "You're not a member of that chat.", code: 'refused' });
     await settled();
     expect(TestBed.inject(OutboxStore).entries().length).toBe(1);
     socket.hear('update', { seq: 11, type: 'chat.removed', data: { chatId: 9 } });
+    await settled();
     expect(TestBed.inject(OutboxStore).entries()).toEqual([]);
   });
 
-  it('takes the text of a deleted message out of the replies that quote it', () => {
+  it('takes the text of a deleted message out of the replies that quote it', async () => {
     const messages = TestBed.inject(MessagesStore);
     const quote = { id: 51, senderId: 2, excerpt: 'message 51' };
     messages.applyLatest(9, [message(51, 2), message(52, 1, { replyTo: quote })], false);
@@ -138,6 +162,57 @@ describe('ChatService: keeping up with the server', () => {
       type: 'message.deleted',
       data: { message: message(51, 2, { text: null, deleted: true }) },
     });
+    await settled();
     expect(messages.history(9)?.messages.map((m) => m.replyTo?.excerpt)).toEqual([undefined, null]);
+  });
+});
+
+describe('ChatService: editing', () => {
+  const sent: { event: string; data: object }[] = [];
+  const message = { id: 5, chatId: 9, text: 'tpyo' } as ChatMessage;
+  let known: Chat | undefined;
+  let service: ChatService;
+
+  beforeEach(() => {
+    sent.length = 0;
+    TestBed.configureTestingModule({
+      providers: [
+        {
+          provide: CustomSocketService,
+          useValue: {
+            on: () => undefined,
+            ioSocket: { on: () => undefined, io: { on: () => undefined } },
+            request: async (event: string, data: object) => {
+              sent.push({ event, data });
+              return { ok: true, message };
+            },
+          },
+        },
+        {
+          provide: Encryption,
+          useValue: {
+            sealEdit: async () => ({ ciphertext: 'AAAA', epoch: 1 }),
+            reveal: async (messages: ChatMessage[]) => messages,
+          },
+        },
+        { provide: MessagesStore, useValue: { replace: () => undefined } },
+        { provide: ChatsStore, useValue: { get: () => known, applyChanged: () => undefined } },
+      ],
+    });
+    service = TestBed.inject(ChatService);
+  });
+
+  it('edits with plain words only where the chat is known to be plain', async () => {
+    known = undefined;
+    expect(await service.editMessage(message, 'typo')).toContain("Couldn't save");
+    expect(sent).toEqual([]);
+
+    known = { id: 9, mls: { groupId: 'g', epoch: 1 } } as Chat;
+    expect(await service.editMessage(message, 'typo')).toBeNull();
+    expect(sent.pop()).toEqual({ event: 'message.edit', data: { messageId: 5, ciphertext: 'AAAA', epoch: 1 } });
+
+    known = { id: 9, mls: null } as Chat;
+    expect(await service.editMessage(message, 'typo')).toBeNull();
+    expect(sent.pop()).toEqual({ event: 'message.edit', data: { messageId: 5, text: 'typo' } });
   });
 });

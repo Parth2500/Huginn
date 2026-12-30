@@ -129,6 +129,55 @@ class SyncEngineTest {
         assertEquals(900L, store.lastSeq())
     }
 
+    @Test fun reactionsReplaceTheOnesStored() = engineTest { engine ->
+        cached(40, chat(1))
+        store.putMessages(listOf(message(5)))
+        transport.reply = { event, _ -> if (event == "sync") syncReply(40) else ok() }
+        engine.start()
+        transport.emit(ServerEvent.Hello(1, 40))
+        fun reactions(seq: Long, id: Long, vararg all: Reaction) = ServerEvent.Live(Update(seq, "message.reactions", json(
+            "chatId" to JsonPrimitive(1), "messageId" to JsonPrimitive(id), "reactions" to all.toList().element(),
+        )))
+        transport.emit(reactions(41, 5, Reaction("👍", listOf(7, 1)), Reaction("🎉", listOf(3))))
+        assertEquals(listOf(Reaction("👍", listOf(7, 1)), Reaction("🎉", listOf(3))), store.message(5)?.reactions)
+        assertEquals("m5", store.message(5)?.text)
+        transport.emit(reactions(42, 5))
+        assertEquals(emptyList<Reaction>(), store.message(5)?.reactions)
+        // One this phone doesn't have stays unknown, and the feed goes on.
+        transport.emit(reactions(43, 6, Reaction("👍", listOf(7))))
+        assertNull(store.message(6))
+        assertEquals(43L, store.lastSeq())
+    }
+
+    @Test fun anEditKeepsReactionsAndADeleteDropsThem() = engineTest { engine ->
+        // Only this phone's user can see this one, so the copy sent to everyone leaves it out.
+        val mine = message(5).copy(reactions = listOf(Reaction("👍", listOf(7))))
+        cached(40, chat(1).copy(lastMessage = mine))
+        store.putMessages(listOf(mine))
+        transport.reply = { event, _ -> if (event == "sync") syncReply(40) else ok() }
+        engine.start()
+        transport.emit(ServerEvent.Hello(1, 40))
+        fun changed(seq: Long, type: String, to: Message) = ServerEvent.Live(Update(seq, type, json("message" to to.element())))
+        transport.emit(changed(41, "message.edited", message(5).copy(text = "changed")))
+        for (kept in listOf(store.message(5), store.chat(1)?.lastMessage)) {
+            assertEquals("changed", kept?.text)
+            assertEquals(mine.reactions, kept?.reactions)
+        }
+        transport.emit(changed(42, "message.deleted", message(5).copy(deleted = true)))
+        for (gone in listOf(store.message(5), store.chat(1)?.lastMessage)) assertEquals(emptyList<Reaction>(), gone?.reactions)
+    }
+
+    @Test fun reactingSendsOneEmojiOrNull() = engineTest { engine ->
+        assertNull(engine.react(5, "👍"))
+        assertNull(engine.react(5, null))
+        assertEquals(
+            listOf(JsonPrimitive("👍"), JsonNull),
+            transport.sent("message.react").map { it.getValue("emoji") },
+        )
+        transport.reply = { _, _ -> Result.failure(Refused("You can't react to that message.", null)) }
+        assertEquals("You can't react to that message.", engine.react(5, "👍"))
+    }
+
     @Test fun aGapSyncsInsteadOfApplying() = engineTest { engine ->
         cached(41, chat(1))
         transport.reply = { event, _ -> if (event == "sync") syncReply(41) else ok() }

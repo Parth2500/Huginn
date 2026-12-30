@@ -6,6 +6,8 @@ dialog {
   background: var(--surface);
   color: var(--text);
   box-shadow: var(--shadow-2);
+  /* It inherits this from where it's declared, even in the top layer, and panels turn it off. */
+  pointer-events: auto;
 
   &[open] { animation: dialog-in 200ms var(--ease-out); }
   &::backdrop { background: var(--scrim); }

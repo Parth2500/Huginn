@@ -46,6 +46,13 @@
 
   .btn { flex: 0 1 160px; }
   .danger { color: var(--danger); }
+
+  /* Up to five in a row on a phone: icon over label, sharing the width. */
+  @media (max-width: 479px) {
+    gap: 4px;
+    padding-inline: 8px;
+    .btn { flex: 1 1 0; min-width: 0; height: 52px; flex-direction: column; gap: 4px; padding: 0 2px; font-size: 12px; }
+  }
 }
 
 .delete-scope {
@@ -105,6 +112,9 @@ img.avatar { object-fit: cover; }
 /* The composer writes in the size messages are read in. */
 textarea { font-size: var(--msg-text); }
 
+/* Quick reactions for the one selected message, over the selection bar. */
+.react-row { padding: 8px 8px 0; border-top: 1px solid var(--line); background: var(--surface); }
+.react-row + .select-bar { border-top: 0; }
 /* "2 people want to join", under the header, for the group's admins. */
 .join-bar {
   display: flex;

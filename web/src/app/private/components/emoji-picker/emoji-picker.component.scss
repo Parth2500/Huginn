@@ -1,0 +1,37 @@
+dialog {
+  width: min(360px, calc(100vw - 32px));
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-2);
+  &:focus { outline: none; }
+  &::backdrop { background: var(--scrim); }
+}
+
+/* A fixed height, so searching doesn't make the panel jump. */
+.groups { height: min(340px, 50dvh); margin-top: 8px; overflow-y: auto; }
+h3 { margin: 10px 0 4px; font-size: 13px; font-weight: 600; color: var(--text-2); }
+p { margin: 0; padding: 24px 0; color: var(--text-2); text-align: center; overflow-wrap: anywhere; }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(40px, 1fr)); }
+.grid button {
+  display: grid;
+  place-items: center;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-m);
+  background: none;
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+  &:hover { background: var(--surface-2); }
+  &[aria-pressed='true'] { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
+}
+
+/* On a phone it sits at the bottom, by the thumb. */
+@media (max-width: 767px) {
+  dialog { width: 100vw; max-width: none; margin: auto 0 0; border-radius: var(--radius-l) var(--radius-l) 0 0; padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+}

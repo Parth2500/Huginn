@@ -68,7 +68,7 @@ export class UpdatesService implements OnModuleInit, OnModuleDestroy {
     const result: unknown[] = await manager.query(
       `UPDATE "user" u SET "updateSeq" = u."updateSeq" + v.n
          FROM (VALUES ${values}) AS v(id, n)
-        WHERE u."Id" = v.id
+        WHERE u."Id" = v.id AND u."deletedAt" IS NULL
         RETURNING u."Id", u."updateSeq"`,
       [...counts].flat(),
     );
@@ -86,19 +86,37 @@ export class UpdatesService implements OnModuleInit, OnModuleDestroy {
     for (const { userId, payload } of entries) {
       const seq = next.get(userId);
       if (seq === undefined) {
-        continue; // user no longer exists
+        continue; // no such person, or they deleted their account
       }
       next.set(userId, seq + 1);
       addressed.push({ userId, update: { ...payload, seq } });
     }
-    await manager.insert(
-      UserUpdate,
-      addressed.map(({ userId, update }) => ({
-        userId,
-        seq: update.seq,
-        type: update.type,
-        data: update.data,
-      })),
+    // One message to a whole group is one payload: it goes to Postgres once, not once per person.
+    const unique: { type: string; json: string }[] = [];
+    const places = new Map<object, number>();
+    const order = addressed.map(({ update }) => {
+      let n = places.get(update.data);
+      if (n === undefined || unique[n - 1].type !== update.type) {
+        n = unique.push({
+          type: update.type,
+          json: JSON.stringify(update.data),
+        });
+        places.set(update.data, n);
+      }
+      return n;
+    });
+    await manager.query(
+      `INSERT INTO user_update ("userId", seq, type, data)
+       SELECT e."userId", e.seq, p.type, p.data
+         FROM unnest($1::int[], $2::int[], $3::int[]) AS e("userId", seq, n)
+         JOIN unnest($4::text[], $5::jsonb[]) WITH ORDINALITY AS p(type, data, n) ON p.n = e.n`,
+      [
+        addressed.map((a) => a.userId),
+        addressed.map((a) => a.update.seq),
+        order,
+        unique.map((p) => p.type),
+        unique.map((p) => p.json),
+      ],
     );
     return addressed;
   }
