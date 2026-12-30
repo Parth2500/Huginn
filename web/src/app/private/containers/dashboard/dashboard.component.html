@@ -28,10 +28,15 @@
             (pick)="openPerson($event)" />
         </section>
       }
-      @if (tab() === 'calls') {
-        <section class="people" aria-label="Calls">
-          <app-calls [chats]="chats()" [me]="user()" (openChat)="openGroup($event)" />
-        </section>
+      <!-- What the first screen doesn't show loads right after it, in the background. -->
+      @defer (when tab() === 'calls'; prefetch on idle) {
+        @if (tab() === 'calls') {
+          <section class="people" aria-label="Calls">
+            <app-calls [chats]="chats()" [me]="user()" (openChat)="openGroup($event)" />
+          </section>
+        }
+      } @error {
+        @if (tab() === 'calls') { <app-load-failed /> }
       }
       <app-notify-banner [hasChats]="chats().length > 0" />
       <app-chat-search [chats]="chats()" [me]="user()" [onlineIds]="onlineIds()" [connected]="connection() === 'online'"
@@ -59,13 +64,21 @@
       </footer>
     </aside>
     <main class="detail">
-      @if (settingsOpen()) {
-        <app-settings [me]="user()" [(section)]="settingsSection" (saved)="onProfileSaved($event)"
-          (close)="closeSettings()" (logout)="logout()" />
+      @defer (when settingsOpen(); prefetch on idle) {
+        @if (settingsOpen()) {
+          <app-settings [me]="user()" [(section)]="settingsSection" (saved)="onProfileSaved($event)"
+            (close)="closeSettings()" (logout)="logout()" />
+        }
+      } @error {
+        @if (settingsOpen()) { <app-load-failed /> }
       }
-      @if (creating() && !settingsOpen()) {
-        <app-create-room [me]="user()" [onlineIds]="onlineIds()" [contacts]="people()"
-          (created)="onCreated($event)" (cancel)="cancelCreate()" />
+      @defer (when creating(); prefetch on idle) {
+        @if (creating() && !settingsOpen()) {
+          <app-create-room #createRoom [me]="user()" [onlineIds]="onlineIds()" [contacts]="people()"
+            (created)="onCreated($event)" (cancel)="cancelCreate()" />
+        }
+      } @error {
+        @if (creating()) { <app-load-failed /> }
       }
       @if (composing() && !creating() && !settingsOpen()) {
         <section class="compose" aria-labelledby="compose-title">
@@ -97,10 +110,14 @@
         <app-start-chat [me]="user()" [hasRooms]="chats().length > 0"
         [onlineIds]="onlineIds()" (pick)="openPerson($event)" (openNotes)="openPerson(user())" />
       }
-      @if (profileUser(); as person) {
-        <app-profile-panel [person]="person" [me]="user()"
-          [online]="onlineIds().has(person.Id!)" [inChatWith]="isChatWith(person)"
-        (close)="profileUser.set(null)" (message)="messageFromProfile($event)" />
+      @defer (when profileUser(); prefetch on idle) {
+        @if (profileUser(); as person) {
+          <app-profile-panel [person]="person" [me]="user()"
+            [online]="onlineIds().has(person.Id!)" [inChatWith]="isChatWith(person)"
+            (close)="profileUser.set(null)" (message)="messageFromProfile($event)" />
+        }
+      } @error {
+        @if (profileUser()) { <app-load-failed /> }
       }
     </main>
     <nav class="tabs" aria-label="Sections">

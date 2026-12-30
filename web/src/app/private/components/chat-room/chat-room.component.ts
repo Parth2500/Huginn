@@ -40,6 +40,7 @@ import { MessagesStore } from '../../state/messages.store';
 import { DraftsStore } from '../../state/drafts.store';
 import { OutboxStore } from '../../state/outbox.store';
 import { ConfirmDialogComponent } from 'src/app/shared/confirm-dialog/confirm-dialog.component';
+import { LoadFailedComponent } from 'src/app/shared/load-failed/load-failed.component';
 import { MessageInfoComponent } from '../message-info/message-info.component';
 import { MessageSearchBarComponent } from '../message-search-bar/message-search-bar.component';
 import { MessageSearchResultsComponent } from '../message-search-results/message-search-results.component';
@@ -87,6 +88,7 @@ export type StreamRow =
     GroupInfoComponent,
     RequestActionsComponent,
     ConfirmDialogComponent,
+    LoadFailedComponent,
     MessageInfoComponent,
     MessageSearchBarComponent,
     MessageSearchResultsComponent,
