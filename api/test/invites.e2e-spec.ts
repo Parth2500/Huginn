@@ -198,6 +198,13 @@ describe('Group invite links (4.9)', () => {
         .at(-1)?.data.chat.joinRequests;
     await expect.poll(() => told('admin')).toBe(1);
     await expect.poll(() => told('member')).toBe(0);
+    // Running another group doesn't show who is waiting here.
+    await ask('member', 'group.create', {
+      title: 'Mine',
+      memberIds: [admin.id],
+    });
+    const { chats } = await ask('member', 'chats.list', {});
+    expect(chats.find((c: any) => c.id === chatId).joinRequests).toBe(0);
     expect((await call(admin, 'DELETE', `${path}/${no.id}`)).status).toBe(204);
     expect((await call(owner, 'POST', `${path}/${no.id}`)).status).toBe(400);
     const { members, joinRequests } = await view('owner');
