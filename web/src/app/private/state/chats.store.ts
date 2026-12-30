@@ -1,7 +1,16 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { Chat, ChatCursor, ChatMessage, MyChatState } from 'src/app/models/chat.interface';
 import { IUser } from 'src/app/models/user.interface';
-import { byActivity, byListOrder, isHidden, isMuted, isRequest, withUpdatedUser } from '../helpers/chat-display';
+import {
+  byActivity,
+  byListOrder,
+  isHidden,
+  isMuted,
+  isRequest,
+  isUnreadable,
+  keepWords,
+  withUpdatedUser,
+} from '../helpers/chat-display';
 import { LocalDb } from './local-db';
 
 /** How long a chat that arrived live keeps its highlight. */
@@ -76,12 +85,21 @@ export class ChatsStore {
     );
   }
 
+  /** Your encrypted chat with someone (or your notes), also when you deleted it from your list. */
+  encryptedWith(userId: number, self: boolean): Chat | undefined {
+    return [...this.byId().values()].find(
+      (chat) =>
+        !!chat.mls &&
+        (self ? chat.kind === 'self' : chat.kind === 'direct' && chat.members.some((m) => m.Id === userId)),
+    );
+  }
+
   /** Cached chats, shown before the server answers. */
-  restore(chats: Chat[], requestsSeen = 0, next: ChatCursor | null = null) {
+  restore(chats: Chat[], requestsSeen: number, next: ChatCursor | null, synced: boolean) {
     this.next.set(next);
     this.requestsSeen.set(requestsSeen);
     this.byId.set(new Map(chats.map((chat) => [chat.id, chat])));
-    this.loaded.set(chats.length > 0);
+    this.loaded.set(synced || chats.length > 0);
   }
 
   /** A full reload from the server (first sign-in on this device, or too far behind). */
@@ -95,6 +113,16 @@ export class ChatsStore {
   }
 
   upsert(chats: Chat[], options: { fresh?: boolean } = {}) {
+    this.put(
+      chats.map((chat) => {
+        const last = chat.lastMessage;
+        return last ? { ...chat, lastMessage: keepWords(last, this.get(chat.id)?.lastMessage) } : chat;
+      }),
+      options,
+    );
+  }
+
+  private put(chats: Chat[], options: { fresh?: boolean } = {}) {
     if (chats.length === 0) {
       return;
     }
@@ -159,7 +187,12 @@ export class ChatsStore {
     if (!chat) {
       return false;
     }
-    if (chat.lastMessage && chat.lastMessage.id >= message.id) {
+    const last = chat.lastMessage;
+    if (last?.id === message.id && isUnreadable(last) && !isUnreadable(message)) {
+      this.put([{ ...chat, lastMessage: message }]);
+      return true;
+    }
+    if (last && last.id >= message.id) {
       return true; // already applied (the ack and the update both carry it)
     }
     this.upsert([
@@ -204,7 +237,8 @@ export class ChatsStore {
     const isPreview = chat.lastMessage?.id === message.id;
     const uncounted = message.deleted && chat.unreadCount > 0 && message.id > chat.me.lastReadMessageId;
     if (isPreview || uncounted) {
-      this.upsert([
+      // As it is: an edit that can't be read mustn't keep the old words.
+      this.put([
         {
           ...chat,
           lastMessage: isPreview ? message : chat.lastMessage,

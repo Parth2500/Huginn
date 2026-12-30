@@ -4,6 +4,7 @@ import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -48,6 +49,38 @@ class AuthTest {
     }
 
     private fun session() = Session(server.url("/").toString(), "huginn_session=abc", 1, "Asha")
+
+    @Test fun exportsToTheFileOrSaysWhyNot() {
+        val file = java.io.ByteArrayOutputStream()
+        fun export() = runBlocking { auth.exportData(session(), file) }
+        server.enqueue(MockResponse().setChunkedBody("{\"profile\":{}}", 4))
+        assertNull(export())
+        assertEquals("{\"profile\":{}}", file.toString())
+        val sent = server.takeRequest()
+        assertEquals("GET /api/account/export HTTP/1.1", sent.requestLine)
+        assertEquals("huginn_session=abc", sent.getHeader("Cookie"))
+        server.enqueue(MockResponse().setResponseCode(429).setBody("{}"))
+        assertEquals("Your export is already being made. Wait for it to finish.", export())
+        // The connection breaks part way: never taken for the whole file.
+        server.enqueue(MockResponse().setChunkedBody("x".repeat(100_000), 1000).setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY))
+        assertEquals("Couldn't export your data. Check your connection and try again.", export())
+    }
+
+    @Test fun deletesTheAccountWithThePasswordOrTheUsername() {
+        fun delete(byPassword: Boolean, proof: String) = runBlocking { auth.deleteAccount(session(), byPassword, proof) }
+        server.enqueue(MockResponse().setResponseCode(403).setBody("""{"message":"That password isn't right."}"""))
+        assertEquals(DeleteResult.Refused("That password isn't right."), delete(true, " pw "))
+        val sent = server.takeRequest()
+        assertEquals("POST /api/account/delete HTTP/1.1", sent.requestLine)
+        assertEquals("""{"password":" pw "}""", sent.body.readUtf8())
+        server.enqueue(MockResponse().setBody("""{"deleted":true}"""))
+        assertEquals(DeleteResult.Deleted, delete(false, " asha "))
+        assertEquals("""{"username":"asha"}""", server.takeRequest().body.readUtf8())
+        server.enqueue(MockResponse().setResponseCode(500).setBody("""{"message":"Internal server error"}"""))
+        assertEquals(DeleteResult.Refused("Your account couldn't be deleted. Try again."), delete(true, "pw"))
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+        assertEquals(DeleteResult.Unanswered, delete(true, "pw"))
+    }
 
     @Test fun createsAnAccountOrSaysWhyNot() {
         fun register() = runBlocking { auth.register(server.url("/"), " a@b.test ", " asha ", "Passw0rd!") }

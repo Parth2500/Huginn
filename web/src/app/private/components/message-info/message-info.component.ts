@@ -16,7 +16,7 @@ import { ChatMessage, MessageInfoEntry } from 'src/app/models/chat.interface';
 import { AvatarComponent } from 'src/app/shared/avatar/avatar.component';
 import { IconComponent } from 'src/app/shared/icon/icon.component';
 import { DisplayNamePipe } from 'src/app/shared/pipes/display-name.pipe';
-import { plainText } from '../../helpers/chat-display';
+import { messageWords } from '../../helpers/chat-display';
 import { ChatService } from '../../services/chat.service';
 
 /**
@@ -41,7 +41,7 @@ export class MessageInfoComponent implements OnInit, AfterViewInit {
 
   readonly info = signal<{ entries: MessageInfoEntry[]; readCount: number } | null>(null);
   readonly failed = signal<string | null>(null);
-  readonly text = computed(() => plainText(this.message().text ?? ''));
+  readonly text = computed(() => messageWords(this.message()));
   readonly readers = computed(() => this.info()?.entries.filter((e) => e.read) ?? []);
   readonly reached = computed(() => this.info()?.entries.filter((e) => e.delivered && !e.read) ?? []);
   readonly waiting = computed(() => this.info()?.entries.filter((e) => !e.delivered) ?? []);

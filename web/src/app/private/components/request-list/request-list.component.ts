@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, input, output, signal } from '@angu
 import { Chat } from 'src/app/models/chat.interface';
 import { IUser } from 'src/app/models/user.interface';
 import { AvatarComponent } from 'src/app/shared/avatar/avatar.component';
-import { chatPartner, chatTitle, plainText } from '../../helpers/chat-display';
+import { chatPartner, chatTitle, messageWords } from '../../helpers/chat-display';
 import { RequestActionsComponent } from '../request-actions/request-actions.component';
 
 /**
@@ -47,6 +47,6 @@ export class RequestListComponent {
 
   message(chat: Chat) {
     const last = chat.lastMessage;
-    return last?.deleted ? 'This message was deleted' : plainText(last?.text ?? '');
+    return last?.deleted ? 'This message was deleted' : last ? messageWords(last) : '';
   }
 }

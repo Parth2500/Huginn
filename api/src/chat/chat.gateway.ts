@@ -955,6 +955,11 @@ export class ChatGateway
     );
   }
 
+  @SubscribeMessage('mls.groups')
+  onMlsGroups(socket: Socket) {
+    return this.handle(socket, (user) => this.mls.groups(user.Id));
+  }
+
   @SubscribeMessage('mls.welcomes')
   onMlsWelcomes(socket: Socket) {
     return this.handle(socket, () =>
