@@ -49,7 +49,7 @@ private const val MAX_WATCHED = 500
  * shortcut: that forgets `lastSeq`, so encrypted messages this phone hadn't fetched yet stay
  * unreadable. Once encrypted chats are in use, keep `lastSeq` when raising this.
  */
-const val CACHE_VERSION = 6L
+const val CACHE_VERSION = 7L
 
 /** Drops a cache written by another version, keeping unsent messages. Returns the version now stored. */
 suspend fun upgradeCache(store: ChatStore, stored: Long?): Long {

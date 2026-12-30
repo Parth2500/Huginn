@@ -29,6 +29,13 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- An invite link's page, handing the link over. Each server has its own address, so the https links can't be claimed here. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="io.github.parth2500.huginn" android:host="join" />
+            </intent-filter>
         </activity>
         <!-- Back from the browser after signing in with Heimdall. -->
         <activity

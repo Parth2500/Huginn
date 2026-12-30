@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
+import io.github.parth2500.huginn.core.inviteLink
 import io.github.parth2500.huginn.push.EXTRA_CHAT
 import io.github.parth2500.huginn.ui.CallOverlay
 import io.github.parth2500.huginn.ui.HuginnTheme
@@ -117,5 +118,9 @@ class MainActivity : ComponentActivity() {
     private fun open(intent: Intent) {
         val chatId = intent.getLongExtra(EXTRA_CHAT, 0)
         if (chatId > 0) (application as HuginnApp).requestedChat = chatId
+        // "Open in the app" on an invite link's page. Any app or website can send this, so it only shows the
+        // group's card; joining takes a tap there.
+        intent.data?.takeIf { it.isHierarchical && it.host == "join" }?.getQueryParameter("link")?.let(::inviteLink)
+            ?.let { (application as HuginnApp).requestedInvite = it }
     }
 }
