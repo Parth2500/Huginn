@@ -1,7 +1,7 @@
 import { Injectable, inject, signal } from '@angular/core';
-import { ChatMessage } from 'src/app/models/chat.interface';
+import { ChatMessage, Reaction } from 'src/app/models/chat.interface';
 import { IUser } from 'src/app/models/user.interface';
-import { withUpdatedSender } from '../helpers/chat-display';
+import { requoted, withUpdatedSender } from '../helpers/chat-display';
 import { LocalDb } from './local-db';
 
 export interface ChatHistory {
@@ -83,16 +83,28 @@ export class MessagesStore {
     }
   }
 
-  /** Deleted for everyone: the message stays in place as a tombstone. */
+  /** Edited, or deleted for everyone (it stays as a tombstone). Replies that quote it follow. */
   replace(message: ChatMessage) {
     const current = this.history(message.chatId);
     if (current) {
       this.set(message.chatId, {
         ...current,
-        messages: current.messages.map((m) => (m.id === message.id ? message : m)),
+        messages: current.messages.map((m) => requoted(m, message)),
       });
     }
-    void this.db.putMessages([message]);
+    void this.db.replaceMessage(message);
+  }
+
+  /** Someone reacted, or took it back. A message this device doesn't hold stays unknown. */
+  setReactions(chatId: number, messageId: number, reactions: Reaction[]) {
+    const current = this.history(chatId);
+    if (current?.messages.some((m) => m.id === messageId)) {
+      this.set(chatId, {
+        ...current,
+        messages: current.messages.map((m) => (m.id === messageId ? { ...m, reactions } : m)),
+      });
+    }
+    void this.db.updateMessage(messageId, { reactions });
   }
 
   /** Deleted for me: gone from this device. */

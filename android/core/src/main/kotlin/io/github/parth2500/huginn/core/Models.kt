@@ -102,11 +102,28 @@ data class Message(
     val replyTo: Reply? = null,
     /** An encrypted message this phone couldn't read (yet); once read, [text] is set instead. */
     val ciphertext: String? = null,
+    /** The emoji first used comes first. */
+    val reactions: List<Reaction> = emptyList(),
 )
+
+/** One emoji on a message and who chose it, in the order they did. */
+@Serializable
+data class Reaction(val emoji: String, val userIds: List<Long>)
 
 /** The MLS group of an encrypted chat, and its epoch when the server sent this. */
 @Serializable
 data class MlsInfo(val groupId: String, val epoch: Long)
+
+/** What to notify about a new message. No title or body with previews off, and no body when it is encrypted. */
+@Serializable
+data class MessageNotice(
+    val chatId: Long,
+    val messageId: Long,
+    val title: String? = null,
+    val body: String? = null,
+    val encrypted: Boolean = false,
+    val sound: Boolean = true,
+)
 
 /** What a reply quotes; no excerpt once the original is deleted. */
 @Serializable
@@ -177,6 +194,8 @@ data class Chat(
     val createdAt: String? = null,
     /** Set when the chat is encrypted, which never changes. */
     val mls: MlsInfo? = null,
+    /** People waiting for an admin to let them in; 0 for everyone else. Null: this server has no invite links. */
+    val joinRequests: Int? = null,
 )
 
 @Serializable

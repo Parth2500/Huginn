@@ -25,6 +25,8 @@ sealed interface ServerEvent {
     data class CallChanged(val call: Call) : ServerEvent
     /** A WebRTC offer, answer or candidate from the other person. */
     data class CallSignal(val callId: Long, val data: JsonObject) : ServerEvent
+    /** The server's word that a new message should notify you; every connected device gets it. */
+    data class Notify(val notice: MessageNotice) : ServerEvent
     data object Unauthorized : ServerEvent
     data object Disconnected : ServerEvent
 }

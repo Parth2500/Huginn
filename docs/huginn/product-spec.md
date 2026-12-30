@@ -327,10 +327,23 @@ Each of your messages shows one state:
 - Every member's copy becomes read-only with "This group was deleted by Maya", and its history
   is removed from the server.
 
-### 4.9 Invite links (Phase 4)
+### 4.9 Invite links (built, 2026-12-30)
 
 - Admins can create a link that anyone signed in can use to join, and can revoke it, set it to
   expire, or require approval. The link shows a preview card: name, photo and member count.
+- A link works for 1, 7 or 30 days, or until it's revoked. A group has up to 10 at a time, and
+  each shows how many people joined with it.
+- Signed out, the link leads to sign-in (or a new account) and then back to the card.
+- **In the Android app** a link to your own server opens as a card over the chats, when tapped in a
+  message or handed over by "Open in the Huginn app" on the link's web page. Opening it never joins
+  by itself. Android can't open the https links directly: every server has its own address.
+- **Approval:** the people waiting are listed in Group info, and the chat shows admins
+  "2 people want to join". Someone turned down can't ask again with the same link.
+  Someone waiting can still join at once with a link that needs no approval.
+- **Someone an admin removed** always needs approval to come back, whatever the link says.
+  Someone who left can rejoin.
+- Joining posts "Sam joined with an invite link". Like anyone added, they see messages from then on.
+- "Who can add me to groups" doesn't apply: following a link is the person's own choice.
 
 ### 4.10 Size
 
@@ -451,7 +464,21 @@ Each of your messages shows one state:
 | Appearance | Theme: system, light, dark |
 | Devices | Signed-in devices: sign one out, or all others |
 | Security (Phase 2) | Linked devices, your security code, encrypted backup |
-| Account | "Sign-in is managed by Heimdall" with a link; export my data (Phase 5); delete my account (Phase 5) |
+| Account | "Sign-in is managed by Heimdall" with a link; export my data; delete my account (7.1) |
+
+### 7.1 Your data (Phase 5)
+
+- **Export my data** downloads one JSON file: profile (with the photo), how you sign in, devices,
+  settings, blocked people, calls, and every chat with the messages you can see. It has no secrets
+  (password hash, session tokens, push addresses) and only names for other people.
+- **Delete my account** asks for your password, or your username if you only sign in through
+  Heimdall. It happens at once, everywhere, and can't be undone.
+  - **Goes:** everything about you, your Notes to self, message requests nobody accepted, and chats
+    nobody else is in. Your username and email are free to use again.
+  - **Stays:** messages you sent to other people, from "Deleted account".
+  - **Groups:** you leave them. One you own passes to its longest-serving admin, or failing that,
+    its longest-serving member.
+  - **Direct chats** become read-only for the other person: "This person deleted their account."
 
 ---
 
@@ -503,6 +530,13 @@ What people experience. The mechanism is in [architecture.md](architecture.md#7-
 
 - **Reactions:** six quick reactions plus a picker. One reaction per person per message, shown
   under the bubble with counts; click to see who reacted.
+  - Choosing another emoji replaces yours; choosing the same one, or *Remove* in the list, takes it
+    away. A message deleted for everyone loses its reactions.
+  - Any member can react, also where only admins send messages. Message requests have to be accepted
+    first, and system lines can't be reacted to.
+  - In a direct chat with someone who blocked you, your reaction shows only to you. Someone you
+    blocked has to be unblocked before you can react.
+  - Reactions don't notify anyone or count as unread.
 - **Forward:** to up to 5 chats at once. Marked "Forwarded", or "Forwarded many times" after
   5 hops, as WhatsApp does.
 - **Saved messages:** star any message to save it, then find it in *Saved* in the menu.

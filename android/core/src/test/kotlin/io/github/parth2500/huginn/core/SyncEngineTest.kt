@@ -129,6 +129,55 @@ class SyncEngineTest {
         assertEquals(900L, store.lastSeq())
     }
 
+    @Test fun reactionsReplaceTheOnesStored() = engineTest { engine ->
+        cached(40, chat(1))
+        store.putMessages(listOf(message(5)))
+        transport.reply = { event, _ -> if (event == "sync") syncReply(40) else ok() }
+        engine.start()
+        transport.emit(ServerEvent.Hello(1, 40))
+        fun reactions(seq: Long, id: Long, vararg all: Reaction) = ServerEvent.Live(Update(seq, "message.reactions", json(
+            "chatId" to JsonPrimitive(1), "messageId" to JsonPrimitive(id), "reactions" to all.toList().element(),
+        )))
+        transport.emit(reactions(41, 5, Reaction("👍", listOf(7, 1)), Reaction("🎉", listOf(3))))
+        assertEquals(listOf(Reaction("👍", listOf(7, 1)), Reaction("🎉", listOf(3))), store.message(5)?.reactions)
+        assertEquals("m5", store.message(5)?.text)
+        transport.emit(reactions(42, 5))
+        assertEquals(emptyList<Reaction>(), store.message(5)?.reactions)
+        // One this phone doesn't have stays unknown, and the feed goes on.
+        transport.emit(reactions(43, 6, Reaction("👍", listOf(7))))
+        assertNull(store.message(6))
+        assertEquals(43L, store.lastSeq())
+    }
+
+    @Test fun anEditKeepsReactionsAndADeleteDropsThem() = engineTest { engine ->
+        // Only this phone's user can see this one, so the copy sent to everyone leaves it out.
+        val mine = message(5).copy(reactions = listOf(Reaction("👍", listOf(7))))
+        cached(40, chat(1).copy(lastMessage = mine))
+        store.putMessages(listOf(mine))
+        transport.reply = { event, _ -> if (event == "sync") syncReply(40) else ok() }
+        engine.start()
+        transport.emit(ServerEvent.Hello(1, 40))
+        fun changed(seq: Long, type: String, to: Message) = ServerEvent.Live(Update(seq, type, json("message" to to.element())))
+        transport.emit(changed(41, "message.edited", message(5).copy(text = "changed")))
+        for (kept in listOf(store.message(5), store.chat(1)?.lastMessage)) {
+            assertEquals("changed", kept?.text)
+            assertEquals(mine.reactions, kept?.reactions)
+        }
+        transport.emit(changed(42, "message.deleted", message(5).copy(deleted = true)))
+        for (gone in listOf(store.message(5), store.chat(1)?.lastMessage)) assertEquals(emptyList<Reaction>(), gone?.reactions)
+    }
+
+    @Test fun reactingSendsOneEmojiOrNull() = engineTest { engine ->
+        assertNull(engine.react(5, "👍"))
+        assertNull(engine.react(5, null))
+        assertEquals(
+            listOf(JsonPrimitive("👍"), JsonNull),
+            transport.sent("message.react").map { it.getValue("emoji") },
+        )
+        transport.reply = { _, _ -> Result.failure(Refused("You can't react to that message.", null)) }
+        assertEquals("You can't react to that message.", engine.react(5, "👍"))
+    }
+
     @Test fun aGapSyncsInsteadOfApplying() = engineTest { engine ->
         cached(41, chat(1))
         transport.reply = { event, _ -> if (event == "sync") syncReply(41) else ok() }
@@ -160,6 +209,87 @@ class SyncEngineTest {
         advanceTimeBy(600)
         runCurrent()
         assertEquals(2, transport.sent("chat.delivered").size)
+    }
+
+    private fun online() {
+        transport.reply = { event, _ -> if (event == "sync") syncReply(0) else ok() }
+    }
+
+    private fun changed(seq: Long, type: String, m: Message) =
+        ServerEvent.Live(Update(seq, type, json("message" to m.element())))
+
+    @Test fun yourOwnMessageFromAnotherDeviceReadsTheChat() = engineTest { engine ->
+        cached(0, chat(1, unread = 3))
+        online()
+        engine.start()
+        transport.emit(ServerEvent.Hello(1, 0))
+        transport.emit(newMessage(1, message(5, sender = 1)))
+        assertEquals(0, store.chat(1)!!.unreadCount)
+        assertEquals(5L, store.chat(1)!!.me.lastReadMessageId)
+    }
+
+    @Test fun groupLinesAndRequestsDontCountAsUnread() = engineTest { engine ->
+        cached(0, chat(1), chat(2).copy(me = ChatState(status = "request")))
+        online()
+        engine.start()
+        transport.emit(ServerEvent.Hello(1, 0))
+        transport.emit(newMessage(1, message(5).copy(sender = null, kind = "system", text = null)))
+        transport.emit(newMessage(2, message(6, chatId = 2)))
+        assertEquals(0, store.chat(1)!!.unreadCount)
+        assertEquals(0, store.chat(2)!!.unreadCount)
+        assertEquals(6L, store.chat(2)!!.lastMessage!!.id)
+    }
+
+    @Test fun aMessageDeletedBeforeYouReadItIsNoLongerUnread() = engineTest { engine ->
+        cached(0, chat(1).copy(me = ChatState(lastReadMessageId = 4)))
+        online()
+        engine.start()
+        transport.emit(ServerEvent.Hello(1, 0))
+        transport.emit(newMessage(1, message(5)))
+        transport.emit(newMessage(2, message(6)))
+        transport.emit(changed(3, "message.deleted", message(5).copy(text = null, deleted = true)))
+        assertEquals(1, store.chat(1)!!.unreadCount)
+        assertEquals(6L, store.chat(1)!!.lastMessage!!.id)
+        // One you had read already changes nothing.
+        transport.emit(changed(4, "message.deleted", message(3).copy(text = null, deleted = true)))
+        assertEquals(1, store.chat(1)!!.unreadCount)
+    }
+
+    @Test fun quotesFollowTheMessageTheyQuote() = engineTest { engine ->
+        cached(0, chat(1))
+        store.putMessages(listOf(message(4), message(5).copy(replyTo = Reply(4, 7, "m4")), message(6).copy(replyTo = Reply(3, 7, "m3"))))
+        online()
+        engine.start()
+        transport.emit(ServerEvent.Hello(1, 0))
+        transport.emit(changed(1, "message.edited", message(4).copy(text = "x".repeat(200))))
+        assertEquals("x".repeat(140), store.message(5)!!.replyTo!!.excerpt)
+        transport.emit(changed(2, "message.deleted", message(4).copy(text = null, deleted = true)))
+        assertNull(store.message(5)!!.replyTo!!.excerpt)
+        assertEquals("m3", store.message(6)!!.replyTo!!.excerpt)
+    }
+
+    @Test fun inTheBackgroundTheOpenChatIsNotReadAndMessagesNotify() = engineTest { engine ->
+        cached(0, chat(1))
+        online()
+        engine.start()
+        transport.emit(ServerEvent.Hello(1, 0))
+        engine.open(1)
+        val told = mutableListOf<MessageNotice>()
+        backgroundScope.launch { engine.notices.collect { told += it } }
+        // In view the message is on screen already.
+        transport.emit(newMessage(1, message(5)))
+        transport.emit(ServerEvent.Notify(MessageNotice(1, 5, "Asha", "m5")))
+        assertTrue(told.isEmpty())
+        // During a call the connection stays while another app is in front.
+        assertNull(engine.view(false))
+        transport.emit(newMessage(2, message(6)))
+        transport.emit(ServerEvent.Notify(MessageNotice(1, 6, "Asha", "m6")))
+        assertEquals(listOf(6L), told.map { it.messageId })
+        assertEquals(1, store.chat(1)!!.unreadCount)
+        assertEquals(5L, transport.sent("chat.read").last().getValue("upTo").jsonPrimitive.long)
+        assertEquals(1L, engine.view(true))
+        assertEquals(0, store.chat(1)!!.unreadCount)
+        assertEquals(6L, transport.sent("chat.read").last().getValue("upTo").jsonPrimitive.long)
     }
 
     @Test fun theSameNewMessageTwiceCountsOnce() = engineTest { engine ->

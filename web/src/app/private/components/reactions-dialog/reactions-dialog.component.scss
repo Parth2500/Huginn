@@ -1,0 +1,17 @@
+dialog {
+  width: min(360px, calc(100vw - 32px));
+  padding: 16px 8px 12px 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-2);
+  &::backdrop { background: var(--scrim); }
+}
+header { display: flex; align-items: center; justify-content: space-between; color: var(--text-2); }
+h2 { margin: 0; font-size: 16px; font-weight: 700; color: var(--text); }
+ul { display: grid; max-height: min(360px, 60dvh); margin: 4px 0 0; padding: 0 12px 0 0; overflow-y: auto; list-style: none; }
+li { display: flex; align-items: center; gap: 10px; min-height: 48px; app-avatar { --ring: var(--surface); } }
+.name { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.emoji { font-size: 20px; line-height: 1; }
+.btn { height: 32px; padding: 0 12px; font-size: 13px; }

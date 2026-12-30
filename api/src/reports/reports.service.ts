@@ -5,7 +5,15 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, IsNull, LessThan, Not, Repository } from 'typeorm';
+import {
+  DataSource,
+  EntityManager,
+  IsNull,
+  LessThan,
+  Not,
+  Repository,
+} from 'typeorm';
+import { ChatsService } from 'src/chat/chats.service';
 import { ChatMember } from 'src/chat/entities/chat-member.entity';
 import { User } from 'src/user/entities/user.entity';
 import { CreateReportDto } from './reports.dto';
@@ -32,6 +40,7 @@ interface FoundMessage {
 export class ReportsService {
   constructor(
     private readonly dataSource: DataSource,
+    private readonly chats: ChatsService,
     @InjectRepository(Report) private readonly reports: Repository<Report>,
     @InjectRepository(Moderator)
     private readonly moderators: Repository<Moderator>,
@@ -46,11 +55,24 @@ export class ReportsService {
     if (personId === reporterId) {
       throw new BadRequestException("You can't report yourself.");
     }
-    const { manager } = this.dataSource;
-    if (
-      personId !== null &&
-      !(await manager.exists(User, { where: { Id: personId } }))
-    ) {
+    await this.dataSource.transaction((manager) =>
+      this.store(manager, reporterId, personId, groupId, input),
+    );
+  }
+
+  private async store(
+    manager: EntityManager,
+    reporterId: number,
+    personId: number | null,
+    groupId: number | null,
+    input: CreateReportDto,
+  ): Promise<void> {
+    if (groupId !== null) {
+      await this.chats.lockChats(manager, [groupId]);
+    }
+    // Someone deleting their account at this moment must not leave a report behind.
+    const people = [reporterId, ...(personId === null ? [] : [personId])];
+    if (!(await this.chats.holdPeople(manager, people))) {
       throw new NotFoundException('That person could not be found.');
     }
     if (
@@ -67,7 +89,7 @@ export class ReportsService {
     }
 
     const wanted = new Map((input.messages ?? []).map((m) => [m.id, m.text]));
-    const found = await this.readable(reporterId, [...wanted.keys()]);
+    const found = await this.readable(manager, reporterId, [...wanted.keys()]);
     if (
       found.length !== wanted.size ||
       found.some((m) =>
@@ -93,7 +115,7 @@ export class ReportsService {
         verified: m.body !== null,
       };
     });
-    await this.reports.insert({
+    await manager.insert(Report, {
       reporterId,
       personId,
       groupId:
@@ -106,18 +128,19 @@ export class ReportsService {
 
   /** Those of these messages that this person can see in their chats (as MessagesService.page). */
   private async readable(
+    manager: EntityManager,
     userId: number,
     ids: number[],
   ): Promise<FoundMessage[]> {
     if (ids.length === 0) {
       return [];
     }
-    return this.dataSource.query(
+    return manager.query(
       `SELECT m.id, m."createdAt", m."senderId", u.username, m.body, m."chatId", c.kind AS "chatKind"
          FROM message m
          JOIN chat c ON c.id = m."chatId"
          JOIN chat_member cm ON cm."chatId" = m."chatId" AND cm."userId" = $1
-         LEFT JOIN "user" u ON u."Id" = m."senderId"
+         LEFT JOIN "user" u ON u."Id" = m."senderId" AND u."deletedAt" IS NULL
         WHERE m.id = ANY($2) AND m.kind = 'text' AND m."deletedForAllAt" IS NULL
           AND m.id > GREATEST(cm."clearedBeforeMessageId", cm."joinedAfterMessageId")
           AND (cm."leftAfterMessageId" IS NULL OR m.id <= cm."leftAfterMessageId")

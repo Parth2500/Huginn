@@ -157,6 +157,7 @@ describe('group lines and limits', () => {
     const event = { type: 'group.removed', actorId: 1, userId: 2, names: { 2: 'Sam' } } as const;
     expect(systemText(event, { Id: 1 }, [])).toBe('You removed Sam');
     expect(systemText(event, { Id: 2 }, [{ Id: 1, username: 'maya' }])).toBe('maya removed you');
+    expect(systemText({ type: 'group.joined', actorId: 2, names: { 2: 'Sam' } }, { Id: 1 }, [])).toBe('Sam joined with an invite link');
   });
 
   it('says why you cannot write', () => {
@@ -200,5 +201,13 @@ describe('contacts', () => {
       makeChat({ id: 10, kind: 'group', members: [{ ...me, role: 'owner' }, { ...sam, role: 'member' }, { ...zed, role: 'member' }] }),
     ];
     expect(contacts(chats, me).map((u) => u.username)).toEqual(['zed', 'sam']);
+  });
+
+  it('leaves out someone who deleted their account, and closes the chat with them', () => {
+    const gone = { ...sam, displayName: 'Deleted account', deleted: true as const };
+    const chat = makeChat({ members: [{ ...me, role: 'member' }, { ...gone, role: 'member' }] });
+    expect(contacts([chat], me)).toEqual([]);
+    expect(chatTitle(chat, me)).toBe('Deleted account');
+    expect(composerNotice(chat)).toBe('This person deleted their account.');
   });
 });

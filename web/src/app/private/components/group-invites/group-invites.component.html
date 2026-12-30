@@ -1,0 +1,72 @@
+@if (requests().length) {
+  <section aria-labelledby="asking-title">
+    <h3 id="asking-title" tabindex="-1">Asking to join ({{ requests().length }})</h3>
+    <ul aria-labelledby="asking-title">
+      @for (request of requests(); track request.user.Id) {
+        <li class="person">
+          <app-avatar [user]="request.user" size="sm" />
+          <span class="who">{{ request.user | displayName }}<small>&#64;{{ request.user.username }}</small></span>
+          <button type="button" class="btn btn-quiet" (click)="decide(request, false)"
+            [attr.aria-label]="'Decline ' + (request.user | displayName)">Decline</button>
+          <button type="button" class="btn btn-secondary" (click)="decide(request, true)"
+            [attr.aria-label]="'Let in ' + (request.user | displayName)">Let in</button>
+        </li>
+      }
+    </ul>
+  </section>
+}
+
+<section aria-labelledby="invites-title">
+  <h3 id="invites-title" tabindex="-1">Invite links</h3>
+  @if (failed()) {
+    <p class="note">The invite links couldn't be loaded.</p>
+    <button type="button" class="btn btn-secondary" (click)="load()">Try again</button>
+  } @else if (invites(); as links) {
+    <p class="note">Anyone with a Huginn account can join with a link. Only admins see the links here.</p>
+    @if (links.length) {
+      <ul aria-labelledby="invites-title">
+        @for (invite of links; track invite.id) {
+          <li>
+            <span class="link">{{ url(invite.code) }}</span>
+            <span class="note">
+              {{ invite.expiresAt ? 'Works until ' + (invite.expiresAt | date: 'd MMM, HH:mm') : 'No end date' }}
+              @if (invite.needsApproval) { · Admins approve }
+              · {{ invite.joins }} joined
+            </span>
+            <span class="actions">
+              <button type="button" class="btn btn-secondary copy" (click)="copy(invite)">
+                <app-icon [name]="copied() === invite.id ? 'check' : 'copy'" />{{ copied() === invite.id ? 'Copied' : 'Copy link' }}
+              </button>
+              @if (canShare) {
+                <button type="button" class="btn btn-secondary" (click)="share(invite)">Share…</button>
+              }
+              <button type="button" class="btn btn-quiet revoke" (click)="askRevoke(invite)">Revoke…</button>
+            </span>
+          </li>
+        }
+      </ul>
+    }
+    @if (creating()) {
+      <form (submit)="$event.preventDefault(); create(expiry.value, approval.checked)">
+        <label for="invite-expiry">Link works for</label>
+        <select id="invite-expiry" class="input" #expiry>
+          <option value="1d">1 day</option>
+          <option value="7d" selected>7 days</option>
+          <option value="30d">30 days</option>
+          <option value="">No end date</option>
+        </select>
+        <label class="check"><input type="checkbox" #approval /> Admins approve each person</label>
+        <div class="actions end">
+          <button type="button" class="btn btn-secondary" (click)="stopCreating()">Cancel</button>
+          <button type="submit" class="btn btn-primary">Create link</button>
+        </div>
+      </form>
+    } @else {
+      <button type="button" class="btn btn-secondary create" (click)="startCreating()">
+        <app-icon name="plus" />Create invite link
+      </button>
+    }
+  } @else {
+    <p class="note">Loading…</p>
+  }
+</section>

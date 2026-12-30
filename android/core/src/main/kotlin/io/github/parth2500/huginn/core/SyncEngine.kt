@@ -49,7 +49,7 @@ private const val MAX_WATCHED = 500
  * shortcut: that forgets `lastSeq`, so encrypted messages this phone hadn't fetched yet stay
  * unreadable. Once encrypted chats are in use, keep `lastSeq` when raising this.
  */
-const val CACHE_VERSION = 5L
+const val CACHE_VERSION = 7L
 
 /** Drops a cache written by another version, keeping unsent messages. Returns the version now stored. */
 suspend fun upgradeCache(store: ChatStore, stored: Long?): Long {
@@ -94,6 +94,11 @@ class SyncEngine(
     private var session: CoroutineScope? = null
     private var retry: Job? = null
     private var openChat: Long? = null
+    /** False in the background, where a call can keep the connection: nobody is reading the open chat then. */
+    private var inView = true
+    private val _notices = MutableSharedFlow<MessageNotice>(extraBufferCapacity = 64)
+    /** New messages to notify about: those that came over the connection while the app was out of view. */
+    val notices: SharedFlow<MessageNotice> = _notices
     private val _online = MutableStateFlow(emptySet<Long>())
     /** Who is online, of the people on screen: see [watch]. */
     val online: StateFlow<Set<Long>> = _online
@@ -172,6 +177,15 @@ class SyncEngine(
         scope.launch { if (_status.value == Status.ONLINE) runCatching { refreshOpenChat() } }
     }
 
+    /** The app came to the foreground, or left it. Returns the chat that is on screen now, if any. */
+    fun view(on: Boolean): Long? {
+        val back = on && !inView
+        inView = on
+        val chatId = openChat?.takeIf { on } ?: return null
+        if (back && _status.value == Status.ONLINE) scope.launch { markRead(chatId) }
+        return chatId
+    }
+
     /** A screen sliding away closes only its own chat, not one opened since. */
     fun close(chatId: Long) {
         if (openChat != chatId) return
@@ -226,6 +240,10 @@ class SyncEngine(
             put("messageIds", JsonArray(messageIds.map(::JsonPrimitive)))
             put("scope", if (forAll) "all" else "me")
         }).exceptionOrNull()?.message
+
+    /** Your one reaction to a message; null takes it away. It shows when the update comes back. Returns why not, or null. */
+    suspend fun react(messageId: Long, emoji: String?): String? =
+        transport.request("message.react", data { put("messageId", messageId); put("emoji", emoji) }).exceptionOrNull()?.message
 
     /** Says you're typing in the open chat, at most every two seconds. */
     fun typingNow() {
@@ -554,7 +572,7 @@ class SyncEngine(
         val message = reply.getOrNull()?.get("message")?.let { decode<Message>(it) }
         store.transaction {
             if (message != null) {
-                add(message, countUnread = false)
+                add(message)
             } else {
                 // It may have arrived as an update while the acknowledgement was lost.
                 store.pending(pending.clientMessageId)?.let { store.putPending(it.copy(failed = true)) }
@@ -616,6 +634,11 @@ class SyncEngine(
                 is ServerEvent.CallIncoming -> if (_calls.value == null) _calls.value = CallState(event.call, event.from, incoming = true)
                 is ServerEvent.CallChanged -> callChanged(event.call)
                 is ServerEvent.CallSignal -> if (event.callId == _calls.value?.call?.id) _signals.emit(event.data)
+                // It follows the message itself, which is decrypted by now.
+                is ServerEvent.Notify -> if (!inView) {
+                    val notice = event.notice
+                    _notices.emit(if (notice.encrypted) notice.copy(body = store.message(notice.messageId)?.text) else notice)
+                }
                 ServerEvent.Unauthorized -> end(Status.SIGNED_OUT)
                 ServerEvent.Disconnected -> {
                     watchRound++
@@ -798,8 +821,8 @@ class SyncEngine(
                 val mine = message.sender?.id == meId
                 message.sender?.let { stoppedTyping(it.id) }
                 // A chat left open in the background isn't being read.
-                val looking = !quiet && openChat == message.chatId
-                val known = add(message, countUnread = !mine && !looking)
+                val looking = !quiet && inView && openChat == message.chatId
+                val known = add(message, looking)
                 if (!mine) queueDelivered(message.chatId, message.id)
                 return {
                     if (!known) fetchChat(message.chatId)
@@ -809,11 +832,28 @@ class SyncEngine(
             "message.edited", "message.deleted" -> {
                 if (type == "message.deleted") store.removePlain(listOf(message().id))
                 // An edit this phone can't read mustn't pass off the old text as the new one.
-                val message = reveal(message(), keepOld = false)
+                val shared = reveal(message(), keepOld = false)
+                val chat = store.chat(shared.chatId)
+                val held = store.message(shared.id)
+                // The copy sent to everyone leaves out reactions only you can see, so the ones here stay.
+                val old = held ?: chat?.lastMessage?.takeIf { it.id == shared.id }
+                val message = if (shared.deleted || old == null) shared else shared.copy(reactions = old.reactions)
                 // Only what's already here: a lone old message would leave a hole in the history.
-                if (store.message(message.id) != null) store.putMessages(listOf(message))
-                val chat = store.chat(message.chatId)
-                if (chat?.lastMessage?.id == message.id) store.putChats(listOf(chat.copy(lastMessage = message)))
+                if (held != null) store.putMessages(listOf(message))
+                // In an encrypted chat the quote is what the replier sent, so an edit leaves it.
+                if (message.deleted || chat?.mls == null) requote(message)
+                if (chat != null) {
+                    // Deleted before you read it: no longer unread.
+                    val uncounted = message.deleted && chat.unreadCount > 0 && message.id > chat.me.lastReadMessageId
+                    store.putChats(listOf(chat.copy(
+                        lastMessage = if (chat.lastMessage?.id == message.id) message else chat.lastMessage,
+                        unreadCount = chat.unreadCount - if (uncounted) 1 else 0,
+                    )))
+                }
+            }
+            // Always the whole set. A message this phone doesn't have comes with its reactions when it's fetched.
+            "message.reactions" -> store.message(data.getValue("messageId").jsonPrimitive.long)?.let {
+                store.putMessages(listOf(it.copy(reactions = decode(data.getValue("reactions")))))
             }
             "message.hidden" -> {
                 val ids = data.getValue("messageIds").jsonArray.map { it.jsonPrimitive.long }
@@ -847,16 +887,29 @@ class SyncEngine(
         return null
     }
 
+    /** Stored replies that quote [changed] show what it says now, or nothing once it is deleted. */
+    private suspend fun requote(changed: Message) {
+        val excerpt = changed.text?.take(EXCERPT_LENGTH).takeUnless { changed.deleted }
+        store.putMessages(store.messages(changed.chatId).first().filterIsInstance<Stored.Sent>().mapNotNull { (message) ->
+            message.replyTo?.takeIf { it.id == changed.id && it.excerpt != excerpt }?.let { message.copy(replyTo = it.copy(excerpt = excerpt)) }
+        })
+    }
+
     /** Stores a message and moves its chat up. False when the chat isn't known here. */
-    private suspend fun add(received: Message, countUnread: Boolean): Boolean {
+    private suspend fun add(received: Message, looking: Boolean = false): Boolean {
         val message = reveal(received)
         store.putMessages(listOf(message))
         val chat = store.chat(message.chatId) ?: return false
         if ((chat.lastMessage?.id ?: 0) < message.id) {
+            // Your own message, from any device, reads everything before it. As on the server, lines
+            // like "Maya added Bob" and message requests don't count.
+            val mine = message.sender?.id == meId
+            val counts = !mine && !looking && message.sender != null && !isRequest(chat)
             store.putChats(listOf(chat.copy(
                 lastMessage = message,
                 lastActivityAt = message.createdAt,
-                unreadCount = chat.unreadCount + if (countUnread) 1 else 0,
+                unreadCount = if (mine) 0 else chat.unreadCount + if (counts) 1 else 0,
+                me = if (mine) chat.me.copy(lastReadMessageId = maxOf(chat.me.lastReadMessageId, message.id)) else chat.me,
             )))
         }
         return true
@@ -911,7 +964,7 @@ class SyncEngine(
         keepPage(reply)
         if (openChat != chatId) return
         _hasOlder.value = reply["hasMore"]?.jsonPrimitive?.boolean == true
-        markRead(chatId)
+        if (inView) markRead(chatId)
     }
 
     private suspend fun markRead(chatId: Long) {

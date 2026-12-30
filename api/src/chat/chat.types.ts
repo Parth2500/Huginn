@@ -25,6 +25,8 @@ export type SystemEvent = {
       value: GroupPolicy;
     }
   | { type: 'group.added'; userIds: number[] }
+  /** Came in through an invite link. */
+  | { type: 'group.joined' }
   | { type: 'group.removed'; userId: number }
   | { type: 'group.role'; userId: number; role: MemberRole }
   | { type: 'group.left' }
@@ -37,6 +39,12 @@ export type SystemEvent = {
       seconds: number;
     }
 );
+
+/** One emoji on a message and who chose it, in the order they did. */
+export interface ReactionDto {
+  emoji: string;
+  userIds: number[];
+}
 
 export interface MessageDto {
   id: number;
@@ -60,6 +68,8 @@ export interface MessageDto {
   deleted: boolean;
   /** Who deleted it for everyone: the sender, or a group admin. */
   deletedById: number | null;
+  /** The emoji first used comes first. Empty once deleted for everyone. */
+  reactions: ReactionDto[];
 }
 
 export interface MemberDto extends IPublicUser {
@@ -107,6 +117,37 @@ export interface ChatSummary {
     addMember: GroupPolicy;
     send: GroupPolicy;
   };
+  /** People waiting to join by invite link; 0 for anyone who can't let them in. */
+  joinRequests: number;
+}
+
+/** How long an invite link works; null is until it's revoked. */
+export type InviteExpiry = '1d' | '7d' | '30d';
+
+/** A group's invite link, for its admins. The link is `/join/<code>` on the web app. */
+export interface GroupInviteDto {
+  id: number;
+  code: string;
+  createdAt: Date;
+  expiresAt: Date | null;
+  needsApproval: boolean;
+  joins: number;
+}
+
+export interface JoinRequestDto {
+  user: IPublicUser;
+  createdAt: Date;
+}
+
+/** What someone with an invite link sees before joining, and where they stand. */
+export interface InvitePreview {
+  chatId: number;
+  title: string;
+  avatarUrl: string | null;
+  memberCount: number;
+  /** An admin has to let this person in. */
+  needsApproval: boolean;
+  state: 'open' | 'waiting' | 'declined' | 'member' | 'full';
 }
 
 /**
@@ -167,6 +208,11 @@ export type UpdatePayload =
   | { type: 'message.edited'; data: { message: MessageDto } }
   /** Deleted for everyone: the message comes again as a tombstone (no text). */
   | { type: 'message.deleted'; data: { message: MessageDto } }
+  /** All of a message's reactions, after one was added, changed or taken away. */
+  | {
+      type: 'message.reactions';
+      data: { chatId: number; messageId: number; reactions: ReactionDto[] };
+    }
   /** Deleted for me: only your own devices hear it. */
   | { type: 'message.hidden'; data: { chatId: number; messageIds: number[] } }
   /** These devices of yours were added to an encrypted chat: get the welcome (`mls.welcomes`). */

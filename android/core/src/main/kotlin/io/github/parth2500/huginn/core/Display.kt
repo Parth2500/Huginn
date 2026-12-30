@@ -1,6 +1,7 @@
 package io.github.parth2500.huginn.core
 
 import java.time.Instant
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
@@ -47,6 +48,7 @@ fun systemText(event: SystemEvent?, meId: Long, members: List<User>): String {
             "$actor changed $what to ${if (event.value == "all") "All members" else "Only admins"}"
         }
         "group.added" -> "$actor added ${event.userIds.orEmpty().joinToString { person(it) }}"
+        "group.joined" -> "$actor joined with an invite link"
         "group.removed" -> "$actor removed ${person(event.userId)}"
         "group.role" -> {
             val role = when (event.role) {
@@ -161,7 +163,7 @@ fun lastSeenText(iso: String, now: Instant = Instant.now(), zone: ZoneId = ZoneI
 }
 
 /** Why the message box is closed, or null when you may send. */
-enum class GroupAction { SEND, EDIT_INFO, ADD_MEMBER, REMOVE_MEMBER, SET_ROLE, SETTINGS, DELETE }
+enum class GroupAction { SEND, EDIT_INFO, ADD_MEMBER, REMOVE_MEMBER, SET_ROLE, SETTINGS, INVITE, DELETE }
 
 /** Who may do what in a group: the server's rules (api/src/chat/group-policy.ts), to hide what it would refuse. */
 fun can(action: GroupAction, role: String, policies: Policies, target: String? = null): Boolean {
@@ -172,6 +174,7 @@ fun can(action: GroupAction, role: String, policies: Policies, target: String? =
         GroupAction.EDIT_INFO -> admin || policies.editInfo == "all"
         GroupAction.ADD_MEMBER -> admin || policies.addMember == "all"
         GroupAction.REMOVE_MEMBER -> admin && target == "member"
+        GroupAction.INVITE -> admin
         else -> false
     }
 }
@@ -373,6 +376,20 @@ private fun inQuietHours(settings: Privacy, now: Instant): Boolean {
     val clock = "%02d:%02d".format(Locale.ROOT, time.hour, time.minute)
     val (start, end) = settings.quietStart to settings.quietEnd
     return if (start < end) clock >= start && clock < end else clock >= start || clock < end
+}
+
+/** "22:00", as the server keeps it, shown the way every other time is: "10:00 PM". */
+fun quietTime(clock: String): String =
+    runCatching { LocalTime.parse(clock).format(DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)) }.getOrDefault(clock)
+
+/**
+ * "India Standard Time" when quiet hours run on another clock than this phone's, else null. The clocks
+ * are compared now and half a year on, since names differ for the same zone (Asia/Calcutta, Asia/Kolkata).
+ */
+fun quietZoneElsewhere(settings: Privacy, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String? {
+    val theirs = settings.quietZone?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: return null
+    if (listOf(now, now.plus(182, ChronoUnit.DAYS)).all { theirs.rules.getOffset(it) == zone.rules.getOffset(it) }) return null
+    return DateTimeFormatter.ofPattern("zzzz", Locale.ENGLISH).format(now.atZone(theirs))
 }
 
 /** "Until Fri 8:00 AM", or null when do not disturb is off or over. */

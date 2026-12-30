@@ -1,11 +1,13 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  ElementRef,
   HostListener,
   computed,
   input,
   output,
   signal,
+  viewChild,
 } from '@angular/core';
 import { plainText } from '../../helpers/chat-display';
 import { SearchQuery, markParts } from '../../helpers/message-search';
@@ -15,6 +17,8 @@ import { NgClass, NgTemplateOutlet, DatePipe } from '@angular/common';
 import { AvatarComponent } from '../../../shared/avatar/avatar.component';
 import { IconComponent } from '../../../shared/icon/icon.component';
 import { TonePipe } from '../../../shared/pipes/avatar.pipes';
+import { ReactionBarComponent } from '../reaction-bar/reaction-bar.component';
+import { ReactionChipsComponent } from '../reaction-chips/reaction-chips.component';
 import { RichTextPipe } from '../../../shared/pipes/rich-text.pipe';
 import { DisplayNamePipe } from '../../../shared/pipes/display-name.pipe';
 
@@ -33,6 +37,8 @@ const richText = new RichTextPipe();
     DatePipe,
     TonePipe,
     NgTemplateOutlet,
+    ReactionBarComponent,
+    ReactionChipsComponent,
     DisplayNamePipe
 ],
 })
@@ -91,6 +97,31 @@ export class ChatMessageComponent {
   readonly jump = output<number>();
   readonly menuOpen = signal(false);
 
+  /** Reactions (product-spec.md §10): the quick bar opens from the pill, chips show who reacted. */
+  readonly canReact = input(false);
+  readonly react = output<string | null>();
+  readonly moreReactions = output<void>();
+  readonly showReactions = output<void>();
+  readonly reacting = signal(false);
+  private readonly reactButton = viewChild<ElementRef<HTMLButtonElement>>('reactButton');
+  private readonly bar = viewChild('bar', { read: ElementRef<HTMLElement> });
+  readonly mine = computed(
+    () => this.message().reactions?.find((r) => r.userIds.includes(this.meId()!))?.emoji ?? null,
+  );
+
+  toggleReacting() {
+    this.menuOpen.set(false);
+    this.reacting.set(!this.reacting());
+    if (this.reacting()) {
+      setTimeout(() => this.bar()?.nativeElement.querySelector('button')?.focus());
+    }
+  }
+
+  closeReacting() {
+    this.reacting.set(false);
+    this.reactButton()?.nativeElement.focus();
+  }
+
   /** A quoted message's words, without formatting markers. */
   readonly quoteText = computed(() => {
     const quote = this.message().replyTo;
@@ -106,6 +137,9 @@ export class ChatMessageComponent {
   closeMenuOutside(event: PointerEvent) {
     if (this.menuOpen() && !(event.target as Element).closest('.msg-menu, .more')) {
       this.menuOpen.set(false);
+    }
+    if (this.reacting() && !(event.target as Element).closest('.react-pop, .react')) {
+      this.reacting.set(false);
     }
   }
 

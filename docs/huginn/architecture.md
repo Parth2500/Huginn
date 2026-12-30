@@ -189,7 +189,15 @@ message         id PK (bigint, monotonic per shard), chat_id FK, sender_id FK, s
                 UNIQUE (sender_id, client_message_id)       -- idempotent sends
                 INDEX (chat_id, id DESC)
 
+group_invite    id PK, chat_id FK, code UNIQUE (128 random bits), created_by FK, created_at, expires_at,
+                needs_approval BOOL, revoked_at, joins             -- invite links
+
+group_join_request (chat_id, user_id) PK, invite_id FK, created_at, declined_at
+                -- waiting for an admin; the row goes when they get in
+
 message_hidden  (user_id, message_id) PK                     -- "delete for me"
+
+message_reaction (message_id, user_id) PK, emoji, private BOOL, created_at   -- private: only its author sees it
 
 block           (blocker_id, blocked_id) PK, created_at
 
@@ -203,9 +211,9 @@ push_subscription id PK, device_id FK, endpoint, p256dh, auth, created_at, faile
 user_update     (user_id, seq) PK, type, data JSONB, created_at           -- sync log (§5), pruned at 30 days
 
 report          id PK, reporter_id, person_id, group_id, reason, note, messages JSONB, created_at,
-                closed_at, closed_by_id, outcome                          -- Phase 5 (§9.1)
+                closed_at, closed_by_id, outcome                          -- Phase 5 (§9.2)
 
-moderator       user_id PK                                                 -- Phase 5 (§9.1)
+moderator       user_id PK                                                 -- Phase 5 (§9.2)
 
 media           id PK, owner_id, chat_id, blob_key, byte_size, mime_hint, created_at   -- Phase 3 (ciphertext only)
 ```
@@ -259,6 +267,7 @@ Built in 0.4:
 | `chat.read` | `{ chatId, upTo: messageId }`, capped at the chat's newest; also delivers | `{}`, plus `receipt` updates for the senders (1.5) |
 | `message.info` | `{ messageId }`: your own | `{ entries[]: { user, delivered, deliveredAt, read, readAt }, readCount }` (1.4) |
 | `message.edit` | `{ messageId, text }`: your own, within 15 minutes | `{ message }`, plus `message.edited` to every member (1.4) |
+| `message.react` | `{ messageId, emoji }`: one emoji, or `null` to take yours away | `{}`, plus `message.reactions` to every member who can see the message (4, [#26](https://github.com/Parth2500/Huginn/issues/26)) |
 | `chat.delivered` | `{ chatId, upTo: messageId }`, capped likewise | `{}`, plus `receipt` updates (1.5) |
 | `settings.get` / `settings.update` | `{ readReceipts }` for now; the rest with Settings (1.11) | `{ settings }`; your other tabs get a `settings` event |
 | `group.create` | `{ title, description?, memberIds[] }` | `{ chat }` |
@@ -277,6 +286,20 @@ Group management (`group.update`, `group.members.add`/`remove`, `group.role`, `g
 `group.delete`) and blocks go over **REST**, because they're rare, need clear errors, and are
 easy to audit. Their effects reach other people as updates.
 
+**Invite links** are REST too, since the join page has no socket. A broken rule is a 400 and a
+link that is unknown, revoked or expired a 404, always with the same sentence.
+
+| Request | Who | Result |
+|---|---|---|
+| `GET /api/chats/:id/invites` | admins | `{ invites[], requests[] }` |
+| `POST /api/chats/:id/invites` | admins | `{ expiresIn: '1d' \| '7d' \| '30d' \| null, needsApproval }` → the link |
+| `DELETE /api/chats/:id/invites/:inviteId` | admins | revokes it |
+| `POST` / `DELETE /api/chats/:id/join-requests/:userId` | admins | lets someone in / turns them down |
+| `GET /api/invites/:code` | anyone signed in | the preview, with `state`: `open`, `waiting`, `declined`, `member` or `full` |
+| `POST /api/invites/:code/join` | anyone signed in | joins or asks to; the preview again. Safe to repeat |
+
+When the number of people waiting changes, each admin gets `chat.new` with the new `joinRequests`.
+
 ### 4.3 Server → client
 
 - `update { seq, type, data }`: the only push channel for state changes. Built so far:
@@ -285,6 +308,8 @@ easy to audit. Their effects reach other people as updates.
   `system: { type, … }` with no text and worded by each client (built: `group.created`),
   `message.edited` (to every member: the message with its new text and `editedAt`),
   `message.deleted` (to every member: the message again as a tombstone, with `deletedById`)
+  `message.reactions` (`{ chatId, messageId, reactions[]: { emoji, userIds[] } }`, the whole set each
+  time, so a device never has to add them up)
   and `message.hidden` (to your own devices: `{ chatId, messageIds }` deleted for you). Coming
   with their features: `message.edited`, `chat.updated`, `chat.member`, `receipt`,
   `user.updated` and `block`.
@@ -304,6 +329,7 @@ rate, set well above what a person does by hand:
 | `message.send` and `message.edit` | 60 | 1 a second | person |
 | `mls.commit` | 60 | 1 a second | person |
 | Starting a direct chat (a first message, or `mls.create`) | 20 | 1 every 3 minutes | person |
+| Joining by invite link (REST) | 20 | 1 a minute | person |
 | `typing` (dropped silently) | 10 | 1 a second | person |
 | Search and looking up a person (REST) | 30 | 2 a second | person |
 | Username check | 30 | 1 a second | address |
@@ -468,7 +494,8 @@ compiled to WebAssembly and run in a web worker.
   `{ kind, text, replyTo: { id, senderId, excerpt }, entities, linkPreview, media: { key, digest, … } }`.
 - **Edit** is a new application message `{ editOf, text }`. **Delete for everyone** is
   `{ deleteOf }`, and the server also wipes the target's ciphertext. Reactions (Phase 4) follow
-  the same pattern.
+  the same pattern. Until chats are encrypted they are plain rows in `message_reaction`, and an
+  encrypted chat refuses `message.react`, or the server would learn them.
 - **Receipts and typing stay plaintext metadata.** The server needs them to route and store
   watermarks, and they carry no content.
 - **Membership changes** (add, remove, leave) are MLS commits made by an authorised member's
@@ -573,7 +600,22 @@ Built for 1.9 ([#9](https://github.com/Parth2500/Huginn/issues/9)) in `api/src/n
   sets the status to `active`. Until then the sender's own state has `awaitingAcceptance: true`; a
   `chat.state` update to the sender clears it.
 
-### 9.1 Reports (Phase 5)
+### 9.1 Export and account deletion (Phase 5)
+
+- `GET /api/account/export` streams one JSON document, reading messages 1,000 at a time. A failure
+  part way breaks the connection, so half a file never looks whole. One export at a time per person.
+- `POST /api/account/delete` takes `{ password }`, or `{ username }` for an account without one.
+  Wrong passwords count towards the sign-in limit. `DeleteAccountService` ends a call in progress,
+  leaves each group in a transaction of its own, then erases the rest in one.
+- The `user` row stays, emptied, with `deleted_at` set, because messages and direct chats point to
+  it. `toPublicUser` turns such a row into `{ displayName: "Deleted account", deleted: true }`.
+  Names kept in system lines are replaced too.
+- The other person in a direct chat gets `chat.new` again, so devices that were away learn of it;
+  open apps also get `userUpdated`. A request nobody accepted sends `chat.removed`.
+- **With encryption:** the person's devices go, and with them their key packages and waiting welcomes.
+  Encrypted messages are marked in the export without a text, which the server doesn't have.
+
+### 9.2 Reports (Phase 5)
 
 `api/src/reports/`, over REST:
 
@@ -589,6 +631,8 @@ Built for 1.9 ([#9](https://github.com/Parth2500/Huginn/issues/9)) in `api/src/n
   read the message, so it keeps the reporter's text and marks it `verified: false`, until message
   franking (§7.5).
 - Moderators see a report's messages and nothing else of the chat.
+- Deleting an account (§9.1) removes the reports about it and its moderator role, and takes its name
+  out of reports it made, closed, or has messages in.
 - Whoever runs the server picks moderators with `node dist/moderators.js add <username>`; there is no
   way to become one through the API.
 
@@ -606,6 +650,7 @@ system line. Someone who leaves or is removed keeps history up to that line
 | Send message | ✓ | ✓ | ✓ unless `send_policy = admins` |
 | Edit info | ✓ | ✓ | if `edit_info_policy = all` |
 | Add members | ✓ | ✓ | if `add_member_policy = all` |
+| Invite links, and who joins by them | ✓ | ✓ | – |
 | Remove member | ✓ | ✓ (not admins or the owner) | – |
 | Promote / demote | ✓ | – | – |
 | Change group settings | ✓ | – | – |

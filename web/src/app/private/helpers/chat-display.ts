@@ -22,7 +22,7 @@ export function contacts(chats: Chat[], me: IUser): IUser[] {
   const found = new Map<number, IUser>();
   for (const chat of chats) {
     for (const user of chat.members) {
-      if (user.Id !== undefined && user.Id !== me.Id) {
+      if (user.Id !== undefined && user.Id !== me.Id && !user.deleted) {
         found.set(user.Id, user);
       }
     }
@@ -63,6 +63,26 @@ export function withUpdatedSender(message: ChatMessage, user: IUser): ChatMessag
     : message;
 }
 
+/** How much of a quoted message a reply carries (as on the server). */
+const EXCERPT_LENGTH = 140;
+
+/**
+ * `message` after `changed` was edited or deleted: itself, a reply quoting it, or neither. This
+ * version goes to everyone alike, so what only you may see, such as a reaction someone who blocked
+ * you doesn't know of, comes from the copy held here.
+ */
+export function requoted(message: ChatMessage, changed: ChatMessage): ChatMessage {
+  if (message.id === changed.id) {
+    return changed.deleted ? changed : { ...message, ...changed, reactions: message.reactions };
+  }
+  return message.replyTo?.id === changed.id
+    ? {
+        ...message,
+        replyTo: { ...message.replyTo, excerpt: changed.deleted ? null : (changed.text ?? '').slice(0, EXCERPT_LENGTH) },
+      }
+    : message;
+}
+
 const UNKNOWN_EVENT = 'Something changed in this chat';
 
 /** A system message in words, for this reader: "You created the group “Launch crew”". */
@@ -95,6 +115,8 @@ export function systemText(event: SystemEvent | null, me: IUser, members: IUser[
     }
     case 'group.added':
       return `${actor} added ${event.userIds.map(object).join(', ')}`;
+    case 'group.joined':
+      return `${actor} joined with an invite link`;
     case 'group.removed':
       return `${actor} removed ${object(event.userId)}`;
     case 'group.role': {
@@ -177,6 +199,9 @@ export function byListOrder(a: Chat, b: Chat): number {
 
 /** Why you can't write here, or null when you can. Mirrors the server's rules. */
 export function composerNotice(chat: OpenChat): string | null {
+  if (chat.kind === 'direct' && (chat.members as IUser[]).some((m) => m.deleted)) {
+    return 'This person deleted their account.';
+  }
   if (chat.id === undefined || chat.kind !== 'group') {
     return null;
   }
