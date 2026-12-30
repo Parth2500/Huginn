@@ -70,6 +70,13 @@ export class ChatMember {
   @Column({ type: 'timestamptz', nullable: true })
   hiddenAt: Date | null;
 
+  /**
+   * When this chat last moved in your list, if that isn't the chat's own `lastActivityAt`: what
+   * someone you blocked writes is no activity for you. Null again once a message reaches you.
+   */
+  @Column({ type: 'timestamptz', nullable: true })
+  activityAt: Date | null;
+
   /** "Clear chat": messages up to this id are hidden for you. */
   @Column({ type: 'int', default: 0 })
   clearedBeforeMessageId: number;

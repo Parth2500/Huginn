@@ -88,6 +88,12 @@ function receiptsOf(rows: WatermarkRow[], viewerId: number): Receipts {
   };
 }
 
+/**
+ * When a chat last moved in one person's list (m: chat_member, c: chat). For a former member, a
+ * group's activity ends when they did.
+ */
+export const ACTIVITY = `COALESCE(m."leftAt", m."activityAt", c."lastActivityAt")`;
+
 const directKey = (a: number, b: number) => (a < b ? `${a}:${b}` : `${b}:${a}`);
 
 /** Settings about chats and appearance (product-spec.md §7). */
@@ -127,9 +133,7 @@ export class ChatsService {
       .select(['m.chatId'])
       .where('m.userId = :userId', { userId })
       .andWhere('c.deletedAt IS NULL')
-      .andWhere(
-        '(m.hiddenAt IS NULL OR COALESCE(m.leftAt, c.lastActivityAt) > m.hiddenAt)',
-      )
+      .andWhere(`(m.hiddenAt IS NULL OR ${ACTIVITY} > m.hiddenAt)`)
       .andWhere(
         folder === 'requests'
           ? `m.status = 'request' AND NOT EXISTS (SELECT 1 FROM block b WHERE b."blockerId" = m."userId" AND b."blockedId" = c."createdById")`
@@ -142,19 +146,15 @@ export class ChatsService {
             ? 'm.archivedAt IS NULL'
             : '1 = 1',
       )
-      // For a former member, a group's activity ends when they did.
-      .addSelect('COALESCE(m.leftAt, c.lastActivityAt)', 'activity')
+      .addSelect(ACTIVITY, 'activity')
       .orderBy('activity', 'DESC')
       .addOrderBy('c.id', 'DESC')
       .limit(LIST_PAGE + 1);
     if (before) {
-      query.andWhere(
-        '(COALESCE(m.leftAt, c.lastActivityAt), c.id) < (:at, :id)',
-        {
-          at: before.lastActivityAt,
-          id: before.id,
-        },
-      );
+      query.andWhere(`(${ACTIVITY}, c.id) < (:at, :id)`, {
+        at: before.lastActivityAt,
+        id: before.id,
+      });
     }
     const page = (await query.getMany()).map((m) => m.chatId);
     const hasMore = page.length > LIST_PAGE;
@@ -205,7 +205,7 @@ export class ChatsService {
            JOIN chat c ON c.id = m."chatId"
           WHERE m."userId" = $1 AND m.status = 'active'
             AND m."archivedAt" IS NOT NULL AND c."deletedAt" IS NULL
-            AND (m."hiddenAt" IS NULL OR c."lastActivityAt" > m."hiddenAt")`,
+            AND (m."hiddenAt" IS NULL OR ${ACTIVITY} > m."hiddenAt")`,
         [userId],
       );
     const [requests]: { count: string }[] = await this.dataSource.query(
@@ -214,7 +214,7 @@ export class ChatsService {
          JOIN chat c ON c.id = m."chatId"
         WHERE m."userId" = $1 AND m.status = 'request' AND c."deletedAt" IS NULL
           AND NOT EXISTS (SELECT 1 FROM block b WHERE b."blockerId" = m."userId" AND b."blockedId" = c."createdById")
-          AND (m."hiddenAt" IS NULL OR c."lastActivityAt" > m."hiddenAt")`,
+          AND (m."hiddenAt" IS NULL OR ${ACTIVITY} > m."hiddenAt")`,
       [userId],
     );
     return {
@@ -709,12 +709,15 @@ export class ChatsService {
       manager,
     );
 
-    // Someone who left or was removed sees nothing that happened afterwards.
+    // Someone who left or was removed sees nothing that happened afterwards, and what someone
+    // you blocked writes moves nothing.
     for (const chat of chats) {
       const own = mine.get(chat.id);
       if (own?.leftAfterMessageId) {
         chat.lastMessageId = own.leftAfterMessageId;
         chat.lastActivityAt = own.leftAt!;
+      } else if (own?.activityAt) {
+        chat.lastActivityAt = own.activityAt;
       }
     }
     const lastIds = chats

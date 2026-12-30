@@ -347,6 +347,44 @@ describe('message requests and blocking', () => {
     ).not.toContain(troll.id);
   });
 
+  it('leaves the chat where it was in the list when a blocked person writes', async () => {
+    const me = await register(t.base, 'uma.order');
+    const blocked = await register(t.base, 'vic.order');
+    const friend = await register(t.base, 'wes.order');
+    const [m, v, w] = [await open(me), await open(blocked), await open(friend)];
+    const old = await send(v, me.id, 'old news');
+    const recent = await send(w, me.id, 'hello');
+    for (const { chatId } of [old, recent]) {
+      await ask(m.socket, 'chat.state', { chatIds: [chatId], accept: true });
+    }
+    const listed = async (c: typeof m) =>
+      (await ask(c.socket, 'chats.list', {})).chats;
+    const before = await listed(m);
+    expect(before.map((c: any) => c.id)).toEqual([recent.chatId, old.chatId]);
+
+    await ask(m.socket, 'user.block', { userId: blocked.id });
+    await send(v, me.id, 'one');
+    const { message } = await send(v, me.id, 'two');
+    const after = await listed(m);
+    expect(after.map((c: any) => c.id)).toEqual([recent.chatId, old.chatId]);
+    expect(after[1].lastActivityAt).toBe(before[1].lastActivityAt);
+    expect(after[1].lastMessage.text).toBe('old news');
+    // For the sender it is activity like any other.
+    expect((await listed(v))[0].lastActivityAt).toBe(message.createdAt);
+
+    // Unblocking brings nothing back; the next message moves the chat up again.
+    await ask(m.socket, 'user.unblock', { userId: blocked.id });
+    expect((await listed(m)).map((c: any) => c.id)).toEqual([
+      recent.chatId,
+      old.chatId,
+    ]);
+    await send(v, me.id, 'friends again');
+    expect((await listed(m)).map((c: any) => c.id)).toEqual([
+      old.chatId,
+      recent.chatId,
+    ]);
+  });
+
   it('keeps a deleted chat deleted, and an archived one read, when a blocked person writes', async () => {
     const [me, gone, kept] = await Promise.all(
       ['zia.deletes', 'jay.gone', 'kai.kept'].map((n) => register(t.base, n)),
