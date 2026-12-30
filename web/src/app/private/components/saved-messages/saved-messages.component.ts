@@ -86,6 +86,8 @@ export class SavedMessagesComponent {
   private readonly chats = signal(new Map<number, Chat>());
   /** Only the latest load counts: the list can change while one is on its way. */
   private run = 0;
+  /** What left the list since that load began: its answer may still hold it. */
+  private gone: ((saved: SavedMessage) => boolean)[] = [];
 
   readonly rows = computed(() =>
     (this.saved() ?? []).map(({ message }) => {
@@ -146,6 +148,7 @@ export class SavedMessagesComponent {
 
   private async load(before?: number) {
     const run = ++this.run;
+    this.gone = [];
     this.loading.set(true);
     const page = await this.chatService.savedMessages(before);
     if (run !== this.run) {
@@ -154,7 +157,8 @@ export class SavedMessagesComponent {
     this.loading.set(false);
     this.failed.set(!page);
     if (page) {
-      this.saved.update((list) => (before ? [...(list ?? []), ...page.saved] : page.saved));
+      const fresh = page.saved.filter((s) => !this.gone.some((left) => left(s)));
+      this.saved.update((list) => (before ? [...(list ?? []), ...fresh] : fresh));
       this.chats.update((map) => new Map([...map, ...page.chats.map((c) => [c.id, c] as const)]));
       this.next.set(page.next);
     }
@@ -177,11 +181,16 @@ export class SavedMessagesComponent {
     } else if (update.type === 'chat.state' || update.type === 'chat.removed') {
       const upTo = update.type === 'chat.state' ? update.data.me.clearedBeforeMessageId : Infinity;
       const { chatId } = update.data;
-      this.saved.update((list) => list?.filter((s) => s.message.chatId !== chatId || s.message.id > upTo) ?? null);
+      this.remove((s) => s.message.chatId === chatId && s.message.id <= upTo);
     }
   }
 
   private drop(ids: number[]) {
-    this.saved.update((list) => list?.filter((s) => !ids.includes(s.message.id)) ?? null);
+    this.remove((s) => ids.includes(s.message.id));
+  }
+
+  private remove(left: (saved: SavedMessage) => boolean) {
+    this.gone.push(left);
+    this.saved.update((list) => list?.filter((s) => !left(s)) ?? null);
   }
 }
