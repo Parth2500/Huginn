@@ -170,6 +170,8 @@ storage quotas, and thumbnails made on the device.
 Reactions, forwarding (with "forwarded many times"), saved messages, @mentions, polls, pinned
 messages, invite links (✓ done on the server, web and Android 2026-12-30, [#32](https://github.com/Parth2500/Huginn/issues/32)), scheduled quiet hours (✓ done 2026-12-30, [#33](https://github.com/Parth2500/Huginn/issues/33)).
 
+- **Reactions** ✓ on the server and the web (2026-12-30, [#26](https://github.com/Parth2500/Huginn/issues/26)); Android follows in [#101](https://github.com/Parth2500/Huginn/issues/101).
+
 ## Phase 5: Production
 
 - **Scale:** the Socket.IO Redis adapter, presence in Redis, read replicas, PgBouncer,

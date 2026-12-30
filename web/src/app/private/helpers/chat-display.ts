@@ -66,10 +66,14 @@ export function withUpdatedSender(message: ChatMessage, user: IUser): ChatMessag
 /** How much of a quoted message a reply carries (as on the server). */
 const EXCERPT_LENGTH = 140;
 
-/** `message` after `changed` was edited or deleted: itself, a reply quoting it, or neither. */
+/**
+ * `message` after `changed` was edited or deleted: itself, a reply quoting it, or neither. This
+ * version goes to everyone alike, so what only you may see, such as a reaction someone who blocked
+ * you doesn't know of, comes from the copy held here.
+ */
 export function requoted(message: ChatMessage, changed: ChatMessage): ChatMessage {
   if (message.id === changed.id) {
-    return changed;
+    return changed.deleted ? changed : { ...message, ...changed, reactions: message.reactions };
   }
   return message.replyTo?.id === changed.id
     ? {

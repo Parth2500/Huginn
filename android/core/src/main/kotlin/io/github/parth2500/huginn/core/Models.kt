@@ -108,6 +108,17 @@ data class Message(
 @Serializable
 data class MlsInfo(val groupId: String, val epoch: Long)
 
+/** What to notify about a new message. No title or body with previews off, and no body when it is encrypted. */
+@Serializable
+data class MessageNotice(
+    val chatId: Long,
+    val messageId: Long,
+    val title: String? = null,
+    val body: String? = null,
+    val encrypted: Boolean = false,
+    val sound: Boolean = true,
+)
+
 /** What a reply quotes; no excerpt once the original is deleted. */
 @Serializable
 data class Reply(val id: Long, val senderId: Long? = null, val excerpt: String? = null)

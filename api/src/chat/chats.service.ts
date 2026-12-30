@@ -1429,8 +1429,11 @@ export class ChatsService {
   }
 
   /** Every block between any two of these people, in either direction. */
-  blocksAmong(userIds: number[]) {
-    return this.dataSource.manager.find(Block, {
+  blocksAmong(
+    userIds: number[],
+    manager: EntityManager = this.dataSource.manager,
+  ) {
+    return manager.find(Block, {
       where: { blockerId: In(userIds), blockedId: In(userIds) },
     });
   }

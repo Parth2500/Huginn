@@ -94,6 +94,11 @@ class SyncEngine(
     private var session: CoroutineScope? = null
     private var retry: Job? = null
     private var openChat: Long? = null
+    /** False in the background, where a call can keep the connection: nobody is reading the open chat then. */
+    private var inView = true
+    private val _notices = MutableSharedFlow<MessageNotice>(extraBufferCapacity = 64)
+    /** New messages to notify about: those that came over the connection while the app was out of view. */
+    val notices: SharedFlow<MessageNotice> = _notices
     private val _online = MutableStateFlow(emptySet<Long>())
     /** Who is online, of the people on screen: see [watch]. */
     val online: StateFlow<Set<Long>> = _online
@@ -170,6 +175,15 @@ class SyncEngine(
         _hasOlder.value = false
         // A failure leaves the stored messages on screen; the next connect asks again.
         scope.launch { if (_status.value == Status.ONLINE) runCatching { refreshOpenChat() } }
+    }
+
+    /** The app came to the foreground, or left it. Returns the chat that is on screen now, if any. */
+    fun view(on: Boolean): Long? {
+        val back = on && !inView
+        inView = on
+        val chatId = openChat?.takeIf { on } ?: return null
+        if (back && _status.value == Status.ONLINE) scope.launch { markRead(chatId) }
+        return chatId
     }
 
     /** A screen sliding away closes only its own chat, not one opened since. */
@@ -616,6 +630,11 @@ class SyncEngine(
                 is ServerEvent.CallIncoming -> if (_calls.value == null) _calls.value = CallState(event.call, event.from, incoming = true)
                 is ServerEvent.CallChanged -> callChanged(event.call)
                 is ServerEvent.CallSignal -> if (event.callId == _calls.value?.call?.id) _signals.emit(event.data)
+                // It follows the message itself, which is decrypted by now.
+                is ServerEvent.Notify -> if (!inView) {
+                    val notice = event.notice
+                    _notices.emit(if (notice.encrypted) notice.copy(body = store.message(notice.messageId)?.text) else notice)
+                }
                 ServerEvent.Unauthorized -> end(Status.SIGNED_OUT)
                 ServerEvent.Disconnected -> {
                     watchRound++
@@ -798,7 +817,7 @@ class SyncEngine(
                 val mine = message.sender?.id == meId
                 message.sender?.let { stoppedTyping(it.id) }
                 // A chat left open in the background isn't being read.
-                val looking = !quiet && openChat == message.chatId
+                val looking = !quiet && inView && openChat == message.chatId
                 val known = add(message, looking)
                 if (!mine) queueDelivered(message.chatId, message.id)
                 return {
@@ -933,7 +952,7 @@ class SyncEngine(
         keepPage(reply)
         if (openChat != chatId) return
         _hasOlder.value = reply["hasMore"]?.jsonPrimitive?.boolean == true
-        markRead(chatId)
+        if (inView) markRead(chatId)
     }
 
     private suspend fun markRead(chatId: Long) {
