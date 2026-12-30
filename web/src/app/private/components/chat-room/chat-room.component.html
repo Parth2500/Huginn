@@ -97,6 +97,10 @@
     </button>
   }
 
+  @if (unencrypted()) {
+    <p class="unencrypted">Not encrypted</p>
+  }
+
   <div class="stage">
   <!-- Quiet while searching, or every highlight would be read out; the search bar speaks instead. -->
   <div class="stream" #messages role="log" [attr.aria-live]="search.active() ? 'off' : 'polite'" [attr.aria-busy]="!loaded()"
@@ -191,6 +195,7 @@
             (select)="startSelecting(row.message.id)" (remove)="removeOne(row.message)" (jump)="jumpTo($event)"
             [canInfo]="row.own && row.message.id !== undefined && chat().kind !== 'self'" (info)="showInfo(row.message)"
             [canSave]="row.message.id !== undefined && !row.message.deleted" (save)="save([row.message])"
+            [canReport]="canReport(row.message)" (report)="startReport(row.message)"
             [canReact]="canReact()" (react)="react(row.message, $event)" (moreReactions)="openPicker(row.message)"
             (showReactions)="openReactions(row.message)"
             (openSender)="openProfile.emit($event)">
@@ -235,6 +240,11 @@
             <app-icon name="pencil"></app-icon>Edit
           </button>
         }
+        @if (canReport(pickedMessages()[0])) {
+          <button type="button" class="btn btn-secondary" (click)="startReport(pickedMessages()[0])">
+            <app-icon name="flag"></app-icon>Report
+          </button>
+        }
       }
       @if (canSavePicked()) {
         <button type="button" class="btn btn-secondary" (click)="save(pickedMessages())">
@@ -271,7 +281,7 @@
       @if (replying(); as quoted) {
         <div class="compose-strip">
           <app-icon name="reply"></app-icon>
-          <span class="strip-text"><b>Replying to {{ quoteName(quoted.sender?.Id) }}</b> · {{ quoted.text }}</span>
+          <span class="strip-text"><b>Replying to {{ quoteName(quoted.sender?.Id) }}</b> · {{ words(quoted) }}</span>
           <button type="button" class="icon-btn" (click)="cancelCompose()" aria-label="Cancel reply"><app-icon name="x"></app-icon></button>
         </div>
       } @else if (editing()) {
@@ -326,6 +336,14 @@
   }
 } @error {
   @if (pickingFor()) { <app-load-failed /> }
+}
+
+@defer (when reporting(); prefetch on idle) {
+  @if (reporting(); as message) {
+    <app-report-dialog [person]="message.sender!" [message]="message" (sent)="endReport()" (cancel)="endReport()" />
+  }
+} @error {
+  @if (reporting()) { <app-load-failed /> }
 }
 
 @defer (when reactionsShown(); prefetch on idle) {

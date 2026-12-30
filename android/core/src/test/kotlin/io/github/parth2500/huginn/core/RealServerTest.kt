@@ -9,6 +9,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
@@ -20,7 +22,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 /**
- * Encrypted chats against a running Huginn server that has `ENCRYPTED_CHATS=true` and a database
+ * The app's side against a running Huginn server that has `ENCRYPTED_CHATS=true` and a database
  * nobody minds: set `HUGINN_TEST_SERVER` to its address. Skipped without one.
  */
 class RealServerTest {
@@ -52,6 +54,37 @@ class RealServerTest {
             val seen = { all: Map<Long, Message> -> all.values.filter { it.chatId == chat && it.kind == "text" }.sortedBy { it.id }.map { it.text } }
             runCatching { withTimeout(10_000) { store.messageMap.first { seen(it) == texts.toList() } } }
             assertEquals(texts.toList(), seen(store.messageMap.value))
+        }
+    }
+
+    @Test fun someoneTakesTheirDataAndGoes() {
+        assumeNotNull(System.getenv("HUGINN_TEST_SERVER"))
+        try {
+            runBlocking(thread) {
+                val ann = someone("ann").also { it.online() }
+                val bo = someone("bo").also { it.online() }
+                val chat = ann.engine.sendFirst(bo.session.userId, "bye", "33333333-3333-4333-8333-333333333333").getOrThrow()
+                bo.reads(chat, "bye")
+                assertNull(bo.engine.changeState(listOf(chat), ChatChange.Accept))
+
+                val file = java.io.ByteArrayOutputStream()
+                assertNull(auth.exportData(ann.session, file))
+                val data = HuginnJson.parseToJsonElement(file.toString()).jsonObject
+                assertEquals(ann.session.username, data.getValue("profile").jsonObject.getValue("username").jsonPrimitive.content)
+
+                assertEquals(DeleteResult.Refused("That password isn't right."), auth.deleteAccount(ann.session, true, "Wrong#123"))
+                assertEquals(DeleteResult.Deleted, auth.deleteAccount(ann.session, true, "Secret#123"))
+                withTimeout(10_000) {
+                    ann.engine.status.first { it == Status.SIGNED_OUT }
+                    val kept = bo.store.chatMap.first { all -> all[chat]?.members?.any { it.deleted } == true }.getValue(chat)
+                    assertEquals("Deleted account", chatTitle(kept, bo.session.userId))
+                    assertEquals("This person deleted their account.", composerNotice(kept))
+                }
+                bo.reads(chat, "bye")
+            }
+        } finally {
+            scope.cancel()
+            thread.close()
         }
     }
 

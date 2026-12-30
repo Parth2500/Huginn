@@ -327,13 +327,16 @@ Each of your messages shows one state:
 - Every member's copy becomes read-only with "This group was deleted by Maya", and its history
   is removed from the server.
 
-### 4.9 Invite links (built on the server and web, 2026-12-30)
+### 4.9 Invite links (built, 2026-12-30)
 
 - Admins can create a link that anyone signed in can use to join, and can revoke it, set it to
   expire, or require approval. The link shows a preview card: name, photo and member count.
 - A link works for 1, 7 or 30 days, or until it's revoked. A group has up to 10 at a time, and
   each shows how many people joined with it.
 - Signed out, the link leads to sign-in (or a new account) and then back to the card.
+- **In the Android app** a link to your own server opens as a card over the chats, when tapped in a
+  message or handed over by "Open in the Huginn app" on the link's web page. Opening it never joins
+  by itself. Android can't open the https links directly: every server has its own address.
 - **Approval:** the people waiting are listed in Group info, and the chat shows admins
   "2 people want to join". Someone turned down can't ask again with the same link.
   Someone waiting can still join at once with a link that needs no approval.
@@ -371,11 +374,19 @@ Each of your messages shows one state:
   Unblock".
 - *Settings → Privacy → Blocked people* lists everyone you've blocked, with Unblock.
 
-### 5.3 Report (Phase 5)
+### 5.3 Report (Phase 5, built on the server and web)
 
-- *Report* on a message, a profile or a group, with a reason. Reporting sends the selected
-  messages, decrypted on your device, to moderators. That's the only way moderators ever see
+- *Report* on someone else's message, a profile or a group you're in, with a reason (spam or a
+  scam, harassment or threats, pretending to be someone else, harmful or illegal content,
+  something else) and, if you like, up to 500 characters of details.
+- A reported message goes along. With a profile you can include that person's last messages to you
+  (up to 5, on by default), and block them at the same time. A group's report has no messages. In an
+  encrypted chat your device sends what it decrypted. That's the only way moderators ever see
   message content.
+- The reported person or group isn't told. Moderators see who reported.
+- Moderators have a *Reports* section in Settings with the open reports: *Mark as handled* or
+  *Dismiss* moves one to *Closed*. Whoever runs the server chooses the moderators (README).
+- Not built: Report on Android, and suspending an account.
 
 ### 5.4 Privacy settings (Phase 1)
 
@@ -453,7 +464,21 @@ Each of your messages shows one state:
 | Appearance | Theme: system, light, dark |
 | Devices | Signed-in devices: sign one out, or all others |
 | Security (Phase 2) | Linked devices, your security code, encrypted backup |
-| Account | "Sign-in is managed by Heimdall" with a link; export my data (Phase 5); delete my account (Phase 5) |
+| Account | "Sign-in is managed by Heimdall" with a link; export my data; delete my account (7.1) |
+
+### 7.1 Your data (Phase 5)
+
+- **Export my data** downloads one JSON file: profile (with the photo), how you sign in, devices,
+  settings, blocked people, calls, and every chat with the messages you can see. It has no secrets
+  (password hash, session tokens, push addresses) and only names for other people.
+- **Delete my account** asks for your password, or your username if you only sign in through
+  Heimdall. It happens at once, everywhere, and can't be undone.
+  - **Goes:** everything about you, your Notes to self, message requests nobody accepted, and chats
+    nobody else is in. Your username and email are free to use again.
+  - **Stays:** messages you sent to other people, from "Deleted account".
+  - **Groups:** you leave them. One you own passes to its longest-serving admin, or failing that,
+    its longest-serving member.
+  - **Direct chats** become read-only for the other person: "This person deleted their account."
 
 ---
 

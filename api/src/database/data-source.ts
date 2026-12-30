@@ -36,7 +36,11 @@ import { MlsWelcome } from '../encryption/mls-welcome.entity';
 import { Device } from '../encryption/device.entity';
 import { KeyPackage } from '../encryption/key-package.entity';
 import { Reactions1798300000000 } from './migrations/1798300000000-Reactions';
+import { MemberActivity1798800000000 } from './migrations/1798800000000-MemberActivity';
 import { GroupInvites1798400000000 } from './migrations/1798400000000-GroupInvites';
+import { AccountDeletion1798600000000 } from './migrations/1798600000000-AccountDeletion';
+import { Reports1798700000000 } from './migrations/1798700000000-Reports';
+import { Moderator, Report } from '../reports/report.entity';
 import { SavedMessages1798900000000 } from './migrations/1798900000000-SavedMessages';
 import { SavedMessage } from '../chat/entities/saved-message.entity';
 import { DeviceToken } from '../notifications/device-token.entity';
@@ -76,6 +80,8 @@ export const dataSourceOptions: DataSourceOptions = {
     Call,
     GroupInvite,
     GroupJoinRequest,
+    Report,
+    Moderator,
   ],
   migrations: [
     InitialSchema1792524417068,
@@ -94,6 +100,9 @@ export const dataSourceOptions: DataSourceOptions = {
     Reactions1798300000000,
     GroupInvites1798400000000,
     QuietHours1798500000000,
+    AccountDeletion1798600000000,
+    Reports1798700000000,
+    MemberActivity1798800000000,
     SavedMessages1798900000000,
   ],
   // gen_random_uuid() is built into Postgres 13+, so no extension is needed for UUID keys.

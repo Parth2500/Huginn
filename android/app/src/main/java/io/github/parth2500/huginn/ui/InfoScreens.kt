@@ -56,6 +56,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -66,6 +67,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.parth2500.huginn.R
+import io.github.parth2500.huginn.core.handle
 import io.github.parth2500.huginn.core.groupFallbackUrl
 import io.github.parth2500.huginn.core.groupPictureUrl
 import io.github.parth2500.huginn.core.AuthClient
@@ -80,6 +82,7 @@ import io.github.parth2500.huginn.core.SyncEngine
 import io.github.parth2500.huginn.core.User
 import io.github.parth2500.huginn.core.can
 import io.github.parth2500.huginn.core.isMuted
+import io.github.parth2500.huginn.core.joinRequestsText
 import io.github.parth2500.huginn.core.lastSeenText
 import io.github.parth2500.huginn.core.personName
 import io.github.parth2500.huginn.core.pictureUrl
@@ -90,7 +93,7 @@ import java.util.Locale
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
-private fun date(iso: String, pattern: String) =
+internal fun date(iso: String, pattern: String) =
     Instant.parse(iso).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern(pattern, Locale.ENGLISH))
 
 /** For what the mockups show and Huginn can't do yet. */
@@ -98,17 +101,17 @@ internal fun toast(context: Context, text: String) = Toast.makeText(context, tex
 
 internal fun notYet(context: Context) = Toast.makeText(context, "Not available yet.", Toast.LENGTH_SHORT).show()
 
-private fun report(context: Context, problem: String?) {
+internal fun report(context: Context, problem: String?) {
     if (problem == null) return
     val text = if (problem == "Not connected" || problem == "Timed out") "No connection. Try again when you're back." else problem
     Toast.makeText(context, text, Toast.LENGTH_LONG).show()
 }
 
 /** A clear, leave or delete waiting for a yes. */
-private class Ask(val title: String, val body: String, val action: String, val run: () -> Unit)
+internal class Ask(val title: String, val body: String, val action: String, val run: () -> Unit)
 
 @Composable
-private fun Confirm(ask: Ask, onDismiss: () -> Unit) {
+internal fun Confirm(ask: Ask, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(ask.title) },
@@ -185,9 +188,14 @@ private fun RowScope.MuteTile(chat: Chat, onMute: (String?) -> Unit) {
 /** The app's one kind of menu: a tray from the bottom, with [Entry] rows. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun Tray(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        content()
+internal fun Tray(
+    onDismiss: () -> Unit,
+    /** Opens all the way and scrolls, for a tray whose button at the bottom must not be missed. */
+    whole: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = whole)) {
+        if (whole) Column(Modifier.verticalScroll(rememberScrollState()), content = content) else content()
         Spacer(Modifier.height(16.dp))
     }
 }
@@ -230,7 +238,7 @@ private fun PersonRow(user: User, session: Session, here: Boolean, name: String,
     }
 }
 
-private enum class GroupPage { INFO, ADD, SETTINGS, EDIT, MEDIA }
+private enum class GroupPage { INFO, ADD, SETTINGS, INVITES, EDIT, MEDIA }
 
 /** docs/mockups/pages/Info.html, with AddMembers.html and GroupSettings.html behind it. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -238,6 +246,8 @@ private enum class GroupPage { INFO, ADD, SETTINGS, EDIT, MEDIA }
 fun GroupInfoScreen(
     store: ChatStore, auth: AuthClient, engine: SyncEngine, session: Session, chatId: Long,
     onPerson: (User) -> Unit,
+    /** Opened to answer the people asking to join. */
+    review: Boolean,
     /** The group is no longer on this phone. */
     onGone: () -> Unit,
     onBack: () -> Unit,
@@ -246,7 +256,7 @@ fun GroupInfoScreen(
     val scope = rememberCoroutineScope()
     val all by remember { store.chats() }.collectAsState(null)
     val online by engine.online.collectAsState()
-    var page by rememberSaveable { mutableStateOf(GroupPage.INFO) }
+    var page by rememberSaveable { mutableStateOf(if (review) GroupPage.INVITES else GroupPage.INFO) }
     var ask by remember { mutableStateOf<Ask?>(null) }
     var findMember by remember { mutableStateOf(false) }
     var memberQuery by remember { mutableStateOf("") }
@@ -284,9 +294,10 @@ fun GroupInfoScreen(
                 Permission("Who can send messages", "Choose Admins for announcements", policies.send == "admins") { set(send = it) }
             }
             Spacer(Modifier.size(12.dp))
-            Entry("Invite link", R.drawable.ic_add, "later") { notYet(context) }
             Entry("Transfer ownership", R.drawable.ic_contacts, "later") { notYet(context) }
         }
+        // No longer an admin: the server would refuse it all.
+        GroupPage.INVITES -> if (may(GroupAction.INVITE)) InvitesPage(auth, session, chat) { page = GroupPage.INFO } else LaunchedEffect(Unit) { page = GroupPage.INFO }
         GroupPage.EDIT -> EditGroup(auth, engine, session, chat) { page = GroupPage.INFO }
         GroupPage.MEDIA -> MediaPage { page = GroupPage.INFO }
         GroupPage.INFO -> Page(null, onBack, actions = {
@@ -316,6 +327,9 @@ fun GroupInfoScreen(
                     )
                 }
                 Entry("Media, links and files", R.drawable.ic_image) { page = GroupPage.MEDIA }
+                if (chat.joinRequests != null && may(GroupAction.INVITE)) {
+                    Entry("Invite links", R.drawable.ic_link, joinRequestsText(chat.joinRequests)?.let { "${chat.joinRequests} waiting" }) { page = GroupPage.INVITES }
+                }
                 if (may(GroupAction.SETTINGS)) Entry("Group settings", R.drawable.ic_gear) { page = GroupPage.SETTINGS }
                 if (active) {
                     // Long lists get a box to find someone in; the Search tile opens it for short ones.
@@ -537,8 +551,11 @@ fun ProfileScreen(
                     Box(Modifier.align(Alignment.BottomEnd).padding(4.dp).size(22.dp).background(MaterialTheme.colorScheme.background, CircleShape).padding(3.dp).background(OnlineGreen, CircleShape))
                 }
             }
-            Identity(name, "@${person.username}" + if (here) " · online" else lastSeen?.let { " · last seen ${lastSeenText(it)}" }.orEmpty())
-            Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Identity(
+                name,
+                handle(person)?.let { it + if (here) " · online" else lastSeen?.let { " · last seen ${lastSeenText(it)}" }.orEmpty() } ?: "This account no longer exists",
+            )
+            if (!person.deleted) Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Tile("Message", R.drawable.ic_chat) { onMessage(direct?.id) }
                 Tile("Call", R.drawable.ic_call) { notYet(context) }
                 if (direct != null) {
@@ -547,7 +564,7 @@ fun ProfileScreen(
                     Tile("Mute", R.drawable.ic_muted) { report(context, "Send a message first.") }
                 }
             }
-            profile?.let { shown ->
+            profile?.takeIf { !person.deleted }?.let { shown ->
                 Column(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.surface).padding(16.dp),
@@ -571,7 +588,7 @@ fun ProfileScreen(
                     ask = Ask("Clear chat with $name?", "Every message so far will be removed for you. $name keeps theirs.", "Clear chat") { state(ChatChange.Clear) }
                 }
             }
-            Entry(if (blockedByMe) "Unblock @${person.username}" else "Block @${person.username}", R.drawable.ic_block, danger = !blockedByMe) {
+            if (!person.deleted) Entry(if (blockedByMe) "Unblock @${person.username}" else "Block @${person.username}", R.drawable.ic_block, danger = !blockedByMe) {
                 fun block(on: Boolean) = scope.launch {
                     report(context, engine.block(person.id, on))
                     blockChanges++
@@ -582,7 +599,7 @@ fun ProfileScreen(
                     "Block",
                 ) { block(true) }
             }
-            Entry("Report", R.drawable.ic_flag, "later", danger = true) { notYet(context) }
+            if (!person.deleted) Entry("Report", R.drawable.ic_flag, "later", danger = true) { notYet(context) }
         }
     }
     ask?.let { Confirm(it) { ask = null } }

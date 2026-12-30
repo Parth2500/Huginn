@@ -19,7 +19,6 @@ export interface IUserService {
     excludeId?: number,
   ): Promise<{ available: boolean; reason?: string }>;
   update(id: number, updateUser: IUser): Observable<IUser>;
-  removeById(id: number): Observable<IUser>;
 }
 
 export const UserToken = 'UserService';

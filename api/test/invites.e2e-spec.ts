@@ -190,6 +190,22 @@ describe('Group invite links (4.9)', () => {
 
     const path = `/chats/${chatId}/join-requests`;
     expect((await call(admin, 'POST', `${path}/${yes.id}`)).status).toBe(204);
+    // One person is still waiting: the change everyone hears of says so to the admins only.
+    const told = (who: string) =>
+      sockets[who]
+        .updates()
+        .filter((u) => u.type === 'chat.new')
+        .at(-1)?.data.chat.joinRequests;
+    await expect.poll(() => told('admin')).toBe(1);
+    await expect.poll(() => told('member')).toBe(0);
+    // Running another group doesn't show who is waiting here.
+    const mine = await ask('member', 'group.create', {
+      title: 'Mine',
+      memberIds: [owner.id, admin.id],
+    });
+    expect(mine.ok).toBe(true);
+    const { chats } = await ask('member', 'chats.list', {});
+    expect(chats.find((c: any) => c.id === chatId).joinRequests).toBe(0);
     expect((await call(admin, 'DELETE', `${path}/${no.id}`)).status).toBe(204);
     expect((await call(owner, 'POST', `${path}/${no.id}`)).status).toBe(400);
     const { members, joinRequests } = await view('owner');
@@ -237,6 +253,21 @@ describe('Group invite links (4.9)', () => {
     await c.socket.timeout(5000).emitWithAck('group.leave', { chatId });
     c.socket.close();
     expect((await join(guest, code)).body.state).toBe('member');
+  });
+
+  it('slows down someone who keeps joining and leaving', async () => {
+    const { code } = await create();
+    const guest = await stranger();
+    const answers = await Promise.all(
+      Array.from({ length: 22 }, () => join(guest, code)),
+    );
+    expect(answers.filter((x) => x.status === 200)).toHaveLength(20);
+    expect(answers.find((x) => x.status !== 200)).toMatchObject({
+      status: 429,
+      body: {
+        message: expect.stringMatching(/^You've joined a lot of groups/),
+      },
+    });
   });
 
   it('stops at the group size, and at ten links', async () => {

@@ -155,11 +155,7 @@ export class UserController {
     return this.userService.update(+id, username ? { username } : {});
   }
 
-  @Delete(':id')
-  remove(@Param('id') id: string, @Req() req: RequestModel) {
-    this.assertSelf(+id, req);
-    return this.userService.removeById(+id);
-  }
+  // Accounts are deleted through POST /account/delete (AccountController), never here.
 
   private async publishProfile(id: number) {
     const profile = await this.userService.getOwnProfile(id);

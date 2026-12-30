@@ -98,7 +98,7 @@ export class SessionsService implements OnModuleInit, OnModuleDestroy {
       return null;
     }
     const user = await this.userService.findByIdPromise(session.userId);
-    if (!user) {
+    if (!user || user.deletedAt) {
       return null;
     }
     let extended = false;

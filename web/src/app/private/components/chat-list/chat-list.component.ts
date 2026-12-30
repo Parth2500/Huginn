@@ -24,9 +24,9 @@ import {
   chatPartner,
   chatTitle,
   isMuted,
+  messageWords,
   mutedForever,
   personName,
-  plainText,
   systemText,
 } from '../../helpers/chat-display';
 import { ChatService } from '../../services/chat.service';
@@ -716,7 +716,7 @@ export class ChatListComponent {
     if (message.deleted) {
       return message.deletedById === this.me().Id ? 'You deleted this message' : 'This message was deleted';
     }
-    const text = plainText(message.text ?? '');
+    const text = messageWords(message);
     if (chat.kind === 'self') {
       return text; // every note is yours
     }

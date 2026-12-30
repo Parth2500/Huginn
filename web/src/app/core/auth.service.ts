@@ -22,6 +22,8 @@ export class AuthService {
   /** The server turned away a request mid-session: the session expired or was revoked. */
   readonly ended = new Subject<string>();
   private checked: Promise<IUser | null> | null = null;
+  /** The account is being deleted, which ends this session too: that isn't news. */
+  private deleting = false;
 
   /** The signed-in person, asked of the server once per page load. */
   check(): Promise<IUser | null> {
@@ -106,9 +108,23 @@ export class AuthService {
     return result;
   }
 
+  /**
+   * Deletes the account for good. `proof` is the password, or the username for someone without one.
+   * Rejects when the server refuses, and nobody is signed out then.
+   */
+  async deleteAccount(proof: { password: string } | { username: string }): Promise<void> {
+    this.deleting = true;
+    try {
+      await firstValueFrom(this.http.post('api/account/delete', proof));
+      this.signedOut();
+    } finally {
+      this.deleting = false;
+    }
+  }
+
   /** Called when the server says the session is gone. */
   expire(message: string) {
-    if (this.me()) {
+    if (this.me() && !this.deleting) {
       this.signedOut();
       this.ended.next(message);
     }

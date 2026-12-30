@@ -18,7 +18,7 @@ import { IUser } from 'src/app/models/user.interface';
 import { AvatarComponent } from 'src/app/shared/avatar/avatar.component';
 import { IconComponent } from 'src/app/shared/icon/icon.component';
 import { ToastService } from 'src/app/shared/toast/toast.service';
-import { chatTitle, personName, plainText } from '../../helpers/chat-display';
+import { chatTitle, messageWords, personName } from '../../helpers/chat-display';
 import { shortWhen } from '../../helpers/time-words';
 import { ChatService } from '../../services/chat.service';
 
@@ -99,7 +99,7 @@ export class SavedMessagesComponent {
         // In a direct chat, their name says it all; for your own message, say who it went to.
         place: !chat || (chat.kind === 'direct' && !mine) ? '' : `${chat.kind === 'direct' ? 'To' : 'In'} ${chatTitle(chat, this.me())}`,
         when: shortWhen(message.createdAt),
-        text: message.text === null ? "This message can't be shown here." : plainText(message.text),
+        text: messageWords(message),
       };
     }),
   );

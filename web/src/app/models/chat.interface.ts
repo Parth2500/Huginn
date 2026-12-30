@@ -45,8 +45,10 @@ export interface ChatMessage {
   clientMessageId: string | null;
   sender: IUser | null;
   kind: 'text' | 'system';
-  /** Null once deleted for everyone, and for system messages. */
+  /** Null once deleted for everyone, for system messages, and when it couldn't be decrypted. */
   text: string | null;
+  /** An encrypted message as the server sends it. Null here once its text is known. */
+  ciphertext?: string | null;
   /** Set on system messages only. */
   system: SystemEvent | null;
   replyTo: { id: number; senderId: number | null; excerpt: string | null } | null;
@@ -93,6 +95,7 @@ export type MessageStatus = 'pending' | 'stalled' | 'failed' | 'sent' | 'deliver
 export interface ShownMessage {
   id?: number;
   text: string | null;
+  ciphertext?: string | null;
   sender: IUser | null;
   createdAt: string;
   deleted: boolean;
@@ -186,6 +189,8 @@ export interface Chat {
   /** How far every other member has received and read: the ticks on your messages. */
   receipts: Receipts;
   policies: { editInfo: GroupPolicy; addMember: GroupPolicy; send: GroupPolicy };
+  /** Set when the chat is encrypted: its MLS group and that group's epoch at the time. */
+  mls?: { groupId: string; epoch: number } | null;
   /** People waiting to join by invite link, if you may let them in. Missing in older copies. */
   joinRequests?: number;
 }
@@ -240,10 +245,18 @@ export type Update =
   | { seq: number; type: 'message.deleted'; data: { message: ChatMessage } }
   | { seq: number; type: 'message.reactions'; data: { chatId: number; messageId: number; reactions: Reaction[] } }
   | { seq: number; type: 'message.saved'; data: { chatId: number; messageIds: number[]; saved: boolean } }
-  | { seq: number; type: 'message.hidden'; data: { chatId: number; messageIds: number[] } };
+  | { seq: number; type: 'message.hidden'; data: { chatId: number; messageIds: number[] } }
+  /** These devices of yours were added to an encrypted chat. */
+  | { seq: number; type: 'mls.welcome'; data: { chatId: number; deviceIds: number[] } }
+  /** An encrypted chat's keys moved on from `epoch`. */
+  | {
+      seq: number;
+      type: 'mls.commit';
+      data: { chatId: number; epoch: number; deviceId: number; requestId: string; commit: string };
+    };
 
 /** `retryAfter` (seconds) comes with a refusal for going too fast: the same request may work then. */
-export type Ack<T> = ({ ok: true } & T) | { ok: false; error: string; retryAfter?: number };
+export type Ack<T> = ({ ok: true } & T) | { ok: false; error: string; code?: string; retryAfter?: number };
 
 export interface TypingEvent {
   chatId: number;
@@ -302,5 +315,7 @@ export interface Notice {
   messageId: number;
   title: string | null;
   body: string | null;
+  /** An encrypted message, with previews on: only this device can make the preview. */
+  encrypted?: true;
   sound: boolean;
 }

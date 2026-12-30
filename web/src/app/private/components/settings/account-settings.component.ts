@@ -4,6 +4,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { IconComponent } from 'src/app/shared/icon/icon.component';
 import { ToastService } from 'src/app/shared/toast/toast.service';
+import { YourDataComponent } from './your-data.component';
 import { ProfileService } from '../../services/profile.service';
 
 /** How the person can sign in (GET api/auth/methods). */
@@ -26,7 +27,7 @@ const LINK_OUTCOMES: Record<string, { ok: boolean; text: string }> = {
 @Component({
   selector: 'app-account-settings',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent],
+  imports: [IconComponent, YourDataComponent],
   styleUrls: ['./settings-rows.scss'],
   template: `
     <section aria-labelledby="methods-title">
@@ -88,6 +89,7 @@ const LINK_OUTCOMES: Record<string, { ok: boolean; text: string }> = {
       </button>
       <p class="note">Signing out removes your chats from this browser. They stay in your account.</p>
     </section>
+    <app-your-data [account]="account()" (deleted)="deleted.emit()" />
   `,
 })
 export class AccountSettingsComponent implements OnInit {
@@ -98,7 +100,9 @@ export class AccountSettingsComponent implements OnInit {
   private readonly router = inject(Router);
 
   readonly logout = output<void>();
-  readonly account = signal<{ email: string | null; methods: SignInMethods } | null>(null);
+  /** The account is gone; this device forgets it. */
+  readonly deleted = output<void>();
+  readonly account = signal<{ username: string; email: string | null; methods: SignInMethods } | null>(null);
   readonly failed = signal(false);
   readonly unlinking = signal(false);
 
@@ -123,7 +127,7 @@ export class AccountSettingsComponent implements OnInit {
         firstValueFrom(this.profiles.loadMe()),
         firstValueFrom(this.http.get<SignInMethods>('api/auth/methods')),
       ]);
-      this.account.set({ email: me.email ?? null, methods });
+      this.account.set({ username: me.username ?? '', email: me.email ?? null, methods });
     } catch {
       this.failed.set(true);
     }

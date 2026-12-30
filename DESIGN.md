@@ -457,6 +457,7 @@ Quiet, solid and compact.
 - **Quick bar:** a pill (surface, hairline, Float shadow) 4px above the row, on the bubble's side: six 36px emoji and a plus. Yours has an indigo ring on Indigo Wash, and choosing it again takes it away. It opens from the smile button that leads the hover pill. On touch screens it sits above the selection bar while one message is selected, with 44px targets.
 - **Chips:** 26px pills under the bubble (32px on touch), an emoji and, from two up, a count. Yours has an indigo border on Indigo Wash. A chip opens the list of who reacted (you first, with Remove), in a 360px modal.
 - **Picker:** a 360px modal, or a bottom sheet on phones, with a search field over named groups in 40px cells. The search has focus, except on touch screens, where the keyboard would cover the emoji.
+- **Android:** the quick bar leads the long-press sheet, in 48dp targets. The picker and the list of who reacted are bottom sheets, and chips are 32dp.
 
 ### Saved Messages
 - **Star:** a solid 11px star before the time, only for the person who saved it.
@@ -515,6 +516,7 @@ Quiet, solid and compact.
 - A native modal dialog: at most 400px wide, 24px padding, 16px radius, hairline, Float shadow, over the Scrim. It rises 6px and fades in over 200ms.
 - An 18px 650-weight title that names the result ("Delete chat with Sam Rivera?"), one muted sentence of consequence, then Cancel (secondary) and the action (danger) right-aligned, 8px apart. Below 480px wide the buttons stack, action on top, at 44px.
 - Cancel has focus first, Esc and a click on the scrim cancel, and focus goes back to where it was (or to the list, when the row is gone).
+- **With proof (Delete my account):** a labelled field sits between the sentence and the actions and has focus first instead. Enter submits it, a refusal shows as the field's error line, and while the action runs its label reads "Deleting…" and nothing can be pressed.
 
 ### Chips
 - **Style:** 32px pill, raised surface, 1px hairline, 14px 500 text, with an xs avatar leading.

@@ -21,10 +21,18 @@ fun tick(messageId: Long, receipts: Receipts): Tick = when {
 fun personName(user: User?): String =
     user?.displayName?.ifEmpty { null } ?: user?.username?.ifEmpty { null } ?: "Someone"
 
+/** "@maya", or null for someone who deleted their account: that name is nobody's now. */
+fun handle(user: User?): String? = user?.takeIf { !it.deleted }?.let { "@${it.username}" }
+
+/** The other person in a direct chat. */
+fun partnerOf(chat: Chat, meId: Long): User? = if (chat.kind == "direct") chat.members.find { it.id != meId } else null
+
+/** Direct chats with someone who still has an account. */
+fun contactChats(chats: List<Chat>, meId: Long): List<Chat> = chats.filter { partnerOf(it, meId)?.deleted == false }
+
 fun chatTitle(chat: Chat, meId: Long): String {
     if (chat.kind == "self") return "Notes to self"
-    val partner = if (chat.kind == "direct") chat.members.find { it.id != meId } else null
-    return partner?.let(::personName) ?: chat.title ?: "Chat"
+    return partnerOf(chat, meId)?.let(::personName) ?: chat.title ?: "Chat"
 }
 
 fun systemText(event: SystemEvent?, meId: Long, members: List<User>): String {
@@ -163,7 +171,7 @@ fun lastSeenText(iso: String, now: Instant = Instant.now(), zone: ZoneId = ZoneI
 }
 
 /** Why the message box is closed, or null when you may send. */
-enum class GroupAction { SEND, EDIT_INFO, ADD_MEMBER, REMOVE_MEMBER, SET_ROLE, SETTINGS, DELETE }
+enum class GroupAction { SEND, EDIT_INFO, ADD_MEMBER, REMOVE_MEMBER, SET_ROLE, SETTINGS, INVITE, DELETE }
 
 /** Who may do what in a group: the server's rules (api/src/chat/group-policy.ts), to hide what it would refuse. */
 fun can(action: GroupAction, role: String, policies: Policies, target: String? = null): Boolean {
@@ -174,11 +182,13 @@ fun can(action: GroupAction, role: String, policies: Policies, target: String? =
         GroupAction.EDIT_INFO -> admin || policies.editInfo == "all"
         GroupAction.ADD_MEMBER -> admin || policies.addMember == "all"
         GroupAction.REMOVE_MEMBER -> admin && target == "member"
+        GroupAction.INVITE -> admin
         else -> false
     }
 }
 
 fun composerNotice(chat: Chat): String? = when {
+    chat.kind == "direct" && chat.members.any { it.deleted } -> "This person deleted their account."
     chat.kind != "group" -> null
     chat.me.status == "left" -> "You left this group."
     chat.me.status == "removed" -> "You were removed from this group."
@@ -230,6 +240,7 @@ fun statusLine(chat: Chat, meId: Long, online: Set<Long>, typing: List<String>, 
     val others = chat.members.filter { it.id != meId }
     if (chat.kind == "direct") {
         val partner = others.firstOrNull() ?: return ""
+        if (partner.deleted) return ""
         // No line at all when their privacy (or yours) hides it.
         return if (partner.id in online) "Online" else lastSeen?.let { "Last seen ${lastSeenText(it)}" } ?: ""
     }

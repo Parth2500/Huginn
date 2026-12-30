@@ -67,7 +67,7 @@
       @defer (when settingsOpen(); prefetch on idle) {
         @if (settingsOpen()) {
           <app-settings [me]="user()" [(section)]="settingsSection" (saved)="onProfileSaved($event)"
-            (close)="closeSettings()" (logout)="logout()" />
+            (close)="closeSettings()" (logout)="logout()" (deleted)="leave({ deleted: '1' })" />
         }
       } @error {
         @if (settingsOpen()) { <app-load-failed /> }

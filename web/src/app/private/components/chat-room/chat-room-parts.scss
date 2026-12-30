@@ -46,6 +46,13 @@
 
   .btn { flex: 0 1 160px; }
   .danger { color: var(--danger); }
+
+  /* Up to five in a row on a phone: icon over label, sharing the width. */
+  @media (max-width: 479px) {
+    gap: 4px;
+    padding-inline: 8px;
+    .btn { flex: 1 1 0; min-width: 0; height: 52px; flex-direction: column; gap: 4px; padding: 0 2px; font-size: 12px; }
+  }
 }
 
 .delete-scope {

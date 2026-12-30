@@ -172,6 +172,14 @@ export class MessagesService {
           replyToMessageId: replyTo,
         }),
       );
+      if (blockers.size > 0) {
+        // No activity for them: the chat keeps its place in their list, and stays deleted.
+        await manager.query(
+          `UPDATE chat_member m SET "activityAt" = c."lastActivityAt" FROM chat c
+            WHERE c.id = m."chatId" AND m."chatId" = $1 AND m."userId" = ANY($2) AND m."activityAt" IS NULL`,
+          [chatId, [...blockers]],
+        );
+      }
       await manager.update(
         Chat,
         { id: chatId },
@@ -197,7 +205,7 @@ export class MessagesService {
           status: In(['active', 'request']),
           ...(blockers.size > 0 && { userId: Not(In([...blockers])) }),
         },
-        { hiddenAt: null },
+        { hiddenAt: null, activityAt: null },
       );
       // People who chose not to keep chats archived get this one back in their list.
       const unarchivedResult: unknown = await manager.query(
@@ -217,12 +225,6 @@ export class MessagesService {
         await manager.insert(
           MessageHidden,
           [...blockers].map((userId) => ({ userId, messageId: saved.id })),
-        );
-        // A chat they deleted stays deleted: this isn't activity for them.
-        await manager.update(
-          ChatMember,
-          { chatId, userId: In([...blockers]), hiddenAt: Not(IsNull()) },
-          { hiddenAt: saved.createdAt },
         );
       }
       // Replying to a message request accepts it.
@@ -416,6 +418,13 @@ export class MessagesService {
         await this.chatsService.recipientIds(chatId, manager)
       ).filter((id) => id !== senderId);
       if (
+        await manager.exists(User, {
+          where: { Id: In(others), deletedAt: Not(IsNull()) },
+        })
+      ) {
+        throw new ChatRuleError('This person deleted their account.');
+      }
+      if (
         others.length > 0 &&
         (await manager.exists(Block, {
           where: { blockerId: senderId, blockedId: In(others) },
@@ -561,10 +570,20 @@ export class MessagesService {
       }
       // The same lock as sending and commits, so the epoch can't change underneath.
       await this.chatsService.lockChats(manager, [message.chatId]);
-      const [current] = await manager.find(Message, {
+      // Locked and read again: deleted for everyone meanwhile, the new words mustn't be stored.
+      const current = await manager.findOneOrFail(Message, {
         where: { id: messageId },
-        select: { id: true, body: true, ciphertext: true },
+        select: {
+          id: true,
+          body: true,
+          ciphertext: true,
+          deletedForAllAt: true,
+        },
+        lock: { mode: 'pessimistic_write' },
       });
+      if (current.deletedForAllAt) {
+        throw new ChatRuleError("That message can't be edited.");
+      }
       // Announced twice, an encrypted edit couldn't be decrypted the second time.
       const changed = content.ciphertext
         ? !current.ciphertext?.equals(content.ciphertext)

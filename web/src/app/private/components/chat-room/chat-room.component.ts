@@ -5,7 +5,9 @@ import {
   Component,
   DestroyRef,
   ElementRef,
+  Injector,
   LOCALE_ID,
+  afterNextRender,
   computed,
   effect,
   inject,
@@ -29,9 +31,20 @@ import { IconComponent } from '../../../shared/icon/icon.component';
 import { InitialsPipe, TonePipe } from '../../../shared/pipes/avatar.pipes';
 import { DisplayNamePipe } from '../../../shared/pipes/display-name.pipe';
 import { DevicePrefs } from 'src/app/core/device-prefs.service';
+import { Encryption } from '../../encryption/encryption.service';
 import { keepPresence, watchPresence } from '../../helpers/presence';
 import { IS_MAC } from '../../helpers/shortcuts';
-import { chatPartner, chatTitle, composerNotice, draftTarget, isRequest, personName, systemText } from '../../helpers/chat-display';
+import {
+  chatPartner,
+  chatTitle,
+  composerNotice,
+  draftTarget,
+  isRequest,
+  isUnreadable,
+  messageWords,
+  personName,
+  systemText,
+} from '../../helpers/chat-display';
 import { RequestActionsComponent } from '../request-actions/request-actions.component';
 import { GroupInfoComponent } from '../group-info/group-info.component';
 import { CallsService } from '../../services/calls.service';
@@ -40,6 +53,7 @@ import { MessagesStore } from '../../state/messages.store';
 import { DraftsStore } from '../../state/drafts.store';
 import { OutboxStore } from '../../state/outbox.store';
 import { ConfirmDialogComponent } from 'src/app/shared/confirm-dialog/confirm-dialog.component';
+import { ReportDialogComponent } from '../report-dialog/report-dialog.component';
 import { EmojiPickerComponent } from '../emoji-picker/emoji-picker.component';
 import { ReactionBarComponent } from '../reaction-bar/reaction-bar.component';
 import { ReactionsDialogComponent } from '../reactions-dialog/reactions-dialog.component';
@@ -98,6 +112,7 @@ export type StreamRow =
     ReactionsDialogComponent,
     LoadFailedComponent,
     MessageInfoComponent,
+    ReportDialogComponent,
     MessageSearchBarComponent,
     MessageSearchResultsComponent,
     IconComponent,
@@ -113,6 +128,8 @@ export type StreamRow =
   ],
 })
 export class ChatRoomComponent implements AfterViewInit {
+  private readonly injector = inject(Injector);
+  private readonly encryption = inject(Encryption);
   private chatService = inject(ChatService);
   readonly calls = inject(CallsService);
   private messagesStore = inject(MessagesStore);
@@ -176,10 +193,10 @@ export class ChatRoomComponent implements AfterViewInit {
   /** There's a composer to reply or edit in. */
   readonly canWrite = computed(() => !this.request() && !this.blocked() && !this.notice());
 
-  /** You can react wherever you're a member, also where only admins write. */
+  /** You can react wherever you're a member, also where only admins write. Not in encrypted chats yet. */
   readonly canReact = computed(() => {
     const chat = this.chat();
-    return chat.id !== undefined && chat.me.status === 'active' && !this.blocked();
+    return chat.id !== undefined && !chat.mls && chat.me.status === 'active' && !this.blocked();
   });
 
   readonly otherMembers = computed(() => this.chat().members.filter((u) => u.Id !== this.me().Id));
@@ -250,6 +267,8 @@ export class ChatRoomComponent implements AfterViewInit {
   /** Message info, open in the drawer, and what gets focus back when it closes. */
   readonly infoFor = signal<ChatMessage | null>(null);
   private infoReturn: HTMLElement | null = null;
+  /** The message being reported to the moderators. */
+  readonly reporting = signal<ChatMessage | null>(null);
   /** The message the emoji picker, or the list of who reacted, is open for. */
   private readonly pickingId = signal<number | undefined>(undefined);
   private readonly reactionsId = signal<number | undefined>(undefined);
@@ -266,7 +285,7 @@ export class ChatRoomComponent implements AfterViewInit {
 
   /** Search in this chat (ux-design.md §3.8): the bar replaces the header. */
   readonly search = inject(MessageSearch);
-  readonly canCall = computed(() => !!this.partner() && !this.isDraft() && !this.request() && !this.blocked() && !this.awaiting());
+  readonly canCall = computed(() => !!this.partner() && !this.isDraft() && !this.request() && !this.blocked() && !this.awaiting() && !this.partner()?.deleted);
   readonly canSearch = computed(() => !this.isDraft() && !this.request());
   /** The results list: beside the messages on a wide screen, over them on a narrow one. */
   readonly listing = signal(false);
@@ -327,6 +346,9 @@ export class ChatRoomComponent implements AfterViewInit {
     }
     const partner = this.partner();
     if (partner) {
+      if (partner.deleted) {
+        return 'This account no longer exists';
+      }
       if (this.blocked()) {
         return 'Blocked';
       }
@@ -488,6 +510,14 @@ export class ChatRoomComponent implements AfterViewInit {
 
   // ---- Reply, edit and the message menu -------------------------------------------------------
 
+  readonly words = messageWords;
+
+  /** Said only where new chats are encrypted: there, one that isn't may come as a surprise. */
+  readonly unencrypted = computed(() => {
+    const chat = this.chat();
+    return this.encryption.encryptNew() && chat.id !== undefined && !chat.mls;
+  });
+
   /** Your own text message, stored, and under 15 minutes old. */
   canEdit(message: ShownMessage): boolean {
     return (
@@ -495,6 +525,7 @@ export class ChatRoomComponent implements AfterViewInit {
       message.id !== undefined &&
       message.kind !== 'system' &&
       !message.deleted &&
+      message.text !== null &&
       message.sender?.Id === this.me().Id &&
       Date.now() - Date.parse(message.createdAt) <= UNSEND_WINDOW_MS
     );
@@ -530,6 +561,29 @@ export class ChatRoomComponent implements AfterViewInit {
     } else {
       const what = ids.length === 1 ? 'Message' : `${ids.length} messages`;
       this.toast.show(saved ? `${what} saved.` : `${what} unsaved.`);
+    }
+  }
+
+  /** Someone else's words, stored and readable here: there is something to show the moderators. */
+  canReport(message: ShownMessage): boolean {
+    const { id, text, sender } = message;
+    return id !== undefined && !!text && !isUnreadable(message) && !!sender && !sender.deleted && sender.Id !== this.me().Id;
+  }
+
+  startReport(message: ShownMessage) {
+    this.endSelecting();
+    this.reporting.set(this.history()?.messages.find((m) => m.id === message.id) ?? null);
+  }
+
+  /** The menu that opened it is closed by now: back to that message's ⋯ button. */
+  endReport() {
+    const id = this.reporting()?.id;
+    this.reporting.set(null);
+    if (id !== undefined) {
+      // Once the dialog is gone: nothing behind it can take focus before.
+      afterNextRender(() => this.messageElement(id)?.querySelector<HTMLElement>('.more')?.focus(), {
+        injector: this.injector,
+      });
     }
   }
 
@@ -770,7 +824,7 @@ export class ChatRoomComponent implements AfterViewInit {
       this.chatMessage.setValue(this.draftKey ? this.drafts.get(this.draftKey) : '');
       setTimeout(() => this.resizeComposer());
       if (text !== editing.text) {
-        void this.chatService.editMessage(editing.id, text).then((error) => error && this.toast.error(error));
+        void this.chatService.editMessage(editing, text).then((error) => error && this.toast.error(error));
       }
       return;
     }
@@ -1002,6 +1056,7 @@ export class ChatRoomComponent implements AfterViewInit {
     this.replying.set(null);
     this.editing.set(null);
     this.infoFor.set(null);
+    this.reporting.set(null);
     this.pickingId.set(undefined);
     this.reactionsId.set(undefined);
     const chat = this.chat();
