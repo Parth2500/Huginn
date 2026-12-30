@@ -92,23 +92,19 @@ export class UpdatesService implements OnModuleInit, OnModuleDestroy {
       addressed.push({ userId, update: { ...payload, seq } });
     }
     // One message to a whole group is one payload: it goes to Postgres once, not once per person.
-    const payloads = new Map<
-      object,
-      { n: number; type: string; json: string }
-    >();
+    const unique: { type: string; json: string }[] = [];
+    const places = new Map<object, number>();
     const order = addressed.map(({ update }) => {
-      let payload = payloads.get(update.data);
-      if (!payload) {
-        payload = {
-          n: payloads.size + 1,
+      let n = places.get(update.data);
+      if (n === undefined || unique[n - 1].type !== update.type) {
+        n = unique.push({
           type: update.type,
           json: JSON.stringify(update.data),
-        };
-        payloads.set(update.data, payload);
+        });
+        places.set(update.data, n);
       }
-      return payload.n;
+      return n;
     });
-    const unique = [...payloads.values()];
     await manager.query(
       `INSERT INTO user_update ("userId", seq, type, data)
        SELECT e."userId", e.seq, p.type, p.data
