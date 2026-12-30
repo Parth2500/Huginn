@@ -67,6 +67,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.parth2500.huginn.R
+import io.github.parth2500.huginn.core.handle
 import io.github.parth2500.huginn.core.groupFallbackUrl
 import io.github.parth2500.huginn.core.groupPictureUrl
 import io.github.parth2500.huginn.core.AuthClient
@@ -550,8 +551,11 @@ fun ProfileScreen(
                     Box(Modifier.align(Alignment.BottomEnd).padding(4.dp).size(22.dp).background(MaterialTheme.colorScheme.background, CircleShape).padding(3.dp).background(OnlineGreen, CircleShape))
                 }
             }
-            Identity(name, "@${person.username}" + if (here) " · online" else lastSeen?.let { " · last seen ${lastSeenText(it)}" }.orEmpty())
-            Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Identity(
+                name,
+                handle(person)?.let { it + if (here) " · online" else lastSeen?.let { " · last seen ${lastSeenText(it)}" }.orEmpty() } ?: "This account no longer exists",
+            )
+            if (!person.deleted) Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Tile("Message", R.drawable.ic_chat) { onMessage(direct?.id) }
                 Tile("Call", R.drawable.ic_call) { notYet(context) }
                 if (direct != null) {
@@ -560,7 +564,7 @@ fun ProfileScreen(
                     Tile("Mute", R.drawable.ic_muted) { report(context, "Send a message first.") }
                 }
             }
-            profile?.let { shown ->
+            profile?.takeIf { !person.deleted }?.let { shown ->
                 Column(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.surface).padding(16.dp),
@@ -584,7 +588,7 @@ fun ProfileScreen(
                     ask = Ask("Clear chat with $name?", "Every message so far will be removed for you. $name keeps theirs.", "Clear chat") { state(ChatChange.Clear) }
                 }
             }
-            Entry(if (blockedByMe) "Unblock @${person.username}" else "Block @${person.username}", R.drawable.ic_block, danger = !blockedByMe) {
+            if (!person.deleted) Entry(if (blockedByMe) "Unblock @${person.username}" else "Block @${person.username}", R.drawable.ic_block, danger = !blockedByMe) {
                 fun block(on: Boolean) = scope.launch {
                     report(context, engine.block(person.id, on))
                     blockChanges++
@@ -595,7 +599,7 @@ fun ProfileScreen(
                     "Block",
                 ) { block(true) }
             }
-            Entry("Report", R.drawable.ic_flag, "later", danger = true) { notYet(context) }
+            if (!person.deleted) Entry("Report", R.drawable.ic_flag, "later", danger = true) { notYet(context) }
         }
     }
     ask?.let { Confirm(it) { ask = null } }

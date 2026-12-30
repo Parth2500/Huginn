@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.parth2500.huginn.Heimdall
+import io.github.parth2500.huginn.HuginnApp
 import io.github.parth2500.huginn.core.AccountInfo
 import io.github.parth2500.huginn.core.AuthClient
 import io.github.parth2500.huginn.core.Device
@@ -140,7 +141,7 @@ internal fun PrivacyPage(engine: SyncEngine, onBack: () -> Unit, onBlocked: () -
 private fun label(options: List<Pair<String, String>>, value: String) = options.firstOrNull { it.first == value }?.second ?: value
 
 @Composable
-private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
+internal fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
     Text(
         title, Modifier.padding(start = 16.dp, top = 8.dp).semantics { heading() },
         style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
@@ -242,7 +243,7 @@ internal fun DevicesPage(auth: AuthClient, session: Session, onBack: () -> Unit)
     }
 }
 
-/** docs/mockups/pages/Account.html: how you sign in. Export and delete come later (Phase 5). */
+/** docs/mockups/pages/Account.html: how you sign in, and your data. */
 @Composable
 internal fun AccountPage(auth: AuthClient, session: Session, onBack: () -> Unit) {
     val context = LocalContext.current
@@ -270,10 +271,7 @@ internal fun AccountPage(auth: AuthClient, session: Session, onBack: () -> Unit)
                     }
                 }
             }
-            Section("Your data") {
-                Row2("Export my data", "Phase 5") { notYet(context) }
-                Row2("Delete my account", "Phase 5") { notYet(context) }
-            }
+            YourData(context.applicationContext as HuginnApp, now, session.username)
         }
     }
     if (unlinking) AlertDialog(
