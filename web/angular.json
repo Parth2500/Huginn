@@ -33,8 +33,14 @@
                 "glob": "**/*",
                 "input": "public"
               },
-              "src/assets"
+              "src/assets",
+              {
+                "glob": "{corecrypto.js,worker.js,core_crypto_ffi.wasm}",
+                "input": "node_modules/@wireapp/core-crypto/dist",
+                "output": "core-crypto/12.0.0"
+              }
             ],
+            "webWorkerTsConfig": "tsconfig.worker.json",
             "styles": [
               "src/styles.scss"
             ]

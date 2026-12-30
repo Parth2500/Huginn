@@ -446,8 +446,9 @@ when the server can't be reached, the web app answers contacts and groups from i
 
 ### 7.1 Choice: MLS
 
-**MLS** (Messaging Layer Security, RFC 9420) is used for every chat kind, through **OpenMLS**
-compiled to WebAssembly and run in a web worker.
+**MLS** (Messaging Layer Security, RFC 9420) is used for every chat kind, through Wire's
+**core-crypto**, which is built on **OpenMLS**: on Android as a native library, in the browser as
+WebAssembly run in a web worker.
 
 - **Why MLS:**
   - One protocol for self, direct and group chats.
@@ -472,7 +473,9 @@ compiled to WebAssembly and run in a web worker.
 - **Each browser profile is a device.**
   - On first use it generates an MLS signature key pair and uploads several **KeyPackages**,
     which others use to add the device to groups.
-  - Keys are stored in IndexedDB, wrapped by a non-extractable WebCrypto key.
+  - The key store is core-crypto's own encrypted database, in the browser's private file system
+    (OPFS). The key to it, and the secret that names the device to the server, are in IndexedDB,
+    wrapped by a non-extractable WebCrypto key. Signing out deletes both.
 - **Linking a new device:**
   1. The new device signs in through Heimdall.
   2. An existing device approves it, by scanning a QR code or confirming a short code.
@@ -480,6 +483,22 @@ compiled to WebAssembly and run in a web worker.
 - **Removing a device** removes it from every group (an MLS commit), so it can't read anything
   new.
 - **Self chat** is an MLS group of just the user's own devices.
+
+**In the browser** (`web/src/app/private/encryption/`):
+
+- **Loading:** the library is about 3 MB compressed, so it's fetched only once there is something to
+  encrypt. It's served as it comes, from `/core-crypto/<version>/`, copied there by `angular.json`.
+- **Several tabs:** the key store can be open only once per browser. `KeyHolder` passes it around
+  with a Web Lock. A tab keeps it until another one asks, because opening takes about 0.3 s.
+- **Each message decrypts once,** so its text is kept in IndexedDB (`plain`), under the hash of its
+  ciphertext, before MLS moves on. Whichever tab decrypts an update moves `decryptedSeq`, and the
+  others read what it kept. What the server sends again is matched by that hash, and must be the
+  same message, chat and sender.
+- **Updates are worked through one at a time,** in order. If the keys can't be opened, the updates
+  are tried again; after a minute they go on, and `skippedSeq` remembers where to return to.
+- **A browser that can't keep keys** (no OPFS, private windows in some browsers, plain http) never
+  registers as a device. Its owner's new chats are plain, and say "Not encrypted". Chats that are
+  encrypted show "Couldn't decrypt this message" there.
 
 ### 7.4 Messages under MLS
 
