@@ -470,7 +470,7 @@ class SyncEngineTest {
         assertEquals(CACHE_VERSION, upgradeCache(store, CACHE_VERSION))
         assertEquals(40L, store.lastSeq())
         assertEquals(CACHE_VERSION, upgradeCache(store, null))
-        assertNull(store.lastSeq())
+        assertEquals(40L, store.lastSeq()) // encrypted messages since then are only in the updates
         assertTrue(store.chatMap.value.isEmpty())
         assertNotNull(store.pending("p"))
     }

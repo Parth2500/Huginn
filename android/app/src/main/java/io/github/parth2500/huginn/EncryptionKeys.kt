@@ -58,5 +58,5 @@ class EncryptionKeys(private val folder: File, private val sealer: Sealer) {
 class HttpKeyServer(private val auth: AuthClient, private val session: Session, private val keys: EncryptionKeys) : KeyServer {
     override suspend fun register() = auth.registerEncryption(session, withContext(Dispatchers.IO) { keys.secret() })
     override suspend fun upload(packages: List<ByteArray>) = auth.uploadKeyPackages(session, packages)
-    override suspend fun claim(userId: Long) = auth.claimKeyPackages(session, userId)
+    override suspend fun claim(userIds: List<Long>) = auth.claimKeyPackages(session, userIds)
 }

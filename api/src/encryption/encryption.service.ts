@@ -168,6 +168,19 @@ export class EncryptionService {
     );
   }
 
+  /** Every signed-in device of these people. */
+  devicesOf(
+    userIds: number[],
+    manager: EntityManager,
+  ): Promise<{ id: number; userId: number }[]> {
+    return manager.query(
+      `SELECT d.id, d."userId" FROM device d
+         JOIN session s ON s.id = d."sessionId" AND s."expiresAt" > now()
+        WHERE d."userId" = ANY($1) ORDER BY d.id`,
+      [userIds],
+    );
+  }
+
   private async countUsable(manager: EntityManager, deviceId: number) {
     const [{ count }]: { count: number }[] = await manager.query(
       `SELECT count(*)::int AS count FROM key_package WHERE "deviceId" = $1 AND ${USABLE}`,

@@ -27,6 +27,13 @@ export class MlsGroup {
   @Column()
   epoch: number;
 
+  /**
+   * Goes up whenever someone joins or leaves the chat. A group's messages name the version they
+   * were encrypted for, so none is taken that was made for people who have left.
+   */
+  @Column({ default: 1 })
+  membersVersion: number;
+
   /** The MLS GroupInfo of this epoch: what a device needs to join by itself. */
   @Column({ type: 'bytea', select: false })
   groupInfo: Buffer;

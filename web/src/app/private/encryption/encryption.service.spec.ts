@@ -6,9 +6,11 @@ import { CustomSocketService } from '../services/custom-socket.service';
 import { ChatsStore } from '../state/chats.store';
 import { LocalDb, OutboxEntry, Plain, SealedKeys } from '../state/local-db';
 import { MessagesStore } from '../state/messages.store';
-import { CantSend, Encryption } from './encryption.service';
+import { Behind, CantSend, Encryption } from './encryption.service';
 import { KeyHolder, Keys } from './key-holder';
-import type { DeviceRef, Save } from './mls-client';
+import type { DeviceRef, Handshake, Save } from './mls-client';
+
+type Deliver = (made: Handshake) => Promise<boolean>;
 
 const base64 = (text: string) => btoa(text);
 
@@ -36,10 +38,28 @@ class FakeKeys implements Partial<Keys> {
   from: DeviceRef = { userId: 2, deviceId: 20 };
   in: DeviceRef[] = [{ userId: 1, deviceId: 10 }, { userId: 2, deviceId: 20 }];
   decrypts = 0;
+  /** Who was let in and taken out. */
+  log: string[] = [];
   keyPackages = async () => [];
   epoch = async () => 1;
   members = async () => this.in;
   encrypt = async (_group: string, text: Uint8Array) => ({ ciphertext: text, epoch: 1 });
+  remove = async (_group: string, devices: DeviceRef[], deliver: Deliver) => {
+    await this.commit(deliver);
+    this.in = this.in.filter((device) => !devices.some((d) => d.deviceId === device.deviceId));
+    this.log.push(`out ${devices.map((d) => d.deviceId)}`);
+  };
+  add = async (_group: string, packages: { device: DeviceRef }[], deliver: Deliver) => {
+    await this.commit(deliver);
+    this.in = [...this.in, ...packages.map((p) => p.device)];
+    this.log.push(`in ${packages.map((p) => p.device.deviceId)}`);
+  };
+  private async commit(deliver: Deliver) {
+    const bytes = new Uint8Array([1]);
+    if (!(await deliver({ commit: bytes, welcome: bytes, groupInfo: bytes }))) {
+      throw Object.assign(new Error('refused'), { name: 'CommitRefused' });
+    }
+  }
   decrypt = async (_group: string, ciphertext: Uint8Array, save: Save) => {
     this.decrypts++;
     await save(this.from, ciphertext);
@@ -71,7 +91,10 @@ describe('Encryption', () => {
   let keys: FakeKeys;
   let opens: () => Promise<Keys>;
   let encryption: Encryption;
-  let answer: () => object;
+  /** What the server answers. */
+  let server: Record<string, object>;
+  /** The chat as this browser knows it. */
+  let stored: Chat;
 
   const arrives = async (seq: number, type: 'message.new' | 'message.edited', m: ChatMessage) => {
     const update = { seq, type, data: { message: m } } as Update;
@@ -82,14 +105,15 @@ describe('Encryption', () => {
   beforeEach(() => {
     db = new FakeDb();
     keys = new FakeKeys();
-    answer = () => ({ ok: true });
+    server = {};
+    stored = chat;
     opens = async () => keys as unknown as Keys;
     TestBed.configureTestingModule({
       providers: [
         { provide: LocalDb, useValue: db },
-        { provide: HttpClient, useValue: { put: () => of({ id: 10, keyPackages: 50 }), post: () => of({}) } },
-        { provide: CustomSocketService, useValue: { request: async () => answer() } },
-        { provide: ChatsStore, useValue: { get: (id: number) => (id === 9 ? chat : undefined) } },
+        { provide: HttpClient, useValue: { put: () => of({ id: 10, keyPackages: 50 }), post: () => of(server['claim'] ?? {}) } },
+        { provide: CustomSocketService, useValue: { request: async (event: string) => ({ ok: true, ...server[event] }) } },
+        { provide: ChatsStore, useValue: { get: (id: number) => (id === 9 ? stored : undefined) } },
         { provide: MessagesStore, useValue: { history: () => undefined } },
         {
           provide: KeyHolder,
@@ -181,10 +205,67 @@ describe('Encryption', () => {
   it('asks again when it was too fast for the server, and gives up a message only for a real no', async () => {
     keys.epoch = async () => null as unknown as number; // not in the group yet
     const m = message(5, { v: 1, text: 'hi' });
-    answer = () => ({ ok: false, error: "You're doing that too fast.", retryAfter: 9 });
+    server['mls.welcomes'] = { welcomes: [] };
+    server['mls.group'] = { ok: false, error: "You're doing that too fast.", retryAfter: 9 };
     await expect(arrives(1, 'message.new', m)).rejects.toThrow('too fast');
-    answer = () => ({ ok: false, error: 'You are not in this chat.' });
-    keys.epoch = async () => 1;
-    expect((await arrives(1, 'message.new', m)).text).toBe('hi');
+    server['mls.group'] = { ok: false, error: 'You are not in this chat.' };
+    expect((await arrives(1, 'message.new', m)).text).toBeNull();
+  });
+
+  describe('in a group', () => {
+    const group = { ...chat, kind: 'group', members: [{ Id: 1 }, { Id: 3 }] } as unknown as Chat;
+    const entry = { clientMessageId: 'mine', text: 'hello', chatId: 9 } as OutboxEntry;
+
+    beforeEach(() => {
+      stored = group;
+      server['mls.members'] = {
+        version: 4,
+        memberIds: [1, 3],
+        devices: [
+          { userId: 1, deviceId: 10 },
+          { userId: 3, deviceId: 30 },
+          { userId: 3, deviceId: 31 },
+        ],
+      };
+      server['mls.commit'] = { accepted: true };
+      server['claim'] = {
+        devices: [
+          { userId: 3, deviceId: 30, keyPackage: base64('a') },
+          { userId: 3, deviceId: 31, keyPackage: null },
+        ],
+      };
+    });
+
+    it('takes out who left and lets in who joined before it writes, once', async () => {
+      keys.in.push({ userId: 1, deviceId: 11 }); // signed out since
+      expect(await encryption.seal(group, entry)).toMatchObject({ epoch: 1, members: 4 });
+      expect(keys.log).toEqual(['out 20,11', 'in 30']); // 31 has no package left, and joins by itself
+      await encryption.seal(group, entry);
+      expect(keys.log).toHaveLength(2);
+    });
+
+    it('goes on without new devices when the group has grown too big for the server', async () => {
+      server['mls.commit'] = { ok: false, error: "That welcome can't be used." };
+      keys.in = keys.in.filter((device) => device.userId !== 2); // nobody to take out
+      expect(await encryption.seal(group, entry)).toMatchObject({ members: 4 });
+      expect(keys.log).toEqual([]);
+    });
+
+    it('looks again when the server says that people changed', async () => {
+      await encryption.seal(group, entry);
+      encryption.outOfLine(9);
+      server['mls.members'] = { version: 5, memberIds: [1, 3], devices: [{ userId: 1, deviceId: 10 }] };
+      expect(await encryption.seal(group, entry)).toMatchObject({ members: 5 });
+    });
+
+    it("writes nothing while its list of people isn't the server's, or someone else changes the keys", async () => {
+      stored = { ...group, members: [{ Id: 1 }] } as unknown as Chat;
+      await expect(encryption.seal(stored, entry)).rejects.toThrow(Behind);
+      expect(keys.log).toEqual([]);
+      stored = group;
+      server['mls.commit'] = { accepted: false };
+      await expect(encryption.seal(group, entry)).rejects.toThrow(Behind);
+      expect(keys.in.some((device) => device.userId === 2)).toBe(true);
+    });
   });
 });

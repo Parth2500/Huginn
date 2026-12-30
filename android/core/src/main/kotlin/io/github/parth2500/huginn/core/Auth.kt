@@ -395,8 +395,8 @@ class AuthClient(private val http: OkHttpClient) {
     }
 
     /** One key package of each device of someone. */
-    suspend fun claimKeyPackages(session: Session, userId: Long): List<ClaimedDevice> =
-        encryption<JsonObject>(session, "key-packages/claim") { post(json { put("userIds", JsonArray(listOf(JsonPrimitive(userId)))) }) }
+    suspend fun claimKeyPackages(session: Session, userIds: List<Long>): List<ClaimedDevice> =
+        encryption<JsonObject>(session, "key-packages/claim") { post(json { put("userIds", JsonArray(userIds.map(::JsonPrimitive))) }) }
             .getValue("devices").jsonArray.map { HuginnJson.decodeFromJsonElement(ClaimedDevice.serializer(), it) }
 
     private suspend inline fun <reified T> encryption(session: Session, path: String, noinline build: Request.Builder.() -> Unit): T {

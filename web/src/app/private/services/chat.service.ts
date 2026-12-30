@@ -18,7 +18,7 @@ import {
 } from 'src/app/models/chat.interface';
 import { IUser } from 'src/app/models/user.interface';
 import { DevicePrefs } from 'src/app/core/device-prefs.service';
-import { CantSend, Encryption, Sealed } from '../encryption/encryption.service';
+import { Behind, CantSend, Encryption, Sealed } from '../encryption/encryption.service';
 import { isRequest } from '../helpers/chat-display';
 import { ChatsStore } from '../state/chats.store';
 import { LocalDb, OutboxEntry } from '../state/local-db';
@@ -550,6 +550,19 @@ export class ChatService {
   }
 
   async createGroup(input: { title: string; description?: string; memberIds: number[] }) {
+    if (this.encryption.encryptNew()) {
+      try {
+        const made = await this.awaitFeed(() => this.encryption.createGroup(input));
+        if (made) {
+          const [chat] = await this.encryption.revealChats([made]);
+          this.chats.upsert([chat]);
+          return chat;
+        }
+      } catch (error) {
+        this.reportFailure(error instanceof CantSend ? error.message : 'offline', "Couldn't create the group.");
+        return null;
+      }
+    }
     const result = await this.socket.request<{ chat: Chat }>('group.create', input);
     if (!result.ok) {
       this.reportFailure(result.error, "Couldn't create the group.");
@@ -1127,11 +1140,18 @@ export class ChatService {
       return this.socket.request<T>(event, { ...data, ...text });
     }
     for (let i = 0; i < SEND_TRIES; i++) {
-      const sealed = await this.awaitFeed(seal);
-      const result = await this.socket.request<T>(event, { ...data, ...sealed });
-      if (result.ok || result.code !== 'epoch') {
-        return result;
+      try {
+        const sealed = await this.awaitFeed(seal);
+        const result = await this.socket.request<T>(event, { ...data, ...sealed });
+        if (result.ok || (result.code !== 'epoch' && result.code !== 'members')) {
+          return result;
+        }
+      } catch (error) {
+        if (!(error instanceof Behind)) {
+          throw error;
+        }
       }
+      this.encryption.outOfLine(chat.id);
       // The keys changed meanwhile: catch up with that, and encrypt again.
       await this.awaitFeed(() => this.encryption.settle(() => this.catchUp()));
     }

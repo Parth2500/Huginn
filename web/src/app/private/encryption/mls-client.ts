@@ -140,6 +140,32 @@ export class MlsClient {
     });
   }
 
+  /** Adds these devices to `group`. As in `create`, only if the packages are really theirs. */
+  async add(group: string, packages: { device: DeviceRef; bytes: Uint8Array }[], deliver: Deliver): Promise<void> {
+    await this.verify(packages);
+    await this.commit(deliver, async (context) => {
+      await context.addClientsToConversation(await this.conversation(group), await this.parsedPackages(packages));
+    });
+  }
+
+  /** Takes these devices out of `group`: they can't read what comes after. */
+  remove(group: string, devices: DeviceRef[], deliver: Deliver): Promise<void> {
+    return this.commit(deliver, async (context) => {
+      const ids = await Promise.all(devices.map((device) => this.clientId(device)));
+      await context.removeClientsFromConversation(await this.conversation(group), ids);
+    });
+  }
+
+  /** Forgets `group`. Does nothing if this device isn't in it. */
+  wipe(group: string): Promise<void> {
+    return this.transaction(async (context) => {
+      const id = await this.conversation(group);
+      if (await context.conversationExists(id)) {
+        await context.wipeConversation(id);
+      }
+    });
+  }
+
   /** Joins `group` with its welcome. False if it can't be used, or is for another group. */
   async join(group: string, welcome: Uint8Array): Promise<boolean> {
     const invitation = await this.parsed(() => this.lib.Welcome.create(welcome));
@@ -221,11 +247,11 @@ export class MlsClient {
     });
   }
 
-  /** Applies someone else's commit. False if this device can't follow it. */
+  /** Applies someone else's commit. False if this device can't follow it, or is taken out by it. */
   apply(group: string, commit: Uint8Array): Promise<boolean> {
     return this.readable(async (context) => {
       const message = await context.decryptMessage(await this.conversation(group), commit);
-      if (message.tag !== 'Commit') {
+      if (message.tag !== 'Commit' || !message.inner.isActive) {
         throw new Undo();
       }
     });
@@ -324,16 +350,9 @@ export class MlsClient {
         await this.crypto.transaction(async (context) => {
           const id = await this.conversation(SCRATCH);
           await context.createConversation(id, this.credential);
-          // One at a time, so that two devices can't swap places.
-          const seen = [this.me];
-          for (const [i, { device }] of packages.entries()) {
-            await context.addClientsToConversation(id, [parsed[i]]);
-            seen.push(device);
-            if (!sameSet(await this.membersOf(context, id), seen)) {
-              throw new Undo();
-            }
-          }
-          right = true;
+          // All at once, as they will be added: one by one is far slower in a big group.
+          await context.addClientsToConversation(id, parsed);
+          right = sameSet(await this.membersOf(context, id), [this.me, ...packages.map((p) => p.device)]);
           throw new Undo();
         });
       } catch (error) {

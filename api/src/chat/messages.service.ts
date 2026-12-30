@@ -39,6 +39,8 @@ export interface MessageContent {
   text?: unknown;
   ciphertext?: unknown;
   epoch?: unknown;
+  /** In a group: the `membersVersion` it was encrypted for. */
+  members?: unknown;
 }
 
 export interface SendInput extends MessageContent {
@@ -378,7 +380,12 @@ export class MessagesService {
   private async checkContent(
     manager: EntityManager,
     chatId: number,
-    content: { text: string | null; ciphertext: Buffer | null; epoch: unknown },
+    content: {
+      text: string | null;
+      ciphertext: Buffer | null;
+      epoch: unknown;
+      members: unknown;
+    },
   ): Promise<boolean> {
     const group = await manager.findOneBy(MlsGroup, { chatId });
     if (group && !content.ciphertext) {
@@ -394,6 +401,16 @@ export class MessagesService {
       throw new ChatRuleError(
         'The keys of this chat changed. Try again.',
         'epoch',
+      );
+    }
+    if (
+      group &&
+      content.members !== group.membersVersion &&
+      (await manager.existsBy(Chat, { id: chatId, kind: 'group' }))
+    ) {
+      throw new ChatRuleError(
+        'The people in this group changed. Try again.',
+        'members',
       );
     }
     return !!group;
@@ -801,7 +818,7 @@ export class MessagesService {
   }
 }
 
-function parseContent({ text, ciphertext, epoch }: MessageContent) {
+function parseContent({ text, ciphertext, epoch, members }: MessageContent) {
   if (ciphertext !== undefined && ciphertext !== null) {
     if (text !== undefined && text !== null) {
       throw new ChatRuleError('Send either text or a ciphertext, not both.');
@@ -810,6 +827,7 @@ function parseContent({ text, ciphertext, epoch }: MessageContent) {
       text: null,
       ciphertext: bytesOf(ciphertext, MAX_CIPHERTEXT_BYTES, 'message'),
       epoch,
+      members,
     };
   }
   const body = typeof text === 'string' ? text.trim() : '';
@@ -818,5 +836,5 @@ function parseContent({ text, ciphertext, epoch }: MessageContent) {
       `Messages must be between 1 and ${MAX_MESSAGE_LENGTH} characters.`,
     );
   }
-  return { text: body, ciphertext: null, epoch };
+  return { text: body, ciphertext: null, epoch, members };
 }
