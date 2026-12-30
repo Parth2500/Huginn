@@ -743,6 +743,11 @@ export class ChatService {
         const { chatId } = update.data;
         this.chats.remove(chatId);
         this.messages.clearUpTo(chatId, Number.MAX_SAFE_INTEGER);
+        // Nothing on screen could retry or delete these any more.
+        this.outbox
+          .entries()
+          .filter((e) => e.chatId === chatId)
+          .forEach((e) => this.outbox.remove(e.clientMessageId));
         this.read.next(chatId);
         return;
       }
