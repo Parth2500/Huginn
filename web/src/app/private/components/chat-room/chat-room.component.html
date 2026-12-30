@@ -307,13 +307,21 @@
   </app-confirm-dialog>
 }
 
-@if (pickingFor(); as message) {
-  <app-emoji-picker [mine]="myReaction(message)" (choose)="react(message, $event)" (close)="closeReactions()" />
+@defer (when pickingFor(); prefetch on idle) {
+  @if (pickingFor(); as message) {
+    <app-emoji-picker [mine]="myReaction(message)" (choose)="react(message, $event)" (close)="closeReactions()" />
+  }
+} @error {
+  @if (pickingFor()) { <app-load-failed /> }
 }
 
-@if (reactionsShown(); as message) {
-  <app-reactions-dialog [reactions]="message.reactions!" [people]="chat().members" [me]="me()" [canRemove]="canReact()"
-    (remove)="react(message, null)" (close)="closeReactions()" />
+@defer (when reactionsShown(); prefetch on idle) {
+  @if (reactionsShown(); as message) {
+    <app-reactions-dialog [reactions]="message.reactions!" [people]="chat().members" [me]="me()" [canRemove]="canReact()"
+      (remove)="react(message, null)" (close)="closeReactions()" />
+  }
+} @error {
+  @if (reactionsShown()) { <app-load-failed /> }
 }
 
 @defer (when infoFor(); prefetch on idle) {
