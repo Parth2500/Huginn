@@ -162,6 +162,63 @@ class SyncEngineTest {
         assertEquals(2, transport.sent("chat.delivered").size)
     }
 
+    private fun online() {
+        transport.reply = { event, _ -> if (event == "sync") syncReply(0) else ok() }
+    }
+
+    private fun changed(seq: Long, type: String, m: Message) =
+        ServerEvent.Live(Update(seq, type, json("message" to m.element())))
+
+    @Test fun yourOwnMessageFromAnotherDeviceReadsTheChat() = engineTest { engine ->
+        cached(0, chat(1, unread = 3))
+        online()
+        engine.start()
+        transport.emit(ServerEvent.Hello(1, 0))
+        transport.emit(newMessage(1, message(5, sender = 1)))
+        assertEquals(0, store.chat(1)!!.unreadCount)
+        assertEquals(5L, store.chat(1)!!.me.lastReadMessageId)
+    }
+
+    @Test fun groupLinesAndRequestsDontCountAsUnread() = engineTest { engine ->
+        cached(0, chat(1), chat(2).copy(me = ChatState(status = "request")))
+        online()
+        engine.start()
+        transport.emit(ServerEvent.Hello(1, 0))
+        transport.emit(newMessage(1, message(5).copy(sender = null, kind = "system", text = null)))
+        transport.emit(newMessage(2, message(6, chatId = 2)))
+        assertEquals(0, store.chat(1)!!.unreadCount)
+        assertEquals(0, store.chat(2)!!.unreadCount)
+        assertEquals(6L, store.chat(2)!!.lastMessage!!.id)
+    }
+
+    @Test fun aMessageDeletedBeforeYouReadItIsNoLongerUnread() = engineTest { engine ->
+        cached(0, chat(1).copy(me = ChatState(lastReadMessageId = 4)))
+        online()
+        engine.start()
+        transport.emit(ServerEvent.Hello(1, 0))
+        transport.emit(newMessage(1, message(5)))
+        transport.emit(newMessage(2, message(6)))
+        transport.emit(changed(3, "message.deleted", message(5).copy(text = null, deleted = true)))
+        assertEquals(1, store.chat(1)!!.unreadCount)
+        assertEquals(6L, store.chat(1)!!.lastMessage!!.id)
+        // One you had read already changes nothing.
+        transport.emit(changed(4, "message.deleted", message(3).copy(text = null, deleted = true)))
+        assertEquals(1, store.chat(1)!!.unreadCount)
+    }
+
+    @Test fun quotesFollowTheMessageTheyQuote() = engineTest { engine ->
+        cached(0, chat(1))
+        store.putMessages(listOf(message(4), message(5).copy(replyTo = Reply(4, 7, "m4")), message(6).copy(replyTo = Reply(3, 7, "m3"))))
+        online()
+        engine.start()
+        transport.emit(ServerEvent.Hello(1, 0))
+        transport.emit(changed(1, "message.edited", message(4).copy(text = "x".repeat(200))))
+        assertEquals("x".repeat(140), store.message(5)!!.replyTo!!.excerpt)
+        transport.emit(changed(2, "message.deleted", message(4).copy(text = null, deleted = true)))
+        assertNull(store.message(5)!!.replyTo!!.excerpt)
+        assertEquals("m3", store.message(6)!!.replyTo!!.excerpt)
+    }
+
     @Test fun theSameNewMessageTwiceCountsOnce() = engineTest { engine ->
         cached(0, chat(1))
         transport.reply = { event, _ -> if (event == "sync") syncReply(0) else ok() }

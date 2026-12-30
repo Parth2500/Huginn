@@ -554,7 +554,7 @@ class SyncEngine(
         val message = reply.getOrNull()?.get("message")?.let { decode<Message>(it) }
         store.transaction {
             if (message != null) {
-                add(message, countUnread = false)
+                add(message)
             } else {
                 // It may have arrived as an update while the acknowledgement was lost.
                 store.pending(pending.clientMessageId)?.let { store.putPending(it.copy(failed = true)) }
@@ -799,7 +799,7 @@ class SyncEngine(
                 message.sender?.let { stoppedTyping(it.id) }
                 // A chat left open in the background isn't being read.
                 val looking = !quiet && openChat == message.chatId
-                val known = add(message, countUnread = !mine && !looking)
+                val known = add(message, looking)
                 if (!mine) queueDelivered(message.chatId, message.id)
                 return {
                     if (!known) fetchChat(message.chatId)
@@ -813,7 +813,16 @@ class SyncEngine(
                 // Only what's already here: a lone old message would leave a hole in the history.
                 if (store.message(message.id) != null) store.putMessages(listOf(message))
                 val chat = store.chat(message.chatId)
-                if (chat?.lastMessage?.id == message.id) store.putChats(listOf(chat.copy(lastMessage = message)))
+                // In an encrypted chat the quote is what the replier sent, so an edit leaves it.
+                if (message.deleted || chat?.mls == null) requote(message)
+                if (chat != null) {
+                    // Deleted before you read it: no longer unread.
+                    val uncounted = message.deleted && chat.unreadCount > 0 && message.id > chat.me.lastReadMessageId
+                    store.putChats(listOf(chat.copy(
+                        lastMessage = if (chat.lastMessage?.id == message.id) message else chat.lastMessage,
+                        unreadCount = chat.unreadCount - if (uncounted) 1 else 0,
+                    )))
+                }
             }
             "message.hidden" -> {
                 val ids = data.getValue("messageIds").jsonArray.map { it.jsonPrimitive.long }
@@ -847,16 +856,29 @@ class SyncEngine(
         return null
     }
 
+    /** Stored replies that quote [changed] show what it says now, or nothing once it is deleted. */
+    private suspend fun requote(changed: Message) {
+        val excerpt = changed.text?.take(EXCERPT_LENGTH).takeUnless { changed.deleted }
+        store.putMessages(store.messages(changed.chatId).first().filterIsInstance<Stored.Sent>().mapNotNull { (message) ->
+            message.replyTo?.takeIf { it.id == changed.id && it.excerpt != excerpt }?.let { message.copy(replyTo = it.copy(excerpt = excerpt)) }
+        })
+    }
+
     /** Stores a message and moves its chat up. False when the chat isn't known here. */
-    private suspend fun add(received: Message, countUnread: Boolean): Boolean {
+    private suspend fun add(received: Message, looking: Boolean = false): Boolean {
         val message = reveal(received)
         store.putMessages(listOf(message))
         val chat = store.chat(message.chatId) ?: return false
         if ((chat.lastMessage?.id ?: 0) < message.id) {
+            // Your own message, from any device, reads everything before it. As on the server, lines
+            // like "Maya added Bob" and message requests don't count.
+            val mine = message.sender?.id == meId
+            val counts = !mine && !looking && message.sender != null && !isRequest(chat)
             store.putChats(listOf(chat.copy(
                 lastMessage = message,
                 lastActivityAt = message.createdAt,
-                unreadCount = chat.unreadCount + if (countUnread) 1 else 0,
+                unreadCount = if (mine) 0 else chat.unreadCount + if (counts) 1 else 0,
+                me = if (mine) chat.me.copy(lastReadMessageId = maxOf(chat.me.lastReadMessageId, message.id)) else chat.me,
             )))
         }
         return true

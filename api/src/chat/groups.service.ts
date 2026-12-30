@@ -2,7 +2,6 @@ import { Injectable } from '@nestjs/common';
 import { DataSource, EntityManager, In } from 'typeorm';
 import { Subject } from 'rxjs';
 import { User } from 'src/user/entities/user.entity';
-import { Block } from './entities/block.entity';
 import { ChatMember, MemberRole } from './entities/chat-member.entity';
 import { Chat } from './entities/chat.entity';
 import { Message } from './entities/message.entity';
@@ -17,6 +16,7 @@ const MAX_DESCRIPTION = 500;
 const MAX_ADD = 100;
 
 export interface GroupChange {
+  chatId: number;
   updates: Addressed[];
   /** People who joined: they and the group now see each other's presence. */
   joined: number[];
@@ -152,13 +152,7 @@ export class GroupsService {
       ) {
         throw new ChatRuleError("Some of those people couldn't be found.");
       }
-      // Someone who blocked you can't be added by you.
-      if (
-        (await ctx.manager.exists(Block, {
-          where: { blockerId: In(ids), blockedId: userId },
-        })) ||
-        !(await this.chats.mayAdd(userId, ids, ctx.manager))
-      ) {
+      if (!(await this.chats.mayAdd(userId, ids, ctx.manager))) {
         throw new ChatRuleError("Some of those people can't be added.");
       }
       // New (and returning) members see history from here on.
@@ -278,7 +272,7 @@ export class GroupsService {
         })),
       );
       const ids = ctx.members.map((m) => m.userId);
-      return { updates, joined: [], gone: ids, memberIds: ids };
+      return { chatId, updates, joined: [], gone: ids, memberIds: ids };
     });
   }
 
@@ -294,7 +288,7 @@ export class GroupsService {
       const { events = [], joined = [], gone = [] } = await change(ctx);
       const memberIds = await this.chats.activeMemberIds(chatId, manager);
       if (events.length === 0) {
-        return { updates: [], joined, gone, memberIds };
+        return { chatId, updates: [], joined, gone, memberIds };
       }
       // Someone who is out gets these lines and nothing after them.
       const audience = [...new Set([...memberIds, ...gone])];
@@ -338,6 +332,7 @@ export class GroupsService {
         ...(await this.chats.announceNew(manager, chatId, audience)),
       );
       return {
+        chatId,
         updates: await this.updates.append(manager, entries),
         joined,
         gone,
