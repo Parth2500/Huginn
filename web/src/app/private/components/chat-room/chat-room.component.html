@@ -305,11 +305,19 @@
   </app-confirm-dialog>
 }
 
-@if (infoFor(); as message) {
-  <app-message-info [message]="message" [direct]="chat().kind === 'direct'" (close)="closeInfo()" />
+@defer (when infoFor(); prefetch on idle) {
+  @if (infoFor(); as message) {
+    <app-message-info [message]="message" [direct]="chat().kind === 'direct'" (close)="closeInfo()" />
+  }
+} @error {
+  @if (infoFor()) { <app-load-failed /> }
 }
 
-@if (showingGroup() && group(); as g) {
-  <app-group-info [chat]="g" [me]="me()" [onlineIds]="onlineIds()" (close)="showingGroup.set(false)"
-    (openProfile)="showingGroup.set(false); openProfile.emit($event)" />
+@defer (when showingGroup(); prefetch on idle) {
+  @if (showingGroup() && group(); as g) {
+    <app-group-info [chat]="g" [me]="me()" [onlineIds]="onlineIds()" (close)="showingGroup.set(false)"
+      (openProfile)="showingGroup.set(false); openProfile.emit($event)" />
+  }
+} @error {
+  @if (showingGroup()) { <app-load-failed /> }
 }
