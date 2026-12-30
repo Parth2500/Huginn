@@ -1,7 +1,7 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-export class SavedMessages1798800000000 implements MigrationInterface {
-  name = 'SavedMessages1798800000000';
+export class SavedMessages1798900000000 implements MigrationInterface {
+  name = 'SavedMessages1798900000000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(
