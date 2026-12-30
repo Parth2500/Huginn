@@ -521,6 +521,20 @@ export class ChatsService {
   }
 
   /**
+   * Whether all these people have an account, and keeps it so until the transaction ends: someone
+   * deleting theirs at this moment waits, or is waited for. Take it after `lockChats`.
+   */
+  async holdPeople(manager: EntityManager, userIds: number[]) {
+    const ids = [...new Set(userIds)];
+    const people: unknown[] = await manager.query(
+      `SELECT 1 FROM "user" WHERE "Id" = ANY($1) AND "deletedAt" IS NULL
+        ORDER BY "Id" FOR KEY SHARE`,
+      [ids],
+    );
+    return people.length === ids.length;
+  }
+
+  /**
    * Runs a change to watermarks (or to who has receipts on) and returns a `receipt` update for
    * every member whose ticks moved because of it. Locks the chats: of two people reading at the
    * same moment, the second must see the first's read, or neither would move the ticks.
@@ -1103,8 +1117,7 @@ export class ChatsService {
       );
     }
     return this.dataSource.transaction(async (manager) => {
-      const existing = await manager.count(User, { where: { Id: In(others) } });
-      if (existing !== others.length) {
+      if (!(await this.holdPeople(manager, [creatorId, ...others]))) {
         throw new ChatRuleError("Some of those people couldn't be found.");
       }
       if (!(await this.mayAdd(creatorId, others, manager))) {
@@ -1404,7 +1417,7 @@ export class ChatsService {
   /** Writes when the person last had a connection (once per real session end). */
   async recordLastSeen(userId: number, at: Date) {
     await this.dataSource.query(
-      `UPDATE "user" SET "lastSeenAt" = $2 WHERE "Id" = $1`,
+      `UPDATE "user" SET "lastSeenAt" = $2 WHERE "Id" = $1 AND "deletedAt" IS NULL`,
       [userId, at],
     );
   }

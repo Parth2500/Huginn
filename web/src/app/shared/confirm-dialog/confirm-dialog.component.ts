@@ -18,14 +18,14 @@ import {
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <dialog #dialog aria-labelledby="confirm-title" aria-describedby="confirm-body"
-      (cancel)="$event.preventDefault(); cancel.emit()" (click)="onBackdrop($event)">
+      (cancel)="$event.preventDefault(); dismiss()" (click)="onBackdrop($event)">
       <h2 id="confirm-title">{{ title() }}</h2>
       <p id="confirm-body">{{ body() }}</p>
       <ng-content />
       <div class="actions">
-        <button type="button" class="btn btn-secondary" (click)="cancel.emit()" autofocus>Cancel</button>
+        <button type="button" class="btn btn-secondary" (click)="dismiss()" [disabled]="busy()" autofocus>Cancel</button>
         <button type="button" class="btn" [class.btn-danger]="danger()" [class.btn-primary]="!danger()"
-          (click)="confirm.emit()">{{ action() }}</button>
+          (click)="confirm.emit()" [disabled]="busy()">{{ action() }}</button>
       </div>
     </dialog>
   `,
@@ -37,6 +37,8 @@ export class ConfirmDialogComponent implements AfterViewInit {
   /** The action's name, a plain verb: "Delete chat". */
   readonly action = input.required<string>();
   readonly danger = input(true);
+  /** The action is under way: nothing can be pressed until it's done. */
+  readonly busy = input(false);
   readonly confirm = output<void>();
   readonly cancel = output<void>();
 
@@ -49,6 +51,12 @@ export class ConfirmDialogComponent implements AfterViewInit {
   /** A click on the dim area outside the panel cancels. */
   onBackdrop(event: MouseEvent) {
     if (event.target === this.dialog().nativeElement) {
+      this.dismiss();
+    }
+  }
+
+  dismiss() {
+    if (!this.busy()) {
       this.cancel.emit();
     }
   }
