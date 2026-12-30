@@ -35,7 +35,7 @@ class RealServerTest {
         private val keys = object : KeyServer {
             override suspend fun register() = auth.registerEncryption(session, secret)
             override suspend fun upload(packages: List<ByteArray>) = auth.uploadKeyPackages(session, packages)
-            override suspend fun claim(userId: Long) = auth.claimKeyPackages(session, userId)
+            override suspend fun claim(userIds: List<Long>) = auth.claimKeyPackages(session, userIds)
         }
         private val transport = SocketTransport(session)
         private val encryption = Encryption(keys, transport, store, session.userId) { ref ->
@@ -100,6 +100,35 @@ class RealServerTest {
 
                 assertNull(ann.engine.delete(listOf(first), forAll = true))
                 bo.reads(chat, null, "two", "three", "four")
+            }
+        } finally {
+            scope.cancel()
+            thread.close()
+        }
+    }
+
+    @Test fun aGroupComesAndGoesThroughTheRealServer() {
+        assumeNotNull(System.getenv("HUGINN_TEST_SERVER"))
+        try {
+            runBlocking(thread) {
+                val (ann, bo, cy, dee) = listOf("ann", "bo", "cy", "dee").map { name -> someone(name).also { it.online() } }
+                listOf(bo, cy, dee).forEach { it.engine.changeSetting("groupAddPolicy", "everyone").getOrThrow() }
+                val group = ann.engine.createGroup("Trek", "", listOf(bo.session.userId, dee.session.userId)).getOrThrow()
+                assertNotNull(ann.store.chatMap.value.getValue(group).mls)
+                ann.engine.send(group, "one")
+                bo.reads(group, "one")
+
+                assertNull(ann.engine.changeGroup(group, GroupChange.Add(listOf(cy.session.userId))))
+                withTimeout(10_000) { bo.store.chatMap.first { it.getValue(group).members.size == 4 } }
+                bo.engine.send(group, "two")
+                cy.reads(group, "two")
+                ann.reads(group, "one", "two")
+
+                assertNull(bo.engine.changeGroup(group, GroupChange.Leave(null)))
+                cy.engine.send(group, "three")
+                ann.reads(group, "one", "two", "three")
+                dee.reads(group, "one", "two", "three")
+                bo.reads(group, "one", "two")
             }
         } finally {
             scope.cancel()
