@@ -5,6 +5,8 @@ import java.security.MessageDigest
 import java.util.Base64
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlin.random.Random
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -20,6 +22,11 @@ import kotlinx.serialization.json.put
 private const val FEW_PACKAGES = 20
 private const val PACKAGES = 50
 private const val TRIES = 3
+/** Many may join a big group by themselves at the same time, and only one gets in at once. */
+private const val JOIN_TRIES = 8
+private const val JOIN_WAIT_MS = 150L
+/** Devices let into a group with one commit, which grows with their number. The server caps it. */
+private const val ADD_AT_ONCE = 200
 /** As the server cuts them in plain chats. */
 internal const val EXCERPT_LENGTH = 140
 
@@ -35,11 +42,14 @@ data class ClaimedDevice(val userId: Long, val deviceId: Long, val keyPackage: S
 interface KeyServer {
     suspend fun register(): RegisteredDevice
     suspend fun upload(packages: List<ByteArray>)
-    suspend fun claim(userId: Long): List<ClaimedDevice>
+    suspend fun claim(userIds: List<Long>): List<ClaimedDevice>
 }
 
 /** They have a device, but its key packages are used up until it's online again. */
 class NoKeysLeft : Exception("Can't start an encrypted chat with them right now. Try again later.")
+
+/** The chat has moved on from what this phone knows: catch up, then encrypt again. */
+class Behind : Exception("This chat changed. Try again.")
 
 /** What is inside an encrypted message. */
 @Serializable
@@ -48,8 +58,8 @@ private data class Content(val v: Int, val text: String, val replyTo: Quote? = n
 @Serializable
 private data class Quote(val id: Long, val excerpt: String? = null)
 
-/** A message ready to send. */
-class Sealed(val ciphertext: String, val epoch: Long)
+/** A message ready to send. [members], in a group: the version of its people it was encrypted for. */
+class Sealed(val ciphertext: String, val epoch: Long, val members: Long? = null)
 
 internal fun hashOf(ciphertext: String): String = base64(MessageDigest.getInstance("SHA-256").digest(ciphertext.encodeToByteArray()))
 
@@ -75,9 +85,16 @@ class Encryption(
     private var client: MlsClient? = null
     private var deviceId: Long? = null
     private var registered = false
+    /** The groups of chats that aren't in the store yet. */
+    private val groups = java.util.concurrent.ConcurrentHashMap<Long, String>()
+    /** By chat: the version of a group's people that its keys were last brought in line with. */
+    private val inLine = java.util.concurrent.ConcurrentHashMap<Long, Long>()
 
     /** A new connection may be a new sign-in, so the device is registered again when next needed. */
-    fun disconnected() { registered = false }
+    fun disconnected() {
+        registered = false
+        inLine.clear()
+    }
 
     fun close() {
         client?.close()
@@ -109,6 +126,12 @@ class Encryption(
                 if (update.data.getValue("deviceIds").jsonArray.any { it.jsonPrimitive.long == deviceId }) joinWaiting()
             }
             "mls.commit" -> follow(number("chatId"), number("epoch"), number("deviceId"), update.data.getValue("commit").jsonPrimitive.content)
+            "chat.new" -> {
+                val chat = HuginnJson.decodeFromJsonElement(Chat.serializer(), update.data.getValue("chat"))
+                inLine.remove(chat.id) // its people may have changed
+                // Out of this group. If you come back, its new keys come with a welcome.
+                if (chat.mls != null && chat.me.status in setOf("left", "removed")) ready().wipe(chat.mls.groupId)
+            }
             "message.new", "message.edited" -> {
                 val message = HuginnJson.decodeFromJsonElement(Message.serializer(), update.data.getValue("message"))
                 if (message.ciphertext != null) read(message, message.ciphertext, edit = update.type == "message.edited")
@@ -199,6 +222,7 @@ class Encryption(
     private suspend fun seal(chat: Chat, content: Content, messageId: Long?, clientMessageId: String?): Sealed {
         val client = ready()
         val group = joined(chat.id) ?: throw IOException("This chat's keys aren't available.")
+        val version = if (chat.kind == "group") bringInLine(chat, client, group) else null
         val people = chat.members.map { it.id }.toSet() + meId
         if (client.members(group).any { it.userId !in people }) {
             throw IOException("Someone who isn't in this chat could read this, so it wasn't sent.")
@@ -208,7 +232,7 @@ class Encryption(
         store.transaction {
             store.putPlain(Plain(hashOf(ciphertext), chat.id, meId, messageId, clientMessageId, content.text, content.replyTo?.excerpt))
         }
-        return Sealed(ciphertext, sent.epoch)
+        return Sealed(ciphertext, sent.epoch, version)
     }
 
     /**
@@ -217,9 +241,9 @@ class Encryption(
      */
     suspend fun create(userId: Long): Chat? {
         val client = ready()
-        val devices = if (userId == meId) emptyList() else keys.claim(userId).filter { it.userId == userId }
+        val devices = if (userId == meId) emptyList() else keys.claim(listOf(userId)).filter { it.userId == userId }
         if (userId != meId && devices.isEmpty()) return null
-        val packages = devices.mapNotNull { d -> d.keyPackage?.let { DeviceRef(d.userId, d.deviceId) to bytes(it) } }.toMap()
+        val packages = usable(devices)
         // Never a reason for a plain chat: anyone could use up someone's packages.
         if (userId != meId && packages.isEmpty()) throw NoKeysLeft()
         val group = UUID.randomUUID().toString()
@@ -242,6 +266,113 @@ class Encryption(
         return chat
     }
 
+    /**
+     * Creates an encrypted group from what `group.create` takes. Null when someone in it has no
+     * device with keys, so that the group must be plain.
+     */
+    suspend fun createGroup(memberIds: List<Long>, input: JsonObject): Chat? {
+        val client = ready()
+        val people = (memberIds + meId).distinct()
+        val devices = keys.claim(people).filter { it.userId in people }
+        if (!memberIds.all { id -> devices.any { it.userId == id } }) return null
+        // A device that has run out of packages joins by itself. Whoever writes first lets the rest in.
+        val packages = usable(devices).entries.take(ADD_AT_ONCE).associate { it.key to it.value }
+        val group = UUID.randomUUID().toString()
+        lateinit var chat: Chat
+        client.create(group, packages) { made ->
+            val reply = insist("mls.createGroup") {
+                input.forEach { (name, value) -> put(name, value) }
+                put("groupId", group)
+                put("deviceIds", JsonArray(packages.keys.map { JsonPrimitive(it.deviceId) }))
+                made.welcome?.let { put("welcome", base64(it)) }
+                put("groupInfo", base64(made.groupInfo))
+            }
+            chat = HuginnJson.decodeFromJsonElement(Chat.serializer(), reply.getValue("chat"))
+            true
+        }
+        return chat
+    }
+
+    private fun usable(devices: List<ClaimedDevice>): Map<DeviceRef, ByteArray> =
+        devices.mapNotNull { d -> d.keyPackage?.let { DeviceRef(d.userId, d.deviceId) to bytes(it) } }.toMap()
+
+    /** The server says that a group's keys or people aren't what this phone thinks. */
+    fun outOfLine(chatId: Long) { inLine.remove(chatId) }
+
+    @Serializable
+    private data class Members(val version: Long, val memberIds: Set<Long>, val devices: List<Device>)
+
+    @Serializable
+    private data class Device(val userId: Long, val deviceId: Long)
+
+    /**
+     * Whoever writes in a group first lets in the devices of people who joined, and takes out those
+     * of people who left or signed out. Returns the version of the list of people this was done for.
+     */
+    private suspend fun bringInLine(chat: Chat, client: MlsClient, group: String): Long {
+        inLine[chat.id]?.let { return it }
+        val now = HuginnJson.decodeFromJsonElement(Members.serializer(), request("mls.members") { put("chatId", chat.id) })
+        // Only for the people you can see in the group.
+        val people = chat.members.map { it.id }.toSet()
+        if (now.memberIds != people) throw Behind()
+        val inside = client.members(group)
+        val devices = now.devices.map { DeviceRef(it.userId, it.deviceId) }.toSet()
+        // Also devices of people who stay, once they have signed out.
+        val gone = inside.filter { it.userId !in people || (it !in devices && it.deviceId != deviceId) }
+        if (gone.isNotEmpty()) change(chat.id, client, group, emptySet()) { client.remove(group, gone, it) }
+
+        val missing = devices.filter { it.userId in people && it !in inside }
+        val claimed = if (missing.isEmpty()) emptyList() else try {
+            keys.claim(missing.map { it.userId }.distinct())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null // asked too often, say: no reason to keep the others waiting
+        }
+        val packages = usable(claimed.orEmpty()).filterKeys { it in missing }
+        for (some in packages.entries.chunked(ADD_AT_ONCE)) {
+            val added = some.associate { it.key to it.value }
+            try {
+                change(chat.id, client, group, added.keys) { client.add(group, added, it) }
+            } catch (_: WrongDevices) {
+                // Left out: these keys aren't theirs.
+            } catch (_: Refused) {
+                // A group with more devices than the server takes goes on without the newest.
+            }
+        }
+        if (claimed != null) inLine[chat.id] = now.version
+        return now.version
+    }
+
+    /** One commit of this phone's, which adds [added]. */
+    private suspend fun change(
+        chatId: Long,
+        client: MlsClient,
+        group: String,
+        added: Set<DeviceRef>,
+        work: suspend (suspend (Handshake) -> Boolean) -> Unit,
+    ) {
+        val epoch = client.epoch(group)
+        val requestId = UUID.randomUUID().toString()
+        try {
+            work { made ->
+                insist("mls.commit") {
+                    put("chatId", chatId)
+                    put("epoch", epoch)
+                    put("requestId", requestId)
+                    put("commit", base64(made.commit))
+                    put("groupInfo", base64(made.groupInfo))
+                    made.welcome?.let {
+                        put("welcome", base64(it))
+                        put("deviceIds", JsonArray(added.map { device -> JsonPrimitive(device.deviceId) }))
+                    }
+                }.getValue("accepted").jsonPrimitive.boolean
+            }
+        } catch (_: CommitRefused) {
+            throw Behind()
+        }
+    }
+
     /** The group of a chat once this phone is in it. Null if it may not be, or can't. */
     private suspend fun joined(chatId: Long): String? {
         val client = ready()
@@ -254,7 +385,8 @@ class Encryption(
     /** Joins without being invited. Messages from before then stay unreadable. */
     private suspend fun rejoin(chatId: Long) {
         val client = ready()
-        repeat(TRIES) {
+        repeat(JOIN_TRIES) { attempt ->
+            if (attempt > 0) delay(Random.nextLong(attempt * JOIN_WAIT_MS))
             val now = info(chatId) ?: return
             try {
                 val requestId = UUID.randomUUID().toString()
@@ -288,7 +420,9 @@ class Encryption(
         null
     }
 
-    private suspend fun groupOf(chatId: Long): String? = store.chat(chatId)?.mls?.groupId ?: info(chatId)?.groupId
+    /** A chat keeps its group for good. */
+    private suspend fun groupOf(chatId: Long): String? =
+        store.chat(chatId)?.mls?.groupId ?: groups[chatId] ?: info(chatId)?.groupId?.also { groups[chatId] = it }
 
     private suspend fun request(event: String, build: JsonObjectBuilder.() -> Unit): JsonObject =
         transport.request(event, buildJsonObject(build)).getOrThrow()

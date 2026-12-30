@@ -208,6 +208,8 @@ export class InvitesService {
             },
           };
         }
+        // Said now, not when an admin tries to let them in.
+        await this.groups.requireKeys(manager, chatId, [userId]);
         await manager.upsert(
           GroupJoinRequest,
           {

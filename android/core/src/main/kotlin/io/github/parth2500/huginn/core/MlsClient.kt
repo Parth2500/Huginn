@@ -126,6 +126,22 @@ class MlsClient private constructor(
         }
     }
 
+    /** Adds these devices to [groupId]. As in [create], only if the packages are really theirs. */
+    suspend fun add(groupId: String, packages: Map<DeviceRef, ByteArray>, deliver: suspend (Handshake) -> Boolean) {
+        verify(packages)
+        commit(deliver) { it.addClientsToConversation(conversation(groupId), packages.values.map(::KeyPackage)) }
+    }
+
+    /** Takes these devices out of [groupId]: they can't read what comes after. */
+    suspend fun remove(groupId: String, devices: Collection<DeviceRef>, deliver: suspend (Handshake) -> Boolean) =
+        commit(deliver) { it.removeClientsFromConversation(conversation(groupId), devices.map(::clientId)) }
+
+    /** Forgets [groupId]. Does nothing if this device isn't in it. */
+    suspend fun wipe(groupId: String) = transaction { context ->
+        val id = conversation(groupId)
+        if (context.conversationExists(id)) context.wipeConversation(id)
+    }
+
     /** Joins [groupId] with its welcome. False if the welcome can't be used, or is for another group. */
     suspend fun join(groupId: String, welcome: ByteArray): Boolean {
         val invitation = parsed { Welcome(welcome) } ?: return false
@@ -207,9 +223,10 @@ class MlsClient private constructor(
         }
     }
 
-    /** Applies someone else's commit. False if this device can't follow it. */
+    /** Applies someone else's commit. False if this device can't follow it, or is taken out by it. */
     suspend fun apply(groupId: String, commit: ByteArray): Boolean = readable { context ->
-        if (context.decryptMessage(conversation(groupId), commit) !is DecryptedMessage.Commit) throw Undo()
+        val message = context.decryptMessage(conversation(groupId), commit)
+        if (message !is DecryptedMessage.Commit || !message.isActive) throw Undo()
     }
 
     /** False when MLS itself says no. Anything else, like a full disk, is thrown: it may pass. */
@@ -248,13 +265,9 @@ class MlsClient private constructor(
                 crypto.transaction { context ->
                     val id = conversation("00000000-0000-4000-8000-000000000000")
                     context.createConversation(id, credential)
-                    // One at a time, so that two devices can't swap places.
-                    val seen = mutableSetOf(me)
-                    for ((ref, bytes) in packages) {
-                        context.addClientsToConversation(id, listOf(KeyPackage(bytes)))
-                        if (context.members(id) != seen.apply { add(ref) }) throw Undo()
-                    }
-                    found = seen
+                    // All at once, as they will be added: one by one is far slower in a big group.
+                    context.addClientsToConversation(id, packages.values.map(::KeyPackage))
+                    found = context.members(id)
                     throw Undo()
                 }
             } catch (e: Exception) {

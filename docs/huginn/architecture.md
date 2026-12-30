@@ -524,20 +524,35 @@ WebAssembly run in a web worker.
   there: the server keeps only its id, and the device shows its own decrypted copy.
 - **Receipts and typing stay plaintext metadata.** The server needs them to route and store
   watermarks, and they carry no content.
-- **Membership changes** (add, remove, leave) are MLS commits made by an authorised member's
-  device. The server checks Huginn's permission rules (owner/admin) before accepting a commit.
+- **Membership changes** (add, remove, leave) go through the same requests and permission rules as
+  in a plain group. The keys follow with the next message:
+  - Each change, and each sign-in that ends, raises the group's *members version*. A
+    message must carry the version it was encrypted for, or the server refuses it (`members`).
+  - Whoever writes first asks for the current people and devices (`mls.members`), commits the
+    removal of devices of people who left or signed out, adds those of people who joined, and only
+    then encrypts. So whoever is out can't read the next message, and nobody has to be online when
+    they leave.
+  - A writer only does this for the people it sees in the group itself.
+  - A device with no key packages left, or one the writer couldn't let in, joins by itself with an
+    external commit, at the first commit or message it hears. That first message it can't read.
+- **A group is encrypted from its creation or not at all.** Everyone in it needs a device with keys;
+  otherwise it starts plain and says "Not encrypted". Nobody without keys can be added to an
+  encrypted one. Existing plain groups stay plain.
+- **Sizes:** devices are let in up to 200 at a time, with commits of about 70 kB. The welcome and
+  the group info grow with the whole group, by about 250 bytes a device, and the server takes up to
+  256 kB of each: about 950 devices. Beyond that a group goes on without the newest ones.
 
 ### 7.5 Features that change under encryption
 
 | Feature | How it works when the server can't read |
 |---|---|
 | Search in chat | On the device, over the IndexedDB store (built that way from Phase 1) |
-| Notification previews | The push payload carries the ciphertext. The service worker decrypts it with the device's keys and builds the notification. If decryption fails: "New message". |
+| Notification previews | The notice says only that there is an encrypted message. An open tab, or the phone that a push wakes, decrypts it and words the preview. With no tab open the browser says "New message": the key store needs a dedicated worker, which a service worker can't start. |
 | Link previews | The **sender's** device fetches the preview and sends it inside the encrypted payload |
 | Reply excerpts | Taken from the sender's local copy and encrypted with the reply |
 | History on a new device | Not readable, by design, unless **encrypted backup** is on: the device uploads an archive encrypted with a key derived from a recovery key or passphrase (Argon2id) |
 | Moderation | Only through user reports, which carry the decrypted messages from the reporter's device. Message franking (a later step) lets moderators verify a report is genuine. |
-| Group invite links (Phase 4) | The link adds you to the *Huginn* membership. An existing member's device then adds your devices to the MLS group the next time it's online. You see "Waiting for a member to let you in…" until then. |
+| Group invite links | The link adds you to the *Huginn* membership, and the keys follow as for any new member (7.4). Joining, or asking to, needs a device with keys, or the server refuses it (`keys`); the web's join page then makes the browser one and tries again. |
 
 ### 7.6 Verification
 
@@ -551,6 +566,8 @@ WebAssembly run in a web worker.
 - **Web E2EE trusts the code the server sends.** Mitigations: strict CSP, Subresource
   Integrity, reproducible builds with published hashes, and later an optional installable
   desktop app.
+- **The server decides who is in a group.** It could add someone, but not without everyone seeing
+  them in the list of people: devices don't encrypt for anyone they don't show.
 - **Metadata is visible to the server:** who talks to whom, when, group membership, and sizes.
   Reducing it (sealed sender, padding) is future work.
 - **Profiles are not encrypted:** name, photo, bio and username are public by design.
@@ -576,7 +593,7 @@ Built for 1.9 ([#9](https://github.com/Parth2500/Huginn/issues/9)) in `api/src/n
 2. **The notice** is `{ chatId, messageId, title, body, sound }`. Direct chats: the sender's name
    and the first 120 characters. Groups: the group's title and "Sender: text". With previews off,
    `title` and `body` are null, and devices say "New message". The server builds the preview from
-   plaintext in Phase 1. In Phase 2 the payload carries ciphertext instead (2.3, #15).
+   plaintext in Phase 1. For an encrypted message it sends `encrypted: true` and no body, and the device words it (§7.5).
 3. **One channel per device:**
    - Every open tab gets a `notify` socket event. The tab knows whether the chat is on screen, so
      it decides between nothing, a sound, and a system notification.

@@ -12,6 +12,11 @@ import type { DeviceRef, Handshake } from './mls-client';
 const FEW_PACKAGES = 20;
 const PACKAGES = 50;
 const TRIES = 3;
+/** Many may join a big group by themselves at the same time, and only one gets in at once. */
+const JOIN_TRIES = 8;
+const JOIN_WAIT_MS = 150;
+/** Devices let into a group with one commit, which grows with their number. The server caps it. */
+const ADD_AT_ONCE = 200;
 /** As the server cuts them in plain chats. */
 const EXCERPT_LENGTH = 140;
 const SECRET = 32;
@@ -23,6 +28,9 @@ const STUCK_TRIES = 5;
 
 /** Why a message can't be sent, in words to show. Trying again by itself won't help. */
 export class CantSend extends Error {}
+
+/** The chat has moved on from what this browser knows: catch up, then encrypt again. */
+export class Behind extends Error {}
 
 /** The server said no, as opposed to not answering. */
 class Refused extends Error {}
@@ -55,6 +63,8 @@ interface Registered {
 export interface Sealed {
   ciphertext: string;
   epoch: number;
+  /** In a group: the version of its list of people that this was encrypted for. */
+  members?: number;
 }
 
 /**
@@ -79,6 +89,8 @@ export class Encryption {
 
   private meId = 0;
   private device: Registered | null = null;
+  /** By chat: the version of a group's people that its keys were last brought in line with. */
+  private readonly inLine = new Map<number, number>();
   /** The keys wouldn't open, time and again: until the page is loaded anew, go on without. */
   private broken = false;
   private openFailures = 0;
@@ -107,9 +119,26 @@ export class Encryption {
     }
   }
 
+  /**
+   * Makes this browser a device others can encrypt for, before there is a connection: the page an
+   * invite link opens has none. False if it can't keep keys.
+   */
+  async introduce(meId: number): Promise<boolean> {
+    if (this.meId !== meId) {
+      this.db.open(meId);
+      this.start(meId);
+    }
+    if (!(await this.usable())) {
+      return false;
+    }
+    await this.holder.use(() => this.ready());
+    return true;
+  }
+
   /** A new connection may be a new sign-in, so the device is registered again when next needed. */
   disconnected() {
     this.device = null;
+    this.inLine.clear();
   }
 
   /** Whether this browser can keep keys. Without them it can't read or write in encrypted chats. */
@@ -186,6 +215,12 @@ export class Encryption {
       case 'mls.commit': {
         const { chatId, epoch, deviceId, commit } = update.data;
         await this.follow(chatId, epoch, deviceId, commit);
+        return;
+      }
+      case 'chat.new': {
+        // You're out of this group. If you come back, its new keys come with a welcome.
+        const { mls } = update.data.chat;
+        await (await this.ready()).wipe(mls!.groupId);
         return;
       }
       case 'message.new':
@@ -400,6 +435,7 @@ export class Encryption {
         await this.db.deletePlain(update.data.message.id);
         return update;
       case 'chat.new': {
+        this.inLine.delete(update.data.chat.id); // its people may have changed
         const [chat] = await this.revealChats([update.data.chat]);
         return { ...update, data: { chat } };
       }
@@ -438,11 +474,13 @@ export class Encryption {
   ): Promise<Sealed> {
     await this.needUsable();
     return this.holder.use(async () => {
+      chat = this.chats.get(chat.id) ?? chat; // as the updates left it
       const keys = await this.ready();
       const group = await this.joined(chat.id);
       if (!group) {
         throw new Error("This chat's keys aren't available");
       }
+      const members = chat.kind === 'group' ? await this.bringInLine(chat, keys, group) : undefined;
       const people = new Set([this.meId, ...chat.members.map((m) => m.Id)]);
       if ((await keys.members(group)).some((device) => !people.has(device.userId))) {
         throw new CantSend("Someone who isn't in this chat could read this, so it wasn't sent.");
@@ -458,7 +496,7 @@ export class Encryption {
         text: content.text,
         excerpt: content.replyTo?.excerpt ?? null,
       });
-      return { ciphertext, epoch: sent.epoch };
+      return { ciphertext, epoch: sent.epoch, ...(members !== undefined && { members }) };
     });
   }
 
@@ -473,13 +511,11 @@ export class Encryption {
     await this.needUsable();
     return this.holder.use(async () => {
       const keys = await this.ready();
-      const devices = userId === this.meId ? [] : await this.claim(userId);
+      const devices = userId === this.meId ? [] : await this.claim([userId]);
       if (userId !== this.meId && devices.length === 0) {
         return null;
       }
-      const packages = devices.flatMap(({ keyPackage, ...device }) =>
-        keyPackage ? [{ device, bytes: fromBase64(keyPackage) }] : [],
-      );
+      const packages = usablePackages(devices);
       // Never a reason for a plain chat: anyone could use up someone's packages.
       if (userId !== this.meId && packages.length === 0) {
         throw new CantSend("Can't start an encrypted chat with them right now. Try again later.");
@@ -513,6 +549,132 @@ export class Encryption {
       }
       return chat;
     });
+  }
+
+  /**
+   * Creates an encrypted group. Null when someone in it has no device with keys, so that the group
+   * must be plain.
+   */
+  async createGroup(input: { title: string; description?: string; memberIds: number[] }): Promise<Chat | null> {
+    if (!this.holder.supported || !(await this.db.available())) {
+      return null;
+    }
+    await this.needUsable();
+    return this.holder.use(async () => {
+      const keys = await this.ready();
+      const devices = await this.claim([this.meId, ...input.memberIds]);
+      if (!input.memberIds.every((id) => devices.some((device) => device.userId === id))) {
+        return null;
+      }
+      // A device that has run out of packages joins by itself. Whoever writes first lets the rest in.
+      const packages = usablePackages(devices).slice(0, ADD_AT_ONCE);
+      const groupId = crypto.randomUUID();
+      let chat: Chat | null = null;
+      try {
+        await keys.create(groupId, packages, async (made) => {
+          const reply = await this.insist<{ chat: Chat }>('mls.createGroup', {
+            ...input,
+            groupId,
+            deviceIds: packages.map((p) => p.device.deviceId),
+            ...(made.welcome && { welcome: toBase64(made.welcome) }),
+            groupInfo: toBase64(made.groupInfo),
+          });
+          chat = reply.chat;
+          return true;
+        });
+      } catch (error) {
+        if ((error as Error).name === 'WrongDevices') {
+          throw new CantSend("Couldn't confirm these people's keys, so no group was made.");
+        }
+        throw error instanceof Refused ? new CantSend(error.message) : error;
+      }
+      return chat;
+    });
+  }
+
+  /** The server says that a group's keys or people aren't what this browser thinks. */
+  outOfLine(chatId: number) {
+    this.inLine.delete(chatId);
+  }
+
+  /**
+   * Whoever writes in a group first lets in the devices of people who joined, and takes out those
+   * of people who left or signed out. Returns the version of the list of people this was done for.
+   */
+  private async bringInLine(chat: Chat, keys: Keys, group: string): Promise<number> {
+    const known = this.inLine.get(chat.id);
+    if (known !== undefined) {
+      return known;
+    }
+    const now = await this.ask<{ version: number; memberIds: number[]; devices: DeviceRef[] }>('mls.members', {
+      chatId: chat.id,
+    });
+    // Only for the people you can see in the group.
+    const people = new Set(chat.members.map((m) => m.Id));
+    if (now.memberIds.length !== people.size || !now.memberIds.every((id) => people.has(id))) {
+      throw new Behind("The group's people changed");
+    }
+    const inside = await keys.members(group);
+    const signedIn = new Set([this.device!.id, ...now.devices.map((device) => device.deviceId)]);
+    // Also devices of people who stay, once they have signed out.
+    const gone = inside.filter((device) => !people.has(device.userId) || !signedIn.has(device.deviceId));
+    const missing = now.devices.filter(
+      (device) => people.has(device.userId) && !inside.some((other) => other.deviceId === device.deviceId),
+    );
+    const change = async (work: (deliver: (made: Handshake) => Promise<boolean>) => Promise<void>, deviceIds: number[]) => {
+      const epoch = await keys.epoch(group);
+      const requestId = crypto.randomUUID();
+      try {
+        await work(async (made) => {
+          const { accepted } = await this.insist<{ accepted: boolean }>('mls.commit', {
+            chatId: chat.id,
+            epoch,
+            requestId,
+            commit: toBase64(made.commit),
+            groupInfo: toBase64(made.groupInfo),
+            ...(made.welcome && { welcome: toBase64(made.welcome), deviceIds }),
+          });
+          return accepted;
+        });
+      } catch (error) {
+        throw (error as Error).name === 'CommitRefused' ? new Behind('The keys changed') : error;
+      }
+    };
+    if (gone.length > 0) {
+      await change((deliver) => keys.remove(group, gone, deliver), []);
+    }
+    const all = await this.packagesOf(missing);
+    for (let i = 0; i < all.length; i += ADD_AT_ONCE) {
+      const packages = all.slice(i, i + ADD_AT_ONCE);
+      const ids = packages.map((p) => p.device.deviceId);
+      try {
+        await change((deliver) => keys.add(group, packages, deliver), ids);
+      } catch (error) {
+        // A group with more devices than the server takes goes on without the newest.
+        if ((error as Error).name !== 'WrongDevices' && !saidNo(error)) {
+          throw error;
+        }
+        console.error('Left out devices', ids, error);
+      }
+    }
+    this.inLine.set(chat.id, now.version);
+    return now.version;
+  }
+
+  /** Packages of those devices that have any left. The others join by themselves. */
+  private async packagesOf(devices: DeviceRef[]) {
+    if (devices.length === 0) {
+      return [];
+    }
+    try {
+      const claimed = await this.claim([...new Set(devices.map((device) => device.userId))]);
+      return usablePackages(claimed.filter((c) => devices.some((device) => device.deviceId === c.deviceId)));
+    } catch (error) {
+      if (error instanceof CantSend) {
+        return []; // asked too often: no reason to keep the others waiting
+      }
+      throw error;
+    }
   }
 
   private async needUsable() {
@@ -559,7 +721,8 @@ export class Encryption {
   /** Joins without being invited. Messages from before then stay unreadable. */
   private async rejoin(chatId: number) {
     const keys = await this.ready();
-    for (let i = 0; i < TRIES; i++) {
+    for (let i = 0; i < JOIN_TRIES; i++) {
+      await new Promise((resolve) => setTimeout(resolve, Math.random() * i * JOIN_WAIT_MS));
       const now = await this.info(chatId);
       if (!now) {
         return;
@@ -648,13 +811,13 @@ export class Encryption {
     return this.reach(this.http.put<Registered>('api/encryption/device', { secret: text }));
   }
 
-  private async claim(userId: number) {
+  private async claim(userIds: number[]) {
     const { devices } = await this.reach(
       this.http.post<{ devices: (DeviceRef & { keyPackage: string | null })[] }>('api/encryption/key-packages/claim', {
-        userIds: [userId],
+        userIds,
       }),
     );
-    return devices.filter((device) => device.userId === userId);
+    return devices.filter((device) => userIds.includes(device.userId));
   }
 
   /** What the server knows this browser by, and the key of its key store. Made on first use. */
@@ -722,12 +885,20 @@ function needsKeys(update: Update): boolean {
     case 'mls.welcome':
     case 'mls.commit':
       return true;
+    case 'chat.new':
+      return !!update.data.chat.mls && ['left', 'removed'].includes(update.data.chat.me.status);
     case 'message.new':
     case 'message.edited':
       return !!update.data.message.ciphertext;
     default:
       return false;
   }
+}
+
+function usablePackages(devices: (DeviceRef & { keyPackage: string | null })[]) {
+  return devices.flatMap(({ userId, deviceId, keyPackage }) =>
+    keyPackage ? [{ device: { userId, deviceId }, bytes: fromBase64(keyPackage) }] : [],
+  );
 }
 
 /** Whatever words the server put with it aren't the sender's. */

@@ -2,6 +2,8 @@ import { Injectable } from '@nestjs/common';
 import { DataSource, EntityManager, In } from 'typeorm';
 import { Subject } from 'rxjs';
 import { User } from 'src/user/entities/user.entity';
+import { EncryptionService } from 'src/encryption/encryption.service';
+import { MlsGroup } from 'src/encryption/mls-group.entity';
 import { ChatMember, MemberRole } from './entities/chat-member.entity';
 import { Chat } from './entities/chat.entity';
 import { GroupJoinRequest } from './entities/group-join-request.entity';
@@ -57,6 +59,7 @@ export class GroupsService {
     private readonly dataSource: DataSource,
     private readonly chats: ChatsService,
     private readonly updates: UpdatesService,
+    private readonly encryption: EncryptionService,
   ) {}
 
   update(
@@ -264,6 +267,7 @@ export class GroupsService {
     if (members.length + ids.length > MAX_MEMBERS) {
       throw new ChatRuleError(`A group can have up to ${MAX_MEMBERS} members.`);
     }
+    await this.requireKeys(manager, chat.id, ids);
     // New (and returning) members see history from here on.
     const from = chat.lastMessageId ?? 0;
     const joinedAt = new Date();
@@ -313,6 +317,9 @@ export class GroupsService {
     chatId: number,
     { events = [], joined = [], gone = [] }: Outcome,
   ): Promise<GroupChange> {
+    if (joined.length || gone.length) {
+      await this.keysFollow(manager, chatId, gone);
+    }
     const memberIds = await this.chats.activeMemberIds(chatId, manager);
     if (events.length === 0) {
       return { chatId, updates: [], joined, gone, memberIds };
@@ -376,6 +383,36 @@ export class GroupsService {
       const ctx = await this.context(manager, userId, chatId);
       return this.record(manager, chatId, await change(ctx));
     });
+  }
+
+  /** An encrypted group takes only people who can read it. */
+  async requireKeys(manager: EntityManager, chatId: number, ids: number[]) {
+    if (!(await manager.existsBy(MlsGroup, { chatId }))) {
+      return;
+    }
+    const devices = await this.encryption.devicesOf(ids, manager);
+    if (!ids.every((id) => devices.some((d) => d.userId === id))) {
+      throw new ChatRuleError(
+        'Everyone in an encrypted group needs a device that can read it. Whoever wants to join has to open the newest version of Huginn first.',
+        'keys',
+      );
+    }
+  }
+
+  /** The next message has to be encrypted for the people who are in the group now. */
+  private async keysFollow(
+    manager: EntityManager,
+    chatId: number,
+    gone: number[],
+  ) {
+    await manager.increment(MlsGroup, { chatId }, 'membersVersion', 1);
+    if (gone.length) {
+      await manager.query(
+        `DELETE FROM mls_welcome w USING device d
+          WHERE w."deviceId" = d.id AND w."chatId" = $1 AND d."userId" = ANY($2)`,
+        [chatId, gone],
+      );
+    }
   }
 
   /** Kept with the line, so it still reads properly after those people have gone. */

@@ -67,14 +67,43 @@ private class Server {
         phones[id]?.push(ServerEvent.Live(update))
     }
 
+    val signedOut = mutableSetOf<Long>()
+    /** Takes no more devices into a group: their welcome would be too big. */
+    var full = false
+
+    /** Someone deletes their message for everyone. */
+    fun delete(id: Long) {
+        val index = messages.indexOfFirst { it.id == id }
+        messages[index] = messages[index].copy(text = null, ciphertext = null, deleted = true)
+        tell(chats.getValue(messages[index].chatId), "message.deleted", "message" to messages[index].element())
+    }
+    /** Of groups only: goes up whenever someone joins or leaves. */
+    val versions = mutableMapOf<Long, Long>()
+
+    /** What an admin does with group.add and group.remove. */
+    fun setMembers(id: Long, people: List<Long>) {
+        val before = chats.getValue(id)
+        chats[id] = people
+        versions[id] = versions.getValue(id) + 1
+        tell(before - people.toSet(), "chat.new", "chat" to chat(id).copy(me = ChatState(status = "removed")).element())
+        tell(people, "chat.new", "chat" to chat(id).element())
+    }
+
     private fun chat(id: Long) = Chat(
-        id, if (chats.getValue(id).size == 1) "self" else "direct", members = chats.getValue(id).map(::user),
+        id, if (id in versions) "group" else if (chats.getValue(id).size == 1) "self" else "direct", members = chats.getValue(id).map(::user),
         lastMessage = messages.lastOrNull { it.chatId == id }, me = ChatState(), lastActivityAt = "2026-12-25T00:00:00Z",
         mls = groups[id]?.let { MlsInfo(it.id, it.epoch) },
     )
 
     private fun ok(vararg data: Pair<String, JsonElement>) = Result.success(json(*data))
     private fun no(why: String, code: String? = null) = Result.failure<JsonObject>(Refused(why, code))
+
+    private fun welcome(chatId: Long, data: JsonObject) {
+        val devices = data["deviceIds"]?.jsonArray?.map { it.jsonPrimitive.long }.orEmpty()
+        devices.forEach { welcomes[it to chatId] = data.text("welcome")!! }
+        val people = phones.values.filter { it.device in devices }.map { it.user }.distinct()
+        tell(people, "mls.welcome", "chatId" to n(chatId), "deviceIds" to JsonArray(devices.map(::n)))
+    }
 
     fun handle(me: Long, event: String, data: JsonObject): Result<JsonObject> {
         seen += data.toString()
@@ -103,6 +132,20 @@ private class Server {
                 if (other != me) tell(listOf(other), "mls.welcome", "chatId" to n(id), "deviceIds" to devices)
                 ok("created" to JsonPrimitive(true), "chat" to chat(id).element())
             }
+            "mls.createGroup" -> {
+                val id = chats.size + 1L
+                chats[id] = (data.getValue("memberIds").jsonArray.map { it.jsonPrimitive.long } + me).distinct()
+                versions[id] = 0
+                groups[id] = Group(data.text("groupId")!!, 1, data.text("groupInfo")!!)
+                tell(chats.getValue(id), "chat.new", "chat" to chat(id).element())
+                welcome(id, data)
+                ok("chat" to chat(id).element())
+            }
+            "mls.members" -> ok(
+                "version" to n(versions.getValue(chatId!!)),
+                "memberIds" to JsonArray(chats.getValue(chatId).map(::n)),
+                "devices" to JsonArray(chats.getValue(chatId).mapNotNull { phones[it] }.filter { it.device !in signedOut }.map { json("userId" to n(it.user), "deviceId" to n(it.device)) }),
+            )
             "mls.welcomes" -> ok("welcomes" to JsonArray(welcomes.filterKeys { it.first == phones[me]!!.device }.map { json("chatId" to n(it.key.second), "welcome" to s(it.value)) }))
             "mls.joined" -> ok().also { welcomes.remove(phones[me]!!.device to chatId!!) }
             "mls.group" -> groups[chatId]?.let { ok("groupId" to s(it.id), "epoch" to n(it.epoch), "groupInfo" to s(it.info)) } ?: no("Not encrypted")
@@ -111,7 +154,9 @@ private class Server {
                 val request = data.text("requestId")!!
                 val mine = requests[request] == me
                 if (mine || data.long("epoch") != group.epoch) return ok("accepted" to JsonPrimitive(mine), "epoch" to n(group.epoch))
+                if (full && data["welcome"] != null) return no("That welcome can't be used.")
                 requests[request] = me
+                welcome(chatId, data)
                 tell(chats.getValue(chatId), "mls.commit", "chatId" to n(chatId), "epoch" to n(group.epoch), "deviceId" to n(phones[me]!!.device), "requestId" to s(request), "commit" to data.getValue("commit"))
                 group.epoch++
                 group.info = data.text("groupInfo")!!
@@ -148,7 +193,9 @@ private class Server {
     private fun refusal(chatId: Long, data: JsonObject): Result<JsonObject>? {
         val group = groups[chatId]
         if ((group != null) != ("ciphertext" in data)) return no("Wrong kind", "encrypt")
-        return if (group != null && data.long("epoch") != group.epoch) no("Catch up", "epoch") else null
+        if (group == null) return null
+        if (versions[chatId]?.let { it != data["members"]?.jsonPrimitive?.long } == true) return no("Catch up", "members")
+        return if (data.long("epoch") != group.epoch) no("Catch up", "epoch") else null
     }
 }
 
@@ -205,9 +252,10 @@ private class Phone(private val server: Server, val user: Long, val device: Long
     override suspend fun upload(packages: List<ByteArray>) {
         server.packages.getOrPut(device) { mutableListOf() } += packages.map { java.util.Base64.getEncoder().encodeToString(it) }
     }
-    override suspend fun claim(userId: Long): List<ClaimedDevice> = claims(
-        server.phones[userId]?.takeIf { it.device in server.packages }
-            ?.let { listOf(ClaimedDevice(userId, it.device, server.packages[it.device]!!.removeFirstOrNull())) }.orEmpty(),
+    override suspend fun claim(userIds: List<Long>): List<ClaimedDevice> = claims(
+        // As the server does, never one for the device that asks.
+        userIds.mapNotNull { server.phones[it] }.filter { it !== this && it.device in server.packages }
+            .map { ClaimedDevice(it.user, it.device, server.packages[it.device]!!.removeFirstOrNull()) },
     )
 
     fun texts() = store.messageMap.value.values.sortedBy { it.id }.map { it.text }
@@ -217,6 +265,9 @@ private class Phone(private val server: Server, val user: Long, val device: Long
     } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
         assertEquals(texts.toList(), texts())
     }
+    suspend fun shows(text: String) = withTimeout(10_000) { store.messageMap.first { all -> all.values.any { it.text == text } } }
+    suspend fun people(chat: Long) = crypto!!.members(server.groups.getValue(chat).id).map { it.userId }.toSet()
+    suspend fun inGroup(chat: Long) = crypto!!.knows(server.groups.getValue(chat).id)
     suspend fun epoch(chat: Long) = crypto!!.epoch(server.groups.getValue(chat).id)
     suspend fun refresh(chat: Long, commit: suspend (Handshake) -> Boolean) = crypto!!.refresh(server.groups.getValue(chat).id, commit)
 }
@@ -279,11 +330,122 @@ class EncryptedChatsTest {
         assertEquals("secret one", ann.message(2).replyTo!!.excerpt)
     }
 
+    @Test fun aGroupIsReadOnlyByThoseInIt() = test {
+        val cy = Phone(server, 3, 30, folder.root, scope).apply { launch() }
+        cy.online()
+        val group = ann.engine.createGroup("Trek", "", listOf(2)).getOrThrow()
+        ann.engine.send(group, "secret one")
+        bo.reads("secret one")
+
+        // Cy joins, and reads what comes after. It's Bo who writes, though Ann made the group.
+        server.setMembers(group, listOf(1, 2, 3))
+        bo.engine.send(group, "secret two")
+        cy.reads("secret two")
+        ann.reads("secret one", "secret two")
+        cy.engine.send(group, "secret three")
+        ann.reads("secret one", "secret two", "secret three")
+
+        // Bo is out: what comes after can't be read there, and the keys are gone.
+        server.setMembers(group, listOf(1, 3))
+        ann.engine.send(group, "secret new")
+        cy.reads("secret two", "secret three", "secret new")
+        assertEquals(setOf(1L, 3L), ann.people(group))
+        assertFalse(bo.inGroup(group))
+
+        // And back in again.
+        server.setMembers(group, listOf(1, 2, 3))
+        cy.engine.send(group, "secret five")
+        bo.shows("secret five")
+        assertEquals(setOf(1L, 2L, 3L), cy.people(group))
+    }
+
+    @Test fun aDeviceThatSignedOutLeavesTheGroupsKeysAndCanComeBack() = test {
+        val group = ann.engine.createGroup("Trek", "", listOf(2)).getOrThrow()
+        ann.engine.send(group, "secret one")
+        bo.reads("secret one")
+        bo.kill()
+        server.signedOut += 20
+        server.setMembers(group, listOf(1, 2))
+        ann.engine.send(group, "secret two")
+        ann.reads("secret one", "secret two")
+        assertEquals(setOf(1L), ann.people(group))
+        server.signedOut.clear()
+        bo.online()
+        ann.engine.send(group, "secret new")
+        bo.reads("secret one", null, "secret new")
+        assertEquals(setOf(1L, 2L), ann.people(group))
+        // In a group a notification says who wrote.
+        assertEquals("u1: secret new", bo.engine.fetch(3, 5_000))
+    }
+
+    @Test fun aGroupWithSomeoneWithoutKeysIsPlain() = test {
+        server.packages.remove(20)
+        ann.engine.createGroup("Trek", "", listOf(2))
+        assertTrue(server.groups.isEmpty())
+    }
+
+    @Test fun someoneWithoutPackagesJoinsAGroupByThemselves() = test {
+        server.packages.getValue(20).clear()
+        val group = ann.engine.createGroup("Trek", "", listOf(2)).getOrThrow()
+        bo.engine.send(group, "secret one")
+        ann.reads("secret one")
+        ann.engine.send(group, "secret two")
+        bo.reads("secret one", "secret two")
+    }
+
+    @Test fun someoneWhoIsLeftOutJoinsAtTheFirstMessageTheyHear() = test {
+        server.packages.getValue(20).clear()
+        val group = ann.engine.createGroup("Trek", "", listOf(2)).getOrThrow()
+        ann.engine.send(group, "secret one")
+        bo.reads(null)
+        withTimeout(10_000) { while (!bo.inGroup(group)) delay(20) }
+        ann.engine.send(group, "secret two")
+        bo.reads(null, "secret two")
+    }
+
+    @Test fun aGroupThatIsTooBigForTheServerGoesOn() = test {
+        val cy = Phone(server, 3, 30, folder.root, scope).apply { launch() }
+        cy.online()
+        val group = ann.engine.createGroup("Trek", "", listOf(2)).getOrThrow()
+        server.full = true
+        server.setMembers(group, listOf(1, 2, 3))
+        ann.engine.send(group, "secret one")
+        bo.reads("secret one")
+        assertEquals(setOf(1L, 2L), ann.people(group))
+    }
+
     @Test fun notesToSelfAreEncryptedToo() = test {
         val chat = ann.engine.sendFirst(1, "secret one", "note").getOrThrow()
         ann.engine.send(chat, "secret two")
         ann.reads("secret one", "secret two")
         assertNotNull(server.messages.last().ciphertext)
+    }
+
+    @Test fun anUpdateOfTheAppLosesNothingThatCameMeanwhile() = test {
+        val chat = chat()
+        bo.kill()
+        ann.engine.send(chat, "secret two")
+        rekey(ann, chat)
+        ann.engine.send(chat, "secret new")
+        ann.reads("secret one", "secret two", "secret new")
+        upgradeCache(bo.store, CACHE_VERSION - 1)
+        assertTrue(bo.store.chatMap.value.isEmpty())
+        bo.online()
+        assertEquals("secret new", bo.store.chatMap.value.getValue(chat).lastMessage!!.text)
+        bo.engine.older(chat)
+        bo.reads("secret one", "secret two", "secret new")
+        bo.engine.send(chat, "secret back")
+        ann.reads("secret one", "secret two", "secret new", "secret back")
+    }
+
+    @Test fun anUpdateOfTheAppForgetsWhatWasDeletedMeanwhile() = test {
+        val chat = chat()
+        bo.kill()
+        server.delete(1)
+        upgradeCache(bo.store, CACHE_VERSION - 1)
+        bo.online()
+        withTimeout(10_000) { while (chat !in bo.store.chatMap.value) delay(20) }
+        assertTrue(bo.store.plainMap.value.values.none { it.messageId == 1L })
     }
 
     @Test fun lostAnswersLoseNothing() = test {
@@ -481,6 +643,6 @@ class EncryptedChatsTest {
     private var fake = 0L
 
     private companion object {
-        val SECRETS = listOf("secret one", "secret two", "secret new", "secret back", "secret yes")
+        val SECRETS = listOf("secret one", "secret two", "secret new", "secret back", "secret yes", "secret three", "secret five")
     }
 }

@@ -480,6 +480,154 @@ describe('encrypted chats', () => {
     ).toEqual([]);
   });
 
+  it('encrypts a group, and takes messages only for the people who are in it now', async () => {
+    const [ida, jo, kim, lee] = [
+      await person('mls.gida'),
+      await person('mls.gjo'),
+      await person('mls.gkim'),
+      await person('mls.glee'),
+    ];
+    const plain = await register(t.base, 'mls.nokeys');
+    const app = await connect(t.base, plain);
+    open.push(app.socket);
+    for (const { socket } of [jo, kim, lee, app]) {
+      await ask(socket, 'settings.update', { groupAddPolicy: 'everyone' });
+    }
+    const group = {
+      title: 'Crew',
+      groupId: randomUUID(),
+      groupInfo: bytes(),
+      welcome: bytes(),
+      memberIds: [jo.id, kim.id],
+      deviceIds: [jo.deviceId], // Kim's phone was out of key packages
+    };
+    const make = (extra: object = {}) =>
+      ask(ida.socket, 'mls.createGroup', { ...group, ...extra });
+    expect((await make({ memberIds: [jo.id, plain.id] })).ok).toBe(false);
+    expect((await make({ deviceIds: [lee.deviceId] })).ok).toBe(false);
+    const made = await make();
+    expect(made.chat).toMatchObject({
+      kind: 'group',
+      mls: { groupId: group.groupId, epoch: 1 },
+    });
+    const chatId = made.chat.id;
+    expect((await make()).chat.id).toBe(chatId);
+    expect((await synced(jo)).map((u) => u.type)).toEqual([
+      'mls.welcome',
+      'chat.new',
+    ]);
+    expect((await synced(kim)).map((u) => u.type)).toEqual(['chat.new']);
+    // The same people can't get a plain group, but someone without keys still can.
+    const old = (memberIds: number[]) =>
+      ask(ida.socket, 'group.create', { title: 'Crew', memberIds });
+    expect(await old([jo.id, kim.id])).toMatchObject({ code: 'encrypt' });
+    expect((await old([jo.id, plain.id])).chat.mls).toBeNull();
+
+    const now = async (who: Person) =>
+      ask<{ ok: boolean; version: number; devices: object[] }>(
+        who.socket,
+        'mls.members',
+        {
+          chatId,
+        },
+      );
+    const first = await now(ida);
+    expect(first.devices).toHaveLength(3);
+    const say = (from: Person, epoch: number, members: number) =>
+      send(from, chatId, { ciphertext: bytes(), epoch, members });
+    expect((await say(ida, 1, first.version)).ok).toBe(true);
+    expect(
+      await send(ida, chatId, { ciphertext: bytes(), epoch: 1 }),
+    ).toMatchObject({ code: 'members' });
+
+    // Someone new: whoever writes next lets their device in.
+    const add = (id: number) =>
+      ask(ida.socket, 'group.add', { chatId, userIds: [id] });
+    expect((await add(plain.id)).ok).toBe(false);
+    expect((await add(lee.id)).ok).toBe(true);
+    expect(await say(jo, 1, first.version)).toMatchObject({ code: 'members' });
+    const welcome = bytes();
+    expect(
+      (await commit(jo, chatId, 1, { deviceIds: [lee.deviceId], welcome }))
+        .accepted,
+    ).toBe(true);
+    expect((await ask(lee.socket, 'mls.welcomes')).welcomes).toEqual([
+      { chatId, welcome },
+    ]);
+    const heard = (await synced(lee)).map((u) => u.type);
+    expect(heard.indexOf('mls.welcome')).toBeLessThan(
+      heard.indexOf('mls.commit'),
+    );
+    const second = await now(jo);
+    expect((await say(jo, 2, second.version)).ok).toBe(true);
+
+    // Someone gone: no welcome is left for them, and nothing made with them in mind is taken.
+    await ask(ida.socket, 'group.remove', { chatId, userId: lee.id });
+    expect((await ask(lee.socket, 'mls.welcomes')).welcomes).toEqual([]);
+    expect((await now(lee)).ok).toBe(false);
+    expect((await commit(lee, chatId, 2)).ok).toBe(false);
+    expect(await say(jo, 2, second.version)).toMatchObject({ code: 'members' });
+    const third = await now(jo);
+    expect(third.devices).toHaveLength(3);
+    expect(third.version).toBeGreaterThan(second.version);
+
+    // By invite link the same goes: with keys only, and the next message is for them too.
+    const rest = async (who: Account, path: string, body = {}) => {
+      const response = await api(t.base, who.cookie, path, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      });
+      return { status: response.status, body: await response.json() };
+    };
+    for (const needsApproval of [false, true]) {
+      const { code } = (
+        await rest(ida, `/chats/${chatId}/invites`, { needsApproval })
+      ).body;
+      expect(await rest(plain, `/invites/${code}/join`)).toMatchObject({
+        status: 400,
+        body: { code: 'keys' },
+      });
+    }
+    const { code } = (await rest(ida, `/chats/${chatId}/invites`)).body;
+    const max = await person('mls.gmax');
+    expect((await rest(max, `/invites/${code}/join`)).body.state).toBe(
+      'member',
+    );
+    expect(await say(jo, 2, third.version)).toMatchObject({ code: 'members' });
+    const fourth = await now(jo);
+    expect(fourth.devices).toHaveLength(4);
+    expect((await say(jo, 2, fourth.version)).ok).toBe(true);
+
+    // Whoever signs a device out, no message is made for it any more.
+    await rest(max, '/auth/logout');
+    expect(await say(jo, 2, fourth.version)).toMatchObject({ code: 'members' });
+    const fifth = await now(jo);
+    expect(fifth.devices).toHaveLength(3);
+
+    // The same when someone deletes their account.
+    expect(
+      (await ask(ida.socket, 'group.add', { chatId, userIds: [lee.id] })).ok,
+    ).toBe(true);
+    const sixth = await now(jo);
+    expect(sixth.devices).toHaveLength(4);
+    await rest(lee, '/account/delete', { password: 'Secret#123' });
+    expect(await say(jo, 2, sixth.version)).toMatchObject({ code: 'members' });
+    expect((await now(jo)).devices).toHaveLength(3);
+
+    // The largest commit there can be gets through.
+    const huge = () => bytes(256 * 1024);
+    const large = await ask(jo.socket, 'mls.commit', {
+      chatId,
+      epoch: 2,
+      requestId: randomUUID(),
+      commit: huge(),
+      groupInfo: huge(),
+      welcome: huge(),
+      deviceIds: [kim.deviceId],
+    });
+    expect(large).toMatchObject({ ok: true, accepted: true });
+  });
+
   it('creates nothing encrypted while the switch is off', async () => {
     const [quin, ray] = [await person('mls.quin'), await person('mls.ray')];
     process.env.ENCRYPTED_CHATS = 'false';

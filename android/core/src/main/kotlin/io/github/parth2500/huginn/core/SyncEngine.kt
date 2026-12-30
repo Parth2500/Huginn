@@ -44,16 +44,19 @@ private const val WATCH_BATCH_MS = 50L
 /** As many people as the server lets one connection watch. */
 private const val MAX_WATCHED = 500
 
-/**
- * Raise when a stored model changes shape or gains a field: the cache is then loaded afresh.
- * shortcut: that forgets `lastSeq`, so encrypted messages this phone hadn't fetched yet stay
- * unreadable. Once encrypted chats are in use, keep `lastSeq` when raising this.
- */
+/** Raise when a stored model changes shape or gains a field: the cache is then loaded afresh. */
 const val CACHE_VERSION = 8L
 
-/** Drops a cache written by another version, keeping unsent messages. Returns the version now stored. */
+/**
+ * Drops a cache written by another version, keeping unsent messages and the place in the updates:
+ * encrypted messages since then can be read nowhere else. Returns the version now stored.
+ */
 suspend fun upgradeCache(store: ChatStore, stored: Long?): Long {
-    if (stored != CACHE_VERSION) store.clearSynced()
+    if (stored != CACHE_VERSION) store.transaction {
+        val seq = store.lastSeq()
+        store.clearSynced()
+        seq?.let { store.setLastSeq(it) }
+    }
     return CACHE_VERSION
 }
 
@@ -146,17 +149,27 @@ class SyncEngine(
         }
     }
 
-    /** The words of a message a push announced, fetched and decrypted. Null if that takes longer than [within]. */
+    /**
+     * What a notification says about a message a push announced, fetched and decrypted, worded like
+     * the server's previews. Null if that takes longer than [within].
+     */
     suspend fun fetch(messageId: Long, within: Long): String? {
         // An earlier push's fetch may have brought it along.
-        store.message(messageId)?.text?.let { return it }
+        notice(messageId)?.let { return it }
         start(quiet = true)
         val text = withTimeoutOrNull(within) {
             _status.first { it == Status.ONLINE }
-            store.message(messageId)?.takeIf { !it.deleted }?.text
+            notice(messageId)
         }
         if (quiet) stop()
         return text
+    }
+
+    private suspend fun notice(messageId: Long): String? {
+        val message = store.message(messageId)?.takeIf { !it.deleted } ?: return null
+        val text = message.text ?: return null
+        val sender = message.sender?.takeIf { store.chat(message.chatId)?.kind == "group" } ?: return text
+        return "${personName(sender)}: $text"
     }
 
     fun stop() {
@@ -467,16 +480,18 @@ class SyncEngine(
         transport.request("chat.pins", data { put("chatIds", JsonArray(chatIds.map(::JsonPrimitive))) }).exceptionOrNull()?.message
 
     /** You and at least two others (the server's rule). Returns the new group's id. */
-    suspend fun createGroup(title: String, description: String, memberIds: List<Long>): Result<Long> =
-        transport.request("group.create", data {
+    suspend fun createGroup(title: String, description: String, memberIds: List<Long>): Result<Long> = attempt {
+        val group = data {
             put("title", title.trim())
             if (description.isNotBlank()) put("description", description.trim())
             put("memberIds", JsonArray(memberIds.map(::JsonPrimitive)))
-        }).mapCatching { reply ->
-            val chat = decode(Chat.serializer(), reply.getValue("chat"))
-            saveChats(listOf(chat))
-            chat.id
         }
+        // Null: someone in it can't read encrypted chats, so it has to be a plain group, which says so.
+        val made = encryption?.takeIf { _encryptNew.value }?.let { feed.withLock { it.createGroup(memberIds, group) } }
+        val chat = made ?: decode(Chat.serializer(), transport.request("group.create", group).getOrThrow().getValue("chat"))
+        saveChats(listOf(chat))
+        chat.id
+    }
 
     /** The changed group arrives as updates. Returns why not, or null. */
     suspend fun changeGroup(chatId: Long, change: GroupChange): String? {
@@ -592,13 +607,21 @@ class SyncEngine(
         return attempt {
             val encryption = encryption ?: error("This chat is encrypted. Update Huginn to write in it.")
             repeat(SEND_TRIES) {
-                val sealed = feed.withLock { encryption.seal(chat) }
-                val reply = transport.request(event, data {
-                    build()
-                    put("ciphertext", sealed.ciphertext)
-                    put("epoch", sealed.epoch)
-                })
-                if ((reply.exceptionOrNull() as? Refused)?.code != "epoch") return reply
+                val sealed = try {
+                    feed.withLock { encryption.seal(store.chat(chat.id) ?: chat) }
+                } catch (_: Behind) {
+                    null
+                }
+                if (sealed != null) {
+                    val reply = transport.request(event, data {
+                        build()
+                        put("ciphertext", sealed.ciphertext)
+                        put("epoch", sealed.epoch)
+                        sealed.members?.let { put("members", it) }
+                    })
+                    if ((reply.exceptionOrNull() as? Refused)?.code !in setOf("epoch", "members")) return reply
+                }
+                encryption.outOfLine(chat.id)
                 // The keys changed meanwhile: catch up with that, and encrypt again.
                 feed.withLock {
                     val now = encryption.serverEpoch(chat.id)
@@ -687,6 +710,9 @@ class SyncEngine(
             // Behind what we have means the server was restored from a backup: start over.
             if (last == null || hello.seq < last) {
                 settle(load(hello.seq))
+            } else if (store.chats().first().isEmpty()) {
+                // The cache was dropped. The server still has everything but what only updates can decrypt.
+                settle(load(readMissed(last)))
             } else {
                 catchUp()
                 settle(refreshChats())
@@ -799,10 +825,33 @@ class SyncEngine(
         }
     }
 
+    /** Decrypts what came after [last], without writing the updates. Returns how far it got. */
+    private suspend fun readMissed(last: Long): Long {
+        var since = last
+        while (true) {
+            val reply = request("sync") { put("sinceSeq", since) }
+            val seq = reply.getValue("seq").jsonPrimitive.long
+            if (reply.getValue("reset").jsonPrimitive.boolean) return seq
+            val updates = reply.getValue("updates").jsonArray.map { decode<Update>(it) }
+            updates.forEach {
+                encryption?.prepare(it)
+                forget(it)
+            }
+            if (!reply.getValue("hasMore").jsonPrimitive.boolean) return maxOf(seq, updates.lastOrNull()?.seq ?: since)
+            since = updates.lastOrNull()?.seq?.takeIf { it > since } ?: error("sync made no progress")
+        }
+    }
+
+    /** A deleted message's words go, also those kept because they can't be decrypted twice. */
+    private suspend fun forget(update: Update) {
+        if (update.type == "message.deleted") store.removePlain(listOf(decode<Message>(update.data.getValue("message")).id))
+    }
+
     /** One update and its `seq`, written together; requests it calls for go out afterwards. */
     private suspend fun apply(update: Update) {
         encryption?.prepare(update)
         val after = store.transaction {
+            forget(update)
             val after = write(update.type, update.data)
             store.setLastSeq(update.seq)
             after
@@ -830,7 +879,6 @@ class SyncEngine(
                 }
             }
             "message.edited", "message.deleted" -> {
-                if (type == "message.deleted") store.removePlain(listOf(message().id))
                 // An edit this phone can't read mustn't pass off the old text as the new one.
                 val shared = reveal(message(), keepOld = false)
                 val chat = store.chat(shared.chatId)

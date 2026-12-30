@@ -40,7 +40,11 @@ import { CallChange, CallsService } from './calls.service';
 import { ChatPreferences, ChatRuleError, ChatsService } from './chats.service';
 import { GroupChange, GroupsService } from './groups.service';
 import { MessageContent, MessagesService } from './messages.service';
-import { encryptionEnabled, MlsService } from './mls.service';
+import {
+  encryptionEnabled,
+  MAX_HANDSHAKE_BYTES,
+  MlsService,
+} from './mls.service';
 import { ReactionsService } from './reactions.service';
 import { SavedMessagesService } from './saved-messages.service';
 import {
@@ -108,7 +112,11 @@ const PRESENCE_GRACE_MS = Number(process.env.PRESENCE_GRACE_MS ?? 60_000);
  *   log first, so a device that was away catches up with `sync { sinceSeq }`.
  * - Typing and presence are ephemeral and never replayed.
  */
-@WebSocketGateway({ cors: { origin: appOrigins(), credentials: true } })
+@WebSocketGateway({
+  cors: { origin: appOrigins(), credentials: true },
+  // A commit, a welcome and a group info at their largest, in base64; the default is 1 MB.
+  maxHttpBufferSize: 4 * MAX_HANDSHAKE_BYTES + 64 * 1024,
+})
 export class ChatGateway
   implements
     OnGatewayConnection,
@@ -751,6 +759,7 @@ export class ChatGateway
           text: request?.text,
           ciphertext: request?.ciphertext,
           epoch: request?.epoch,
+          members: request?.members,
           chatId:
             request?.chatId !== undefined ? Number(request.chatId) : undefined,
           toUserId:
@@ -940,6 +949,23 @@ export class ChatGateway
     });
   }
 
+  /** Creates an encrypted group, like `group.create`. */
+  @SubscribeMessage('mls.createGroup')
+  onMlsCreateGroup(socket: Socket, request: Record<string, unknown>) {
+    return this.handle(socket, async (user) => {
+      const { updates, memberIds, ...result } = await this.mls.createGroup(
+        user.Id,
+        socket.data.sessionId as string,
+        request,
+      );
+      this.publish(updates);
+      if (updates.length) {
+        await this.sharePresence(memberIds);
+      }
+      return result;
+    });
+  }
+
   /** Changes a group's keys or rejoins it. In line with this socket's messages. */
   @SubscribeMessage('mls.commit')
   onMlsCommit(socket: Socket, request: Record<string, unknown>) {
@@ -971,6 +997,18 @@ export class ChatGateway
   @SubscribeMessage('mls.groups')
   onMlsGroups(socket: Socket) {
     return this.handle(socket, (user) => this.mls.groups(user.Id));
+  }
+
+  /** Whose devices belong in a group's keys now: whoever writes next brings them up to date. */
+  @SubscribeMessage('mls.members')
+  onMlsMembers(socket: Socket, request: { chatId?: unknown }) {
+    return this.handle(socket, (user) =>
+      this.mls.members(
+        user.Id,
+        socket.data.sessionId as string,
+        Number(request?.chatId),
+      ),
+    );
   }
 
   @SubscribeMessage('mls.welcomes')
@@ -1092,6 +1130,7 @@ export class ChatGateway
     request: { title: string; description?: string; memberIds: number[] },
   ) {
     return this.handle(socket, async (user) => {
+      await this.mls.refusePlainGroup(user.Id, request?.memberIds);
       const { chat, memberIds, updates } = await this.chats.createGroup(
         user.Id,
         {
