@@ -125,6 +125,9 @@
         </div>
       } @else {
         <button type="button" class="btn btn-secondary leave" (click)="askLeave()">Leave group…</button>
+        @if (!isOwner()) {
+          <button type="button" class="btn btn-secondary" (click)="startReporting()">Report group…</button>
+        }
         @if (isOwner()) {
           <button type="button" class="btn btn-danger" (click)="askDelete()">Delete group…</button>
         }
@@ -135,4 +138,7 @@
 
 @if (question(); as q) {
   <app-confirm-dialog [title]="q.title" [body]="q.body" [action]="q.action" (confirm)="confirm()" (cancel)="cancelQuestion()" />
+}
+@if (reporting()) {
+  <app-report-dialog [group]="chat()" (sent)="endReporting(true)" (cancel)="endReporting(false)" />
 }

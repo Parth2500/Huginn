@@ -640,6 +640,72 @@ describe('Your account: export and deletion', () => {
       }
     });
 
+    it('takes them out of the reports, which stay for the moderators', async () => {
+      const ana = await register(t.base, 'rep_ana');
+      const ben = await register(t.base, 'rep_ben');
+      const mod = await register(t.base, 'rep_mod');
+      await db.query('INSERT INTO moderator VALUES ($1), ($2)', [
+        ana.id,
+        mod.id,
+      ]);
+      await openToGroups(t.base, ana, mod);
+      await befriend(ana, ben);
+      const { chat } = await request(ben, 'group.create', {
+        title: 'Reported',
+        memberIds: [ana.id, mod.id],
+      });
+      const { message } = await send(ana, { chatId: chat.id }, 'rude words');
+      const report = (who: Account, body: object) =>
+        api(t.base, who.cookie, '/reports', {
+          method: 'POST',
+          body: JSON.stringify({ reason: 'other', ...body }),
+        });
+      const messages = [{ id: message.id }];
+      expect((await report(ben, { personId: ana.id, messages })).status).toBe(
+        204,
+      );
+      expect((await report(ben, { groupId: chat.id, messages })).status).toBe(
+        204,
+      );
+      expect(
+        (await report(ana, { personId: ben.id, note: 'Started it' })).status,
+      ).toBe(204);
+      const { data } = await exported(ana);
+      expect(data.profile.moderator).toBe(true);
+      expect(data.reports).toMatchObject([
+        {
+          about: { username: 'rep_ben' },
+          reason: 'other',
+          details: 'Started it',
+        },
+      ]);
+      // What she was reported for isn't hers to know.
+      expect(JSON.stringify(data.reports)).not.toContain('rude words');
+      expect((await exported(ben)).data.reports).toMatchObject([
+        { about: { username: 'rep_ana' }, messages: [{ text: 'rude words' }] },
+        { about: null, group: 'Reported' },
+      ]);
+
+      expect((await remove(ana)).status).toBe(200);
+      const { reports } = await (
+        await api(t.base, mod.cookie, '/reports')
+      ).json();
+      expect(reports).toMatchObject([
+        { person: { username: 'rep_ben' }, reporter: null, note: 'Started it' },
+        {
+          group: { title: 'Reported' },
+          reporter: { username: 'rep_ben' },
+          messages: [
+            { text: 'rude words', sender: { id: null, username: null } },
+          ],
+        },
+      ]);
+      expect(
+        await db.query('SELECT * FROM moderator WHERE "userId" = $1', [ana.id]),
+      ).toEqual([]);
+      expect((await report(ben, { personId: ana.id })).status).toBe(404);
+    });
+
     it('takes reactions back live, and forgets invite links made and joins asked for', async () => {
       const ana = await register(t.base, 'z_ana');
       const ben = await register(t.base, 'z_ben');
