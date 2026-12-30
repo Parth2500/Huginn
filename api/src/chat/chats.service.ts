@@ -45,7 +45,7 @@ const MAX_GROUP_DESCRIPTION = 500;
 export class ChatRuleError extends Error {
   constructor(
     message: string,
-    /** For refusals a client acts on: `epoch` (catch up, encrypt again) or `encrypt`. */
+    /** For refusals a client acts on: `epoch` (catch up, encrypt again), `encrypt`, or `keys`. */
     readonly code?: string,
   ) {
     super(message);
@@ -1049,6 +1049,12 @@ export class ChatsService {
   async createGroup(
     creatorId: number,
     input: { title: string; description?: string | null; memberIds: number[] },
+    /** Prepares an encrypted group, and says who has to hear of it before the chat itself. */
+    encrypt?: (
+      manager: EntityManager,
+      chatId: number,
+      memberIds: number[],
+    ) => Promise<{ userId: number; payload: UpdatePayload }[]>,
   ): Promise<{ chat: ChatSummary; memberIds: number[]; updates: Addressed[] }> {
     const title = typeof input.title === 'string' ? input.title.trim() : '';
     const others = [...new Set(input.memberIds)].filter(
@@ -1104,7 +1110,10 @@ export class ChatsService {
         { lastMessageId: created.id, lastActivityAt: created.createdAt },
       );
       const memberIds = [creatorId, ...others];
-      const entries = await this.announceNew(manager, chat.id, memberIds);
+      const entries = [
+        ...((await encrypt?.(manager, chat.id, memberIds)) ?? []),
+        ...(await this.announceNew(manager, chat.id, memberIds)),
+      ];
       const own = await this.summary(creatorId, chat.id, manager);
       return {
         chat: own,

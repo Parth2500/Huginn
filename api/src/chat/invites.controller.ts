@@ -28,7 +28,10 @@ class RuleFilter extends BaseExceptionFilter implements ExceptionFilter {
     super.catch(
       error instanceof InviteGoneError
         ? new NotFoundException(error.message)
-        : new BadRequestException(error.message),
+        : new BadRequestException({
+            message: error.message,
+            code: (error as ChatRuleError).code,
+          }),
       host,
     );
   }

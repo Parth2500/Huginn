@@ -7,7 +7,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { createHash, randomBytes } from 'crypto';
 import { Subject } from 'rxjs';
-import { LessThan, Repository } from 'typeorm';
+import { Repository } from 'typeorm';
 import { IUser } from 'src/user/entities/user.interface';
 import {
   IUserService,
@@ -94,7 +94,7 @@ export class SessionsService implements OnModuleInit, OnModuleDestroy {
       return null;
     }
     if (session.expiresAt <= now) {
-      await this.sessions.delete(session.id);
+      await this.end('s.id = $1', session.id);
       return null;
     }
     const user = await this.userService.findByIdPromise(session.userId);
@@ -142,7 +142,7 @@ export class SessionsService implements OnModuleInit, OnModuleDestroy {
   }
 
   async revoke(session: Session) {
-    await this.sessions.delete(session.id);
+    await this.end('s.id = $1', session.id);
     this.ended.next(session.id);
   }
 
@@ -163,8 +163,32 @@ export class SessionsService implements OnModuleInit, OnModuleDestroy {
   }
 
   async prune(now = new Date()): Promise<number> {
-    const result = await this.sessions.delete({ expiresAt: LessThan(now) });
-    return result.affected ?? 0;
+    return this.end('s."expiresAt" < $1', now);
+  }
+
+  /**
+   * Deletes sessions, and has the next message in each encrypted group of theirs made without the
+   * devices that were signed in with them (architecture.md §7.4). Returns how many ended.
+   */
+  private async end(which: string, value: string | Date): Promise<number> {
+    const [{ count }]: { count: number }[] = await this.sessions.query(
+      `WITH gone AS (DELETE FROM session s WHERE ${which} RETURNING s.id),
+       groups AS (
+         SELECT g."chatId" FROM mls_group g
+          WHERE g."chatId" IN (
+            SELECT m."chatId" FROM chat_member m
+              JOIN device d ON d."userId" = m."userId"
+              JOIN gone ON gone.id = d."sessionId"
+             WHERE m.status = 'active')
+          ORDER BY g."chatId" FOR UPDATE
+       ), raised AS (
+         UPDATE mls_group g SET "membersVersion" = g."membersVersion" + 1
+           FROM groups WHERE g."chatId" = groups."chatId"
+       )
+       SELECT count(*)::int AS count FROM gone`,
+      [value],
+    );
+    return count;
   }
 
   private expiry(createdAt: Date, now: Date) {

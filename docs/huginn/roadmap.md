@@ -154,10 +154,9 @@ and profile views.
 | 2.6 | **Encrypted backup** | Recovery key or passphrase (Argon2id), encrypted history archive, restore on a new device |
 | 2.7 | **Review** | An external review of the MLS integration and key storage, plus CSP, SRI and reproducible-build hashes published |
 
-Where it stands: 2.1 and one-to-one chats and Notes to self of 2.2 are built on the server, Android
-and the web, behind `ENCRYPTED_CHATS`, which is off by default. Groups stay plain so far. Before
-turning it on: try it on real phones, and let Android keep `lastSeq` when its `CACHE_VERSION` is
-raised (see the note there), or messages it hadn't fetched yet stay unreadable.
+Where it stands: 2.1 and 2.2 (one-to-one chats, Notes to self and new groups) are built on the
+server, Android and the web, behind `ENCRYPTED_CHATS`, which is off by default. Existing chats and
+groups stay plain. Before turning it on, try it on real phones, and in Firefox and Safari.
 
 **Showpiece checkpoint B:** the database shows only ciphertext. Two browsers chat, a third
 device is linked and verified, and a removed device can't read new messages.

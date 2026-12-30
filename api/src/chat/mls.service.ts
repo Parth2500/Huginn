@@ -11,8 +11,11 @@ import { ChatRuleError, ChatsService } from './chats.service';
 import { ChatMember } from './entities/chat-member.entity';
 import { Addressed, UpdatesService } from './updates.service';
 
-/** Commits, welcomes and group infos of a direct chat are a few kB. */
-const MAX_HANDSHAKE_BYTES = 64 * 1024;
+/**
+ * A direct chat's commits, welcomes and group infos are a few kB. A group's welcome and group info
+ * list every device in it.
+ */
+export const MAX_HANDSHAKE_BYTES = 256 * 1024;
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 /** Encrypted chats can be created only once every client can read them (roadmap 2.2). */
@@ -169,9 +172,146 @@ export class MlsService {
   }
 
   /**
+   * Creates an encrypted group. Everyone in it needs a device that has keys. One that isn't in
+   * `deviceIds` (it ran out of key packages, say) joins by itself. Asking again with the same
+   * groupId is safe.
+   */
+  async createGroup(
+    userId: number,
+    sessionId: string,
+    input: Record<string, unknown> | undefined,
+  ): Promise<{
+    chat: ChatSummary;
+    memberIds: number[];
+    updates: Addressed[];
+  }> {
+    if (!encryptionEnabled()) {
+      throw new ChatRuleError("Encrypted chats aren't available yet.");
+    }
+    const groupId = uuidOf(input?.groupId, 'groupId');
+    const groupInfo = bytesOf(
+      input?.groupInfo,
+      MAX_HANDSHAKE_BYTES,
+      'group info',
+    );
+    const manager = this.dataSource.manager;
+    const deviceId = await this.deviceOf(sessionId, manager);
+    const known = await manager.findOne(MlsGroup, {
+      where: { groupId, chat: { createdById: userId } },
+    });
+    if (known) {
+      const chat = await this.chats.summary(userId, known.chatId, manager);
+      return { chat, memberIds: [], updates: [] };
+    }
+    return this.chats.createGroup(
+      userId,
+      {
+        title: input?.title as string,
+        description: input?.description as string | undefined,
+        memberIds: Array.isArray(input?.memberIds)
+          ? input.memberIds.map(Number)
+          : [],
+      },
+      async (manager, chatId, memberIds) => {
+        const devices = await this.encryption.devicesOf(memberIds, manager);
+        if (!memberIds.every((id) => devices.some((d) => d.userId === id))) {
+          throw new ChatRuleError(
+            "Some of those people can't read encrypted chats yet.",
+          );
+        }
+        await manager.insert(MlsGroup, {
+          chatId,
+          groupId,
+          epoch: 1,
+          groupInfo,
+        });
+        return this.welcomeDevices(
+          manager,
+          chatId,
+          devices.filter((d) => d.id !== deviceId),
+          input,
+        );
+      },
+    );
+  }
+
+  /** Once everyone in a new group can read encrypted chats, it can't be a plain one. */
+  async refusePlainGroup(userId: number, memberIds: unknown) {
+    if (!encryptionEnabled() || !Array.isArray(memberIds)) {
+      return;
+    }
+    const ids = [...new Set([userId, ...memberIds.map(Number)])];
+    if (!ids.every((id) => Number.isInteger(id))) {
+      return; // refused in `createGroup`
+    }
+    // Someone who blocked the creator looks like someone without keys.
+    const devices = await this.encryption.liveDevices(
+      userId,
+      ids,
+      this.dataSource.manager,
+    );
+    if (ids.every((id) => devices.some((d) => d.userId === id))) {
+      throw new ChatRuleError(
+        'New groups with these people are encrypted. Update Huginn to create one.',
+        'encrypt',
+      );
+    }
+  }
+
+  /** Keeps `welcome` for the devices in `deviceIds`, which have to be among `allowed`. */
+  private async welcomeDevices(
+    manager: EntityManager,
+    chatId: number,
+    allowed: { id: number; userId: number }[],
+    input: Record<string, unknown> | undefined,
+  ) {
+    const ids = new Set(Array.isArray(input?.deviceIds) ? input.deviceIds : []);
+    const added = allowed.filter((d) => ids.has(d.id));
+    if (added.length !== ids.size) {
+      throw new ChatRuleError("Some of those devices can't be added.");
+    }
+    if (added.length === 0) {
+      return [];
+    }
+    const welcome = bytesOf(input?.welcome, MAX_HANDSHAKE_BYTES, 'welcome');
+    await manager.upsert(
+      MlsWelcome,
+      added.map((d) => ({ deviceId: d.id, chatId, welcome })),
+      ['deviceId', 'chatId'],
+    );
+    return [...new Set(added.map((d) => d.userId))].map((userId) => ({
+      userId,
+      payload: {
+        type: 'mls.welcome' as const,
+        data: {
+          chatId,
+          deviceIds: added.filter((d) => d.userId === userId).map((d) => d.id),
+        },
+      },
+    }));
+  }
+
+  /** Which devices the people in a chat have, and the version of that list of people. */
+  async members(userId: number, sessionId: string, chatId: number) {
+    return this.dataSource.transaction(async (manager) => {
+      await this.deviceOf(sessionId, manager);
+      // Locked, so that the version and the people belong together.
+      const group = await this.groupFor(manager, userId, chatId, true);
+      const memberIds = await this.chats.recipientIds(chatId, manager);
+      const devices = await this.encryption.devicesOf(memberIds, manager);
+      return {
+        version: group.membersVersion,
+        memberIds,
+        devices: devices.map((d) => ({ userId: d.userId, deviceId: d.id })),
+      };
+    });
+  }
+
+  /**
    * Moves a group to its next epoch, if the commit was made in the current one. Otherwise
    * `accepted` is false: the device catches up and makes a new commit. A device that lost track
-   * joins again by itself with an external commit, which comes through here too.
+   * joins again by itself with an external commit, which comes through here too. A commit that
+   * adds devices to a group brings their `welcome` and `deviceIds`.
    */
   async commit(
     userId: number,
@@ -210,9 +350,18 @@ export class MlsService {
       );
       // Everyone, also someone who blocked the sender: a member who misses a commit is locked out.
       const memberIds = await this.chats.recipientIds(chatId, manager);
-      const updates = await this.updates.append(
+      const welcomes = await this.welcomeDevices(
         manager,
-        memberIds.map((id) => ({
+        chatId,
+        (await this.encryption.devicesOf(memberIds, manager)).filter(
+          (d) => d.id !== deviceId,
+        ),
+        input,
+      );
+      // The welcome first: the devices it adds can't follow the commit that added them.
+      const updates = await this.updates.append(manager, [
+        ...welcomes,
+        ...memberIds.map((id) => ({
           userId: id,
           payload: {
             type: 'mls.commit' as const,
@@ -225,7 +374,7 @@ export class MlsService {
             },
           },
         })),
-      );
+      ]);
       return { accepted: true, epoch: group.epoch + 1, updates };
     });
   }
@@ -305,7 +454,13 @@ export class MlsService {
     }
     const group = await manager.findOne(MlsGroup, {
       where: { chatId },
-      select: { chatId: true, groupId: true, epoch: true, groupInfo: true },
+      select: {
+        chatId: true,
+        groupId: true,
+        epoch: true,
+        membersVersion: true,
+        groupInfo: true,
+      },
     });
     if (!group) {
       throw new ChatRuleError("That chat isn't encrypted.");
