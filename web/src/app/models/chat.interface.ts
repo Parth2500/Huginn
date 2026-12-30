@@ -33,6 +33,12 @@ export type SystemEvent = {
   | { type: 'call.ended'; callId: string; callerId: number; reason: CallEnd; seconds: number }
 );
 
+/** One emoji on a message and who chose it, in the order they did. */
+export interface Reaction {
+  emoji: string;
+  userIds: number[];
+}
+
 export interface ChatMessage {
   id: number;
   chatId: number;
@@ -49,6 +55,8 @@ export interface ChatMessage {
   deleted: boolean;
   /** Who deleted it for everyone: the sender, or a group admin. */
   deletedById: number | null;
+  /** Missing on messages this device kept from before reactions. */
+  reactions?: Reaction[];
 }
 
 /** A one-to-one audio call, as the server keeps it. */
@@ -84,6 +92,7 @@ export interface ShownMessage {
   kind?: 'text' | 'system';
   system?: SystemEvent | null;
   editedAt?: string | null;
+  reactions?: Reaction[];
   replyTo?: { id: number; senderId: number | null; excerpt: string | null } | null;
   /** Still in the outbox: its key there, and why the server refused it, if it did. */
   clientMessageId?: string | null;
@@ -220,6 +229,7 @@ export type Update =
   | { seq: number; type: 'receipt'; data: { chatId: number } & Receipts }
   | { seq: number; type: 'message.edited'; data: { message: ChatMessage } }
   | { seq: number; type: 'message.deleted'; data: { message: ChatMessage } }
+  | { seq: number; type: 'message.reactions'; data: { chatId: number; messageId: number; reactions: Reaction[] } }
   | { seq: number; type: 'message.hidden'; data: { chatId: number; messageIds: number[] } };
 
 /** `retryAfter` (seconds) comes with a refusal for going too fast: the same request may work then. */

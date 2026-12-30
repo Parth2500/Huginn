@@ -105,6 +105,9 @@ img.avatar { object-fit: cover; }
 /* The composer writes in the size messages are read in. */
 textarea { font-size: var(--msg-text); }
 
+/* Quick reactions for the one selected message, over the selection bar. */
+.react-row { padding: 8px 8px 0; border-top: 1px solid var(--line); background: var(--surface); }
+.react-row + .select-bar { border-top: 0; }
 /* "2 people want to join", under the header, for the group's admins. */
 .join-bar {
   display: flex;

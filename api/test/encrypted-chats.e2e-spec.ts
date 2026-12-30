@@ -200,6 +200,12 @@ describe('encrypted chats', () => {
     const edit = (content: object) =>
       ask(cat.socket, 'message.edit', { messageId: message.id, ...content });
     expect(await edit({ text: 'plain' })).toMatchObject({ code: 'encrypt' });
+    expect(
+      await ask(cat.socket, 'message.react', {
+        messageId: message.id,
+        emoji: '👍',
+      }),
+    ).toMatchObject({ ok: false, error: expect.stringMatching(/encrypted/) });
     const newer = bytes();
     expect((await edit({ ciphertext: newer, epoch: 1 })).message).toMatchObject(
       { ciphertext: newer, text: null },

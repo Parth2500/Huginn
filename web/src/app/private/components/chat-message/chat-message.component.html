@@ -1,6 +1,6 @@
 <ng-template #words let-chunks>@for (chunk of chunks; track $index) {@if (chunk.hit) {<mark>{{ chunk.text }}</mark>} @else {{{ chunk.text }}}}</ng-template>
 <div class="msg" [class.own]="own()" [class.first]="first()" [class.last]="last()" [class.fresh]="fresh()"
-  [class.flash]="flash()" [class.found]="found()" [class.menu-open]="menuOpen()"
+  [class.flash]="flash()" [class.found]="found()" [class.menu-open]="menuOpen() || reacting()"
   [class.pending]="status() === 'pending' || status() === 'stalled'" [class.selecting]="selecting()" [class.picked]="picked()"
   (click)="onClick($event)" (pointerdown)="pressStart($event)" (pointerup)="pressEnd()" (pointercancel)="pressEnd()"
   (pointermove)="pressEnd()">
@@ -72,12 +72,18 @@
 </div>
 @if (actions()) {
   <div class="actions">
+    @if (canReact()) {
+      <button #reactButton type="button" class="act react" (click)="toggleReacting()" [attr.aria-expanded]="reacting()"
+        aria-label="React" title="React">
+        <app-icon name="smile" />
+      </button>
+    }
     @if (canReply()) {
       <button type="button" class="act" (click)="reply.emit()" aria-label="Reply" title="Reply">
         <app-icon name="reply" />
       </button>
     }
-    <button type="button" class="act more" (click)="menuOpen.set(!menuOpen())" aria-haspopup="menu"
+    <button type="button" class="act more" (click)="reacting.set(false); menuOpen.set(!menuOpen())" aria-haspopup="menu"
       [attr.aria-expanded]="menuOpen()" aria-label="More actions" title="More">
       <app-icon name="more-horizontal" />
     </button>
@@ -102,7 +108,15 @@
     }
   </div>
 }
+@if (reacting()) {
+  <app-reaction-bar #bar class="react-pop" [mine]="mine()" (choose)="react.emit($event); closeReacting()"
+    (more)="moreReactions.emit(); closeReacting()" (keydown.escape)="$event.stopPropagation(); closeReacting()" />
+}
 </div>
+@if (!message().deleted && message().reactions?.length) {
+  <app-reaction-chips [class.own]="own()" [class.indent]="!own() && showSender()" [class.picking]="!own() && selecting()" [reactions]="message().reactions!" [meId]="meId()"
+    (open)="showReactions.emit()" />
+}
 @if (status() === 'failed') {
   <div class="failed-note" [class.own]="own()">
     @if (showWhy()) {

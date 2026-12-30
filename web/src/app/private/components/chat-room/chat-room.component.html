@@ -190,6 +190,8 @@
             (reply)="replyTo(row.message)" (edit)="startEdit(row.message)" (copy)="copyText(row.message)"
             (select)="startSelecting(row.message.id)" (remove)="removeOne(row.message)" (jump)="jumpTo($event)"
             [canInfo]="row.own && row.message.id !== undefined && chat().kind !== 'self'" (info)="showInfo(row.message)"
+            [canReact]="canReact()" (react)="react(row.message, $event)" (moreReactions)="openPicker(row.message)"
+            (showReactions)="openReactions(row.message)"
             (openSender)="openProfile.emit($event)">
           </app-chat-message>
         }
@@ -210,6 +212,10 @@
     }
   </div>
 
+  @if (selecting() && canReact() && pickedMessages().length === 1 && !pickedMessages()[0].deleted && pickedMessages()[0].kind === 'text') {
+    <app-reaction-bar class="react-row" [mine]="myReaction(pickedMessages()[0])" (choose)="react(pickedMessages()[0], $event)"
+      (more)="openPicker(pickedMessages()[0])" />
+  }
   @if (selecting()) {
     <div class="select-bar" role="toolbar" aria-label="Actions for selected messages">
       @if (pickedMessages().length === 1) {
@@ -306,6 +312,23 @@
       </div>
     }
   </app-confirm-dialog>
+}
+
+@defer (when pickingFor(); prefetch on idle) {
+  @if (pickingFor(); as message) {
+    <app-emoji-picker [mine]="myReaction(message)" (choose)="react(message, $event)" (close)="closeReactions()" />
+  }
+} @error {
+  @if (pickingFor()) { <app-load-failed /> }
+}
+
+@defer (when reactionsShown(); prefetch on idle) {
+  @if (reactionsShown(); as message) {
+    <app-reactions-dialog [reactions]="message.reactions!" [people]="chat().members" [me]="me()" [canRemove]="canReact()"
+      (remove)="react(message, null)" (close)="closeReactions()" />
+  }
+} @error {
+  @if (reactionsShown()) { <app-load-failed /> }
 }
 
 @defer (when infoFor(); prefetch on idle) {
