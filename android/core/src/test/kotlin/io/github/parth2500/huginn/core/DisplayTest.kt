@@ -81,6 +81,19 @@ class DisplayTest {
         assertFalse(at(nap, "14:00:00"))
     }
 
+    @Test fun quietHoursSayWhenTheyRunOnAnotherClock() {
+        fun zone(id: String) = java.time.ZoneId.of(id)
+        val now = Instant.parse("2026-12-15T12:00:00Z")
+        val nights = Privacy(quietZone = "Asia/Kolkata")
+        assertEquals("10:00 PM", quietTime("22:00"))
+        assertEquals("12:05 AM", quietTime("00:05"))
+        assertNull(quietZoneElsewhere(nights, now, zone("Asia/Calcutta")))
+        assertEquals("India Standard Time", quietZoneElsewhere(nights, now, zone("Europe/London")))
+        // The same only in winter.
+        assertEquals("Greenwich Mean Time", quietZoneElsewhere(Privacy(quietZone = "Europe/London"), now, zone("Africa/Abidjan")))
+        assertNull(quietZoneElsewhere(Privacy(), now, zone("UTC")))
+    }
+
     @Test fun namesDevicesAndWhenTheyWereUsed() {
         assertEquals("Huginn for Android", deviceName("okhttp/4.12.0"))
         assertEquals("Firefox on Linux", deviceName("Mozilla/5.0 (X11; Linux x86_64; rv:130.0) Gecko/20100101 Firefox/130.0"))

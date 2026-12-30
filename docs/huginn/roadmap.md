@@ -169,7 +169,7 @@ storage quotas, and thumbnails made on the device.
 
 Reactions, forwarding (with "forwarded many times"), saved messages, @mentions, polls, pinned
 messages, invite links ([#32](https://github.com/Parth2500/Huginn/issues/32), server and web done
-2026-12-30; Android shows the joined line only), scheduled quiet hours (✓ done 2026-12-30, [#33](https://github.com/Parth2500/Huginn/issues/33); setting the times on Android is left).
+2026-12-30; Android shows the joined line only), scheduled quiet hours (✓ done 2026-12-30, [#33](https://github.com/Parth2500/Huginn/issues/33)).
 
 ## Phase 5: Production
 
