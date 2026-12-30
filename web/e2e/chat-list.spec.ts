@@ -66,6 +66,26 @@ test.describe('the row menu', () => {
     await expect(pinned(me.page)).toHaveText([bob.username]);
   });
 
+  test('pins can be dragged into another order', async ({ browser }) => {
+    test.skip(test.info().project.name === 'phone', 'Dragging needs a mouse.');
+    const [me, ann, bob] = await withChats(browser, 'dee', ['ann', 'bob']);
+    await choose(me.page, ann, 'Pin chat');
+    await choose(me.page, bob, 'Pin chat');
+    await expect(me.page.locator('.pinned .cdk-drag')).toHaveCount(2);
+    const [first, second] = await pinned(me.page).allInnerTexts();
+
+    const from = (await pinned(me.page).first().boundingBox())!;
+    const to = (await pinned(me.page).last().boundingBox())!;
+    await me.page.mouse.move(from.x + 20, from.y + 5);
+    await me.page.mouse.down();
+    await me.page.mouse.move(from.x + 20, from.y + 25, { steps: 4 });
+    await me.page.mouse.move(to.x + 20, to.y + to.height, { steps: 8 });
+    await me.page.mouse.up();
+    await expect(pinned(me.page)).toHaveText([second, first]);
+    await reload(me.page);
+    await expect(pinned(me.page)).toHaveText([second, first]);
+  });
+
   test('an archived chat can be undone, and stays archived when a message arrives', async ({ browser }) => {
     const me = await join(browser, 'ray');
     const friend = await join(browser, 'sue', DESKTOP);
