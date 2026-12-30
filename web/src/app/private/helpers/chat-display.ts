@@ -93,7 +93,7 @@ const EXCERPT_LENGTH = 140;
  */
 export function requoted(message: ChatMessage, changed: ChatMessage): ChatMessage {
   if (message.id === changed.id) {
-    return changed.deleted ? changed : { ...message, ...changed, reactions: message.reactions };
+    return changed.deleted ? { ...changed, saved: false } : { ...message, ...changed, reactions: message.reactions };
   }
   // Words that can't be decrypted leave the quote as its sender wrote it.
   return message.replyTo?.id === changed.id && (changed.deleted || !isUnreadable(changed))

@@ -213,6 +213,7 @@ export class DeleteAccountService {
       'user_settings',
       'user_update',
       'message_hidden',
+      'saved_message',
       'watermark_log',
     ]) {
       await manager.query(`DELETE FROM ${table} WHERE "userId" = $1`, [userId]);

@@ -1,5 +1,5 @@
 import { Browser, Page, expect, test } from '@playwright/test';
-import { Account, DESKTOP, PASSWORD, Person, ask, bubble, chatRow, composer, join, openApp, openChatWith, register, reload, requestsRow, say, sendTo, sent } from './helpers';
+import { Account, DESKTOP, PASSWORD, Person, ask, bubble, chatRow, chooseMore, composer, join, openApp, openChatWith, register, reload, requestsRow, say, sendTo, sent } from './helpers';
 
 /**
  * Encrypted one-to-one chats and Notes to self, with real keys in real browsers. The switch is off
@@ -194,6 +194,23 @@ test('a report carries what this browser decrypted, and only that', async ({ bro
   await laptop.getByRole('button', { name: `Report @${b.username}…` }).click();
   await expect(laptop.getByRole('dialog', { name: `Report @${b.username}?` })).toBeVisible();
   await expect(laptop.getByRole('checkbox', { name: /^Include their last/ })).toHaveCount(0);
+});
+
+test('saved messages show what this browser decrypted', async ({ browser }) => {
+  const [a, b] = await pair(browser);
+  await say(b.page, a.username, 'the door code is 4711');
+  await bubble(a.page, 'the door code').hover();
+  await a.page.getByRole('button', { name: 'More actions' }).last().click();
+  await a.page.getByRole('menuitem', { name: 'Save', exact: true }).click();
+  await expect(a.page.getByText('Message saved.')).toBeVisible();
+  const saved = (page: Page) => page.getByRole('list', { name: 'Saved messages' }).getByRole('listitem');
+  await chooseMore(a.page, 'Saved messages');
+  await expect(saved(a.page)).toContainText('the door code is 4711');
+
+  // A device that came later has the row, without words.
+  const laptop = await openApp(browser, a.username, DESKTOP);
+  await chooseMore(laptop, 'Saved messages');
+  await expect(saved(laptop)).toContainText("Couldn't decrypt this message");
 });
 
 test('Notes to self are encrypted, and reach your other devices', async ({ browser }) => {

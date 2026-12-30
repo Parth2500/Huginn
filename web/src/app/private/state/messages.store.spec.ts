@@ -18,17 +18,19 @@ describe('MessagesStore: a changed message', () => {
       ],
     });
     store = TestBed.inject(MessagesStore);
-    store.applyLatest(1, [message({ reactions: [{ emoji: '👍', userIds: [7] }] })], false);
+    store.applyLatest(1, [message({ reactions: [{ emoji: '👍', userIds: [7] }], saved: true })], false);
   });
 
-  it('keeps the reactions held here when it was edited', () => {
+  it('keeps the reactions and the star held here when it was edited', () => {
     store.replace(message({ text: 'hello' }));
     expect(shown().text).toBe('hello');
+    expect(shown().saved).toBe(true);
     expect(shown().reactions).toEqual([{ emoji: '👍', userIds: [7] }]);
   });
 
   it('loses them when it was deleted for everyone', () => {
     store.replace(message({ text: null, deleted: true }));
     expect(shown().reactions).toEqual([]);
+    expect(shown().saved).toBe(false);
   });
 });

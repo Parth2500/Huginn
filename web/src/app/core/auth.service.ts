@@ -30,8 +30,9 @@ export class AuthService {
     this.checked ??= firstValueFrom(this.http.get<IUser>('api/auth/session')).then(
       (user) => this.signedIn(user),
       (error: unknown) => {
-        if (isUnreachable(error)) {
-          // Offline: open with the device's copy; the socket checks the session when it connects.
+        if (isUnreachable(error) || (error instanceof HttpErrorResponse && error.status >= 500)) {
+          // Offline, or the server is in trouble, which says nothing about the session: open with
+          // the device's copy; the socket checks the session when it connects.
           const last = readLastUser();
           this.me.set(last);
           this.checked = null;

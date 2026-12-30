@@ -202,6 +202,7 @@ mark {
 .quote-name { font-size: calc(var(--msg-text-2) - 1px); font-weight: 700; color: var(--tone-text, inherit); .msg.own & { color: var(--on-accent); } }
 .quote-text { font-size: var(--msg-text-2); opacity: 0.85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .edited { font-style: italic; }
+.saved { display: inline-flex; app-icon { width: 11px; height: 11px; } }
 
 /* Jumped to: a ring that fades (static, then gone, under reduced motion). */
 .bubble { transition: box-shadow 600ms ease-out; }

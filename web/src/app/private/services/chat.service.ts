@@ -12,6 +12,7 @@ import {
   Notice,
   NotificationSettings,
   PROTOCOL_VERSION,
+  SavedMessage,
   Settings,
   TypingEvent,
   Update,
@@ -96,6 +97,8 @@ export class ChatService {
   readonly notices = new Subject<{ kind: 'info' | 'error'; text: string }>();
   readonly unauthorized = new Subject<string>();
   readonly typing = new Subject<TypingEvent>();
+  /** Every update, once this device has taken it in. */
+  readonly applied = new Subject<Update>();
   readonly userUpdated = new Subject<IUser>();
   /** All your settings; null until the server has answered. */
   readonly settings = signal<Settings | null>(null);
@@ -345,6 +348,40 @@ export class ChatService {
     return result.error === 'offline'
       ? "You're offline. Try again when the connection is back."
       : result.error;
+  }
+
+  /** Saves messages for later, or takes them back (`message.save`). Returns null, or why it didn't work. */
+  async saveMessages(messageIds: number[], saved: boolean): Promise<string | null> {
+    const result = await this.socket.request('message.save', { messageIds, saved });
+    if (result.ok) {
+      return null;
+    }
+    return result.error === 'offline'
+      ? "You're offline. Try again when the connection is back."
+      : result.error;
+  }
+
+  /** A page of your saved messages, newest save first (`saved.list`); null when it couldn't load. */
+  async savedMessages(before?: number) {
+    const result = await this.socket.request<{ saved: SavedMessage[]; chats: Chat[]; next: number | null }>(
+      'saved.list',
+      before ? { before } : {},
+    );
+    if (!result.ok) {
+      return null;
+    }
+    const chats = await this.encryption.revealChats(result.chats);
+    const encrypted = new Set(chats.filter((chat) => chat.mls).map((chat) => chat.id));
+    const saved = await Promise.all(
+      result.saved.map(async (entry) => {
+        // The chat may be one this device doesn't hold, so say whether it's encrypted.
+        const [message] = await this.encryption.reveal([entry.message], {
+          encrypted: encrypted.has(entry.message.chatId),
+        });
+        return { ...entry, message };
+      }),
+    );
+    return { saved, chats, next: result.next };
   }
 
   /** Who your message reached and read it (`message.info`); a string is why it couldn't load. */
@@ -722,6 +759,7 @@ export class ChatService {
     }
     this.apply(update, live);
     this.setSeq(update.seq);
+    this.applied.next(update);
   }
 
   /** Brings this device up to date. Only from the feed. Throws when it has to be tried again. */
@@ -901,6 +939,11 @@ export class ChatService {
       case 'message.reactions': {
         const { chatId, messageId, reactions } = update.data;
         this.messages.setReactions(chatId, messageId, reactions);
+        return;
+      }
+      case 'message.saved': {
+        const { chatId, messageIds, saved } = update.data;
+        this.messages.setSaved(chatId, messageIds, saved);
         return;
       }
       case 'message.hidden': {

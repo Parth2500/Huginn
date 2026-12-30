@@ -23,6 +23,7 @@ Huginn is software that anyone can host. This server is run by [name], and you c
 | How far you received and read each chat, and when | For ticks and message info | Until you delete your account |
 | When you were last online | Shown to the people your privacy settings allow | Until you delete your account |
 | Your reactions to messages | Shown to the people in that chat | Until you take them back or delete your account |
+| Which messages you saved | Your list of saved messages, which only you see | Until you unsave them or delete your account |
 | Groups you asked to join with an invite link, and who made each link | So an admin can let you in | Until you're let in, the group is gone or you delete your account |
 | Reports you send to the moderators: who or which group, why, and a copy of the reported messages | So the moderators can act on them | As long as the person or group reported is here; your name goes when you delete your account |
 | Reports about you: why, and a copy of the reported messages | The same. You aren't told, and the export doesn't say so | Until you delete your account |
@@ -72,7 +73,7 @@ A photo's address on this server is long and random, but anyone who has it can o
 - **Delete your account:** Settings, then Account, then *Delete my account*. It happens at once and
   can't be undone.
   - Deleted: your profile, email, password, linked sign-ins, devices, encryption keys, settings,
-    blocks, reports about you, notes to self, reactions, read positions, requests to join a group, message requests nobody accepted, and chats nobody else is in.
+    blocks, reports about you, notes to self, reactions, saved messages, read positions, requests to join a group, message requests nobody accepted, and chats nobody else is in.
   - Kept: messages you sent to other people. They are part of those people's chats, and show as from
     "Deleted account". To remove one, delete it for everyone before you delete your account.
   - Reports you sent stay, without your name. A report of a group can keep your messages, without your name.

@@ -1,0 +1,74 @@
+/* In the slate rail, in the chat list's place. */
+ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+li { position: relative; }
+
+.open {
+  display: flex;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 44px 10px 10px;
+  border: 0;
+  border-radius: var(--radius-m);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  app-avatar { --ring: var(--side-bg); }
+  &:hover { background: var(--side-bg-2); }
+}
+
+.lines { display: grid; flex: 1; gap: 2px; min-width: 0; }
+.top { display: flex; align-items: baseline; gap: 8px; }
+.name { flex: 1; min-width: 0; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+time { flex: none; color: var(--side-text-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+.place { overflow: hidden; color: var(--side-text-2); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.text {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.unsave {
+  position: absolute;
+  top: 6px;
+  right: 4px;
+  width: 36px;
+  height: 36px;
+  color: #fcd34d;
+  app-icon { width: 18px; height: 18px; }
+  &:hover { background: var(--side-line); }
+}
+@media (pointer: coarse) {
+  .unsave { top: 2px; right: 0; width: 44px; height: 44px; }
+}
+
+.more {
+  display: block;
+  width: calc(100% - 16px);
+  margin: 4px 8px 8px;
+  padding: 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--side-text-2);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  &:hover:not(:disabled) { background: var(--side-bg-2); color: var(--side-text); }
+}
+
+.note { margin: 0 8px 8px; color: var(--side-text-2); font-size: 13px; }
+.empty {
+  margin: 8px;
+  padding: 20px 16px;
+  border: 1px dashed var(--side-line);
+  border-radius: var(--radius-l);
+  color: var(--side-text-2);
+  font-size: 14px;
+  .title { margin-bottom: 4px; color: var(--side-text); font-size: 15px; font-weight: 600; }
+}

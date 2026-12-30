@@ -29,6 +29,7 @@ import { WatermarkLog } from './entities/watermark-log.entity';
 import { UserUpdate } from './entities/user-update.entity';
 import { MessagesService } from './messages.service';
 import { ReactionsService } from './reactions.service';
+import { SavedMessagesService } from './saved-messages.service';
 import { MlsService } from './mls.service';
 import { UpdatesService } from './updates.service';
 
@@ -67,6 +68,7 @@ import { UpdatesService } from './updates.service';
     InvitesService,
     MessagesService,
     ReactionsService,
+    SavedMessagesService,
     MlsService,
     UpdatesService,
   ],

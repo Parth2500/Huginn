@@ -42,6 +42,8 @@ import { GroupInvites1798400000000 } from './migrations/1798400000000-GroupInvit
 import { AccountDeletion1798600000000 } from './migrations/1798600000000-AccountDeletion';
 import { Reports1798700000000 } from './migrations/1798700000000-Reports';
 import { Moderator, Report } from '../reports/report.entity';
+import { SavedMessages1798900000000 } from './migrations/1798900000000-SavedMessages';
+import { SavedMessage } from '../chat/entities/saved-message.entity';
 import { DeviceToken } from '../notifications/device-token.entity';
 import { PushSubscription } from '../notifications/push-subscription.entity';
 
@@ -62,6 +64,7 @@ export const dataSourceOptions: DataSourceOptions = {
     Message,
     MessageHidden,
     MessageReaction,
+    SavedMessage,
     Block,
     UserUpdate,
     WatermarkLog,
@@ -101,6 +104,7 @@ export const dataSourceOptions: DataSourceOptions = {
     AccountDeletion1798600000000,
     Reports1798700000000,
     MemberActivity1798800000000,
+    SavedMessages1798900000000,
     EncryptedGroups1799500000000,
   ],
   // gen_random_uuid() is built into Postgres 13+, so no extension is needed for UUID keys.

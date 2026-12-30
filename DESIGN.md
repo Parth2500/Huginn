@@ -449,7 +449,7 @@ Quiet, solid and compact.
 - A right drawer like the profile drawer (360px, Float shadow over the Scrim): your message as an own bubble with its full date, then "Read by N of M" (avatar, name, time), "Delivered to" and "Waiting". Readers who don't share receipts are counted in a muted line, never named. A direct chat shows just Delivered and Read with their times. Esc or the scrim closes it and focus returns.
 
 ### Message Actions
-- **Hover pill (pointer devices):** beside the bubble, 28px surface circles with the Rest lift: React, Reply and ⋯. ⋯ opens a floating menu (180px, Float shadow, 36px rows with 16px icons): Reply, Copy text, Edit (yours, within 15 minutes), Select, then Delete… in danger ink under a divider. On touch screens the pill is hidden; a long-press selects, and the bar offers Reply and Edit for one message.
+- **Hover pill (pointer devices):** beside the bubble, 28px surface circles with the Rest lift: React, Reply and ⋯. ⋯ opens a floating menu (180px, Float shadow, 36px rows with 16px icons): Reply, Copy text, Edit (yours, within 15 minutes), Save or Unsave, Select, then Delete… in danger ink under a divider. On touch screens the pill is hidden; a long-press selects, and the bar offers Reply and Edit for one message. Below 768px the bar's actions share its width without borders, a 12px word under each icon, 52px tall.
 - **Quote:** inside the bubble above the text, a 3px bar in the quoted person's tone (on own bubbles, on-accent-2) over an 8% current-colour wash: their name (12px 700) and one line of their words (13px). Tapping it scrolls to the original, loading older pages if needed, and rings that bubble in 35% indigo that fades over 600ms.
 - **Composer strip:** "Replying to Maya · …" or "Editing message · Esc to cancel", on the raised surface with a 3px indigo bar and a dismiss button. While editing, the send button shows a check. "edited" sits in italics before the time.
 
@@ -458,6 +458,11 @@ Quiet, solid and compact.
 - **Chips:** 26px pills under the bubble (32px on touch), an emoji and, from two up, a count. Yours has an indigo border on Indigo Wash. A chip opens the list of who reacted (you first, with Remove), in a 360px modal.
 - **Picker:** a 360px modal, or a bottom sheet on phones, with a search field over named groups in 40px cells. The search has focus, except on touch screens, where the keyboard would cover the emoji.
 - **Android:** the quick bar leads the long-press sheet, in 48dp targets. The picker and the list of who reacted are bottom sheets, and chips are 32dp.
+
+### Saved Messages
+- **Star:** a solid 11px star before the time, only for the person who saved it.
+- **List:** in the rail, in the chat list's place, with the folder back arrow. Rows have the sender's avatar and name ("You · To Maya", "In Launch crew" as a 12px second line), the time, up to three lines of the message, and a solid amber (#fcd34d) star button that unsaves, with Undo in the toast. Choosing a row opens the chat at that message, ringed like a quote.
+- **Overflow menu:** ⋯ beside "Chats": Select chats, Saved messages, Archived; the message menu's look, 200px, 40px rows (44px on touch).
 
 ### System Lines
 - "You created the group “Launch crew”": centred, 12.5px muted text on a pill of 70% surface, never a bubble, no avatar or tick. They break bubble runs, never count as unread and can't be selected, replied to or deleted.

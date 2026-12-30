@@ -1,4 +1,3 @@
-import { formatDate } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -13,6 +12,7 @@ import {
 import { IUser } from 'src/app/models/user.interface';
 import { AvatarComponent } from 'src/app/shared/avatar/avatar.component';
 import { personName } from '../../helpers/chat-display';
+import { shortWhen } from '../../helpers/time-words';
 import { snippet } from '../../helpers/message-search';
 import { MessageSearch } from '../../state/message-search';
 
@@ -63,17 +63,12 @@ export class MessageSearchResultsComponent {
     return !query
       ? []
       : this.search.matches().slice(0, SHOWN).map((message) => {
-          const date = new Date(message.createdAt);
-          const format =
-            date.toDateString() === today.toDateString()
-              ? 'HH:mm'
-              : date.getFullYear() === today.getFullYear() ? 'd MMM' : 'd MMM y';
           return {
             id: message.id,
             sender: message.sender,
             name: message.sender?.Id === this.me().Id ? 'You' : personName(message.sender),
             createdAt: message.createdAt,
-            when: formatDate(date, format, this.locale),
+            when: shortWhen(message.createdAt, today, this.locale),
             snippet: snippet(message.text ?? '', query),
           };
         });

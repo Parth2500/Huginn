@@ -42,7 +42,7 @@
       <app-chat-search [chats]="chats()" [me]="user()" [onlineIds]="onlineIds()" [connected]="connection() === 'online'"
       (activeChange)="searching.set($event)" (openGroup)="openGroup($event)" (openPerson)="openPerson($event)" (openNotes)="openPerson(user())" />
       <app-chat-list [hidden]="searching()" [me]="user()" [selectedChatId]="selectedChatId()" [onlineIds]="onlineIds()"
-        (open)="selectChat($event)" (closeSelected)="closeChat()" />
+        (open)="selectChat($event)" (closeSelected)="closeChat()" (openMessage)="openMessage($event)" />
       <button type="button" class="fab" (click)="openCompose()" aria-label="New message">
         <app-icon name="plus" />
       </button>
@@ -104,6 +104,7 @@
       @if (!creating() && !composing() && !settingsOpen() && openChat(); as chat) {
         <app-chat-room [chat]="chat" [me]="user()"
           [onlineIds]="onlineIds()" [connection]="connection()" (back)="closeChat()"
+          [target]="targetIn(chat)" (targetShown)="target.set(null)"
           (openProfile)="openProfile($event)" />
       }
       @if (!creating() && !composing() && !settingsOpen() && !openChat()) {

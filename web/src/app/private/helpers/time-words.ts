@@ -16,6 +16,14 @@ export function dayAndTime(iso: string, now = new Date(), locale = 'en-US'): str
   return `${day} at ${time}`;
 }
 
+/** For a list: "14:02" today, "3 Dec" this year, "3 Dec 2025" before that. */
+export function shortWhen(iso: string, now = new Date(), locale = 'en-US'): string {
+  const at = new Date(iso);
+  const format =
+    at.toDateString() === now.toDateString() ? 'HH:mm' : at.getFullYear() === now.getFullYear() ? 'd MMM' : 'd MMM y';
+  return formatDate(at, format, locale);
+}
+
 /** A readable name for a signed-in device, from its browser or app signature. */
 export function deviceName(userAgent: string | null): string {
   const ua = userAgent ?? '';

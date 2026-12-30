@@ -46,6 +46,7 @@ import {
   MlsService,
 } from './mls.service';
 import { ReactionsService } from './reactions.service';
+import { SavedMessagesService } from './saved-messages.service';
 import {
   mayDisturb,
   Notice,
@@ -57,6 +58,17 @@ import { DeviceSender } from 'src/notifications/device-sender';
 import { MetricsService } from 'src/metrics/metrics.service';
 import { relayFor } from './turn';
 import { Addressed, UpdatesService } from './updates.service';
+
+/** The messages a request is about. */
+function messageIdsOf(ids: unknown): number[] {
+  const messageIds = Array.isArray(ids)
+    ? [...new Set(ids.map(Number))].filter(Number.isInteger)
+    : [];
+  if (messageIds.length === 0 || messageIds.length > 100) {
+    throw new ChatRuleError('Choose between 1 and 100 messages.');
+  }
+  return messageIds;
+}
 
 /** Socket.IO room per user (all their tabs) and per open chat. */
 const userChannel = (userId: number) => `user:${userId}`;
@@ -136,6 +148,7 @@ export class ChatGateway
     private readonly calls: CallsService,
     private readonly reactions: ReactionsService,
     private readonly metrics: MetricsService,
+    private readonly savedMessages: SavedMessagesService,
     private readonly mls: MlsService,
     private readonly limiter: RateLimiter,
   ) {}
@@ -1047,6 +1060,35 @@ export class ChatGateway
     });
   }
 
+  /** Saves messages for later, or takes them back; nobody else can tell. */
+  @SubscribeMessage('message.save')
+  onMessageSave(
+    socket: Socket,
+    request: { messageIds?: unknown; saved?: unknown },
+  ) {
+    return this.handle(socket, async (user) => {
+      const messageIds = messageIdsOf(request?.messageIds);
+      if (typeof request?.saved !== 'boolean') {
+        throw new ChatRuleError('Say whether to save or unsave.');
+      }
+      const { updates } = await this.savedMessages.set(
+        user.Id,
+        messageIds,
+        request.saved,
+      );
+      this.publish(updates);
+      return {};
+    });
+  }
+
+  /** Your saved messages, a page at a time, newest save first. */
+  @SubscribeMessage('saved.list')
+  onSavedList(socket: Socket, request: { before?: unknown }) {
+    return this.handle(socket, (user) =>
+      this.savedMessages.list(user.Id, Number(request?.before) || undefined),
+    );
+  }
+
   /** Delete for me (`scope: 'me'`) or for everyone (`'all'`), one or more messages. */
   @SubscribeMessage('message.delete')
   onMessageDelete(
@@ -1054,13 +1096,8 @@ export class ChatGateway
     request: { messageIds?: unknown; scope?: unknown },
   ) {
     return this.handle(socket, async (user) => {
-      const messageIds = Array.isArray(request?.messageIds)
-        ? [...new Set(request.messageIds.map(Number))].filter(Number.isInteger)
-        : [];
+      const messageIds = messageIdsOf(request?.messageIds);
       const scope = request?.scope;
-      if (messageIds.length === 0 || messageIds.length > 100) {
-        throw new ChatRuleError('Choose between 1 and 100 messages.');
-      }
       if (scope !== 'me' && scope !== 'all') {
         throw new ChatRuleError("Say who it's deleted for: me or all.");
       }

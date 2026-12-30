@@ -16,6 +16,7 @@ import { Block } from './entities/block.entity';
 import { MessageHidden } from './entities/message-hidden.entity';
 import { MessageReaction } from './entities/message-reaction.entity';
 import { Message } from './entities/message.entity';
+import { SavedMessage } from './entities/saved-message.entity';
 import { MessageDto, UpdatePayload } from './chat.types';
 import { toMessageDtos } from './chat.mappers';
 import { ChatRuleError, ChatsService } from './chats.service';
@@ -709,6 +710,10 @@ export class MessagesService {
           .values(visible.map((m) => ({ userId, messageId: m.id })))
           .orIgnore()
           .execute();
+        await manager.delete(SavedMessage, {
+          userId,
+          messageId: In(visible.map((m) => m.id)),
+        });
         return {
           updates: await this.updatesService.append(
             manager,
@@ -754,9 +759,9 @@ export class MessagesService {
             ciphertext: null,
           },
         );
-        await manager.delete(MessageReaction, {
-          messageId: In(fresh.map((m) => m.id)),
-        });
+        const ids = { messageId: In(fresh.map((m) => m.id)) };
+        await manager.delete(MessageReaction, ids);
+        await manager.delete(SavedMessage, ids);
       }
       const deleted = await toMessageDtos(
         manager,
