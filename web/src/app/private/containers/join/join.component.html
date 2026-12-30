@@ -1,0 +1,52 @@
+<app-auth-layout [heading]="heading()">
+  @if (error(); as text) {
+    <div class="form-alert" role="alert">
+      <app-icon name="alert-circle" />
+      <span>{{ text }}</span>
+    </div>
+  }
+
+  @if (dead()) {
+    <a class="btn btn-primary btn-block" [routerLink]="['/private/dashboard']">Go to your chats</a>
+  } @else if (group(); as g) {
+    <div class="group">
+      <img class="avatar lg" [src]="g.avatarUrl || '/api/avatars/group/' + g.chatId + '.svg'" alt="" />
+      <div>
+        <h2>{{ g.title }}</h2>
+        <p>Group · {{ g.memberCount }} {{ g.memberCount === 1 ? 'member' : 'members' }}</p>
+      </div>
+    </div>
+
+    @if (standing(); as text) {
+      <p class="standing" role="status" tabindex="-1" #said>{{ text }}</p>
+      @if (g.state === 'member') {
+        <button type="button" class="btn btn-primary btn-block" (click)="open()">Open group</button>
+      } @else {
+        <a class="btn btn-secondary btn-block" [routerLink]="['/private/dashboard']">Go to your chats</a>
+      }
+    } @else {
+      <p class="standing">
+        @if (g.needsApproval) {
+          An admin approves each person who asks to join.
+        } @else {
+          Everyone in the group sees your name and photo, and you see messages sent from now on.
+        }
+      </p>
+      <button type="button" class="btn btn-primary btn-block" (click)="join()" [attr.aria-busy]="busy()">
+        @if (busy()) {
+          <span class="spinner" aria-hidden="true"></span>
+        }
+        {{ g.needsApproval ? 'Ask to join' : 'Join group' }}
+      </button>
+      <a class="btn btn-quiet btn-block" [routerLink]="['/private/dashboard']">Not now</a>
+    }
+    <p class="who">Signed in as &#64;{{ me()?.username }}</p>
+  } @else if (error()) {
+    <button type="button" class="btn btn-primary btn-block" (click)="load()">Try again</button>
+  } @else {
+    <div class="group" role="status" aria-label="Loading the group">
+      <span class="skeleton photo"></span>
+      <span class="skeleton line"></span>
+    </div>
+  }
+</app-auth-layout>
