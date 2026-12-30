@@ -1,5 +1,6 @@
 import { Injectable } from '@angular/core';
-import { Chat, ChatMessage } from 'src/app/models/chat.interface';
+import { Chat, ChatCursor, ChatMessage } from 'src/app/models/chat.interface';
+import { requoted } from '../helpers/chat-display';
 
 /** A send waiting for the server's acknowledgement. Survives reloads. */
 export interface OutboxEntry {
@@ -98,6 +99,15 @@ export class LocalDb {
     return this.put('kv', { key: 'requestsSeen', value: messageId });
   }
 
+  /** Where the list's next page starts, null when it's all here; undefined when this device never kept it. */
+  async getChatsNext(): Promise<ChatCursor | null | undefined> {
+    return (await this.get<{ value: ChatCursor | null }>('kv', 'chatsNext'))?.value;
+  }
+
+  setChatsNext(next: ChatCursor | null) {
+    return this.put('kv', { key: 'chatsNext', value: next });
+  }
+
   async getDrafts(): Promise<Record<string, string>> {
     return (await this.get<{ value: Record<string, string> }>('kv', 'drafts'))?.value ?? {};
   }
@@ -148,6 +158,26 @@ export class LocalDb {
 
   getMessage(id: number): Promise<ChatMessage | undefined> {
     return this.get<ChatMessage>('messages', id);
+  }
+
+  /**
+   * A message changed: this device's copy of it, if it has one, and the replies that quote it. A
+   * message it doesn't have isn't added: alone among newer ones, it would hide the gap between.
+   */
+  replaceMessage(message: ChatMessage) {
+    return this.write('messages', (store) => {
+      const cursor = store.index('chatId').openCursor(IDBKeyRange.only(message.chatId));
+      cursor.onsuccess = () => {
+        const row = cursor.result;
+        if (row) {
+          const now = requoted(row.value as ChatMessage, message);
+          if (now !== row.value) {
+            row.update(now);
+          }
+          row.continue();
+        }
+      };
+    });
   }
 
   /** Removes a chat's messages up to and including `upTo` (cleared or deleted chats). */

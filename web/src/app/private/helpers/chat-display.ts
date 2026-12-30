@@ -83,6 +83,23 @@ export function withUpdatedSender(message: ChatMessage, user: IUser): ChatMessag
     : message;
 }
 
+/** How much of a quoted message a reply carries (as on the server). */
+const EXCERPT_LENGTH = 140;
+
+/** `message` after `changed` was edited or deleted: itself, a reply quoting it, or neither. */
+export function requoted(message: ChatMessage, changed: ChatMessage): ChatMessage {
+  if (message.id === changed.id) {
+    return changed;
+  }
+  // Words that can't be decrypted leave the quote as its sender wrote it.
+  return message.replyTo?.id === changed.id && (changed.deleted || !isUnreadable(changed))
+    ? {
+        ...message,
+        replyTo: { ...message.replyTo, excerpt: changed.deleted ? null : (changed.text ?? '').slice(0, EXCERPT_LENGTH) },
+      }
+    : message;
+}
+
 const UNKNOWN_EVENT = 'Something changed in this chat';
 
 /** A system message in words, for this reader: "You created the group “Launch crew”". */

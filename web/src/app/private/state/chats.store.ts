@@ -95,16 +95,18 @@ export class ChatsStore {
   }
 
   /** Cached chats, shown before the server answers. */
-  restore(chats: Chat[], requestsSeen: number, synced: boolean) {
+  restore(chats: Chat[], requestsSeen: number, next: ChatCursor | null, synced: boolean) {
+    this.next.set(next);
     this.requestsSeen.set(requestsSeen);
     this.byId.set(new Map(chats.map((chat) => [chat.id, chat])));
-    this.loaded.set(synced);
+    this.loaded.set(synced || chats.length > 0);
   }
 
   /** A full reload from the server (first sign-in on this device, or too far behind). */
   replace(chats: Chat[], next: ChatCursor | null) {
     this.byId.set(new Map(chats.map((chat) => [chat.id, chat])));
-    this.next.set(next);
+    this.setNext(next);
+    this.nextArchived.set(undefined);
     this.nextRequests.set(undefined);
     this.loaded.set(true);
     void this.db.replaceChats(chats);
@@ -147,7 +149,13 @@ export class ChatsStore {
   /** Adds an older page of chats from `chats.list`. */
   append(chats: Chat[], next: ChatCursor | null) {
     this.upsert(chats);
+    this.setNext(next);
+  }
+
+  /** Kept on the device: after a reload, the cached list still has older chats to load. */
+  private setNext(next: ChatCursor | null) {
     this.next.set(next);
+    void this.db.setChatsNext(next);
   }
 
   appendArchived(chats: Chat[], next: ChatCursor | null) {
@@ -170,10 +178,11 @@ export class ChatsStore {
   }
 
   /**
-   * A new message: it becomes the chat's preview and moves the chat up. `countUnread` is false
-   * when it's your own message or you're looking at the chat. Returns false for an unknown chat.
+   * A new message: it becomes the chat's preview and moves the chat up. `unread` says whether it
+   * counts as unread; your own message, from any device, reads everything before it (as on the
+   * server). Returns false for an unknown chat.
    */
-  applyMessage(message: ChatMessage, countUnread: boolean): boolean {
+  applyMessage(message: ChatMessage, unread: boolean | 'own'): boolean {
     const chat = this.get(message.chatId);
     if (!chat) {
       return false;
@@ -191,7 +200,9 @@ export class ChatsStore {
         ...chat,
         lastMessage: message,
         lastActivityAt: message.createdAt,
-        unreadCount: chat.unreadCount + (countUnread ? 1 : 0),
+        ...(unread === 'own'
+          ? { unreadCount: 0, me: { ...chat.me, lastReadMessageId: message.id } }
+          : { unreadCount: chat.unreadCount + (unread ? 1 : 0) }),
       },
     ]);
     return true;
@@ -214,12 +225,26 @@ export class ChatsStore {
     }
   }
 
-  /** A message edited or deleted for everyone: if it's the preview, the preview follows. */
+  /**
+   * A message edited or deleted for everyone: if it's the preview, the preview follows. One deleted
+   * before you read it no longer counts as unread.
+   */
   applyChanged(message: ChatMessage) {
     const chat = this.get(message.chatId);
-    if (chat?.lastMessage?.id === message.id) {
+    if (!chat) {
+      return;
+    }
+    const isPreview = chat.lastMessage?.id === message.id;
+    const uncounted = message.deleted && chat.unreadCount > 0 && message.id > chat.me.lastReadMessageId;
+    if (isPreview || uncounted) {
       // As it is: an edit that can't be read mustn't keep the old words.
-      this.put([{ ...chat, lastMessage: message }]);
+      this.put([
+        {
+          ...chat,
+          lastMessage: isPreview ? message : chat.lastMessage,
+          unreadCount: chat.unreadCount - (uncounted ? 1 : 0),
+        },
+      ]);
     }
   }
 

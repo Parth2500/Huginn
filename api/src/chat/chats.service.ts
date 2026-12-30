@@ -104,7 +104,6 @@ export interface ChatPreferences {
 export class ChatsService {
   constructor(
     private readonly dataSource: DataSource,
-    @InjectRepository(Chat) private readonly chats: Repository<Chat>,
     @InjectRepository(ChatMember)
     private readonly members: Repository<ChatMember>,
     private readonly updates: UpdatesService,
@@ -199,7 +198,9 @@ export class ChatsService {
                    WHERE msg."chatId" = m."chatId"
                      AND msg.id > GREATEST(m."lastReadMessageId", m."clearedBeforeMessageId")
                      AND msg."senderId" IS NOT NULL AND msg."senderId" <> $1
-                     AND msg."deletedForAllAt" IS NULL)) AS unread
+                     AND msg."deletedForAllAt" IS NULL
+                     AND NOT EXISTS (SELECT 1 FROM message_hidden h
+                                      WHERE h."messageId" = msg.id AND h."userId" = $1))) AS unread
            FROM chat_member m
            JOIN chat c ON c.id = m."chatId"
           WHERE m."userId" = $1 AND m.status = 'active'
@@ -913,8 +914,12 @@ export class ChatsService {
     return rows.map((r) => r.userId);
   }
 
-  async findDirect(userId: number, otherId: number): Promise<Chat | null> {
-    return this.chats.findOne({
+  async findDirect(
+    userId: number,
+    otherId: number,
+    manager: EntityManager = this.dataSource.manager,
+  ): Promise<Chat | null> {
+    return manager.findOne(Chat, {
       where: { directKey: directKey(userId, otherId) },
     });
   }
@@ -1266,12 +1271,15 @@ export class ChatsService {
     return ids.filter((id) => privacy.get(id)?.lastSeenVisibility !== 'nobody');
   }
 
-  /** Whether the group-add rule lets `adderId` add all of these people. */
+  /** Whether `adderId` may put all of these people in a group: their rule allows it, and none blocked them. */
   async mayAdd(
     adderId: number,
     ids: number[],
     manager: EntityManager,
   ): Promise<boolean> {
+    if ((await this.blockersOf(manager, adderId, ids)).size > 0) {
+      return false;
+    }
     const privacy = await this.privacyOf(ids, manager);
     for (const id of ids) {
       if (
@@ -1411,8 +1419,12 @@ export class ChatsService {
     });
   }
 
-  async hasBlocked(userId: number, otherId: number) {
-    return this.dataSource.manager.exists(Block, {
+  async hasBlocked(
+    userId: number,
+    otherId: number,
+    manager: EntityManager = this.dataSource.manager,
+  ) {
+    return manager.exists(Block, {
       where: { blockerId: userId, blockedId: otherId },
     });
   }

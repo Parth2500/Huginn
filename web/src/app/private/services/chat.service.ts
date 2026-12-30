@@ -120,6 +120,9 @@ export class ChatService {
 
   private me: IUser | null = null;
   private seq = 0;
+  /** `seq` is a place in the updates that this device's chats belong to. */
+  private synced = false;
+  private catchingUp = false;
   /** What happens to the updates, one thing after the other. */
   private feed: Promise<unknown> = Promise.resolve();
   private resyncTimer: ReturnType<typeof setTimeout> | undefined;
@@ -167,19 +170,22 @@ export class ChatService {
     this.me = me;
     this.db.open(me.Id!);
     this.encryption.start(me.Id!);
-    const [chats, outbox, seq, drafts, requestsSeen] = await Promise.all([
+    const [chats, outbox, seq, drafts, requestsSeen, next] = await Promise.all([
       this.db.getChats(),
       this.db.getOutbox(),
       this.db.getSeq(),
       this.db.getDrafts(),
       this.db.getRequestsSeen(),
+      this.db.getChatsNext(),
     ]);
     if (this.me?.Id !== me.Id) {
       return; // signed out while the cache loaded
     }
     // With a place in the updates, even no chats at all is a known state: what came since is in them,
-    // and encrypted messages can be read nowhere else.
-    this.chats.restore(chats, requestsSeen, seq !== null);
+    // and encrypted messages can be read nowhere else. A device that never kept where its chat list
+    // ends loads the list again.
+    this.synced = seq !== null && next !== undefined;
+    this.chats.restore(chats, requestsSeen, next ?? null, this.synced);
     this.outbox.restore(outbox);
     this.drafts.restore(drafts);
     this.seq = seq ?? 0;
@@ -194,6 +200,8 @@ export class ChatService {
     clearTimeout(this.retryTimer);
     clearTimeout(this.resyncTimer);
     this.feed = Promise.resolve(); // what is still in it notices that nobody is signed in
+    this.synced = false;
+    this.catchingUp = false;
     this.encryption.stop();
     this.viewingChatId = undefined;
     this.chats.reset();
@@ -689,11 +697,24 @@ export class ChatService {
     this.setSeq(update.seq);
   }
 
-  /** Brings this device up to date. Only from the feed. */
+  /** Brings this device up to date. Only from the feed. Throws when it has to be tried again. */
   private async catchUp(serverSeq?: number) {
     const me = this.me;
+    this.catchingUp = true;
+    try {
+      await this.runCatchUp(serverSeq);
+    } finally {
+      if (this.me === me) {
+        this.catchingUp = false;
+      }
+    }
+    void this.flushOutbox(); // sends wait while catching up
+  }
+
+  private async runCatchUp(serverSeq?: number) {
+    const me = this.me;
     // Behind what we have means the server was restored from a backup: start over.
-    if (!this.chats.loaded() || (serverSeq !== undefined && serverSeq < this.seq)) {
+    if (!this.synced || (serverSeq !== undefined && serverSeq < this.seq)) {
       await this.reload(serverSeq);
       return;
     }
@@ -709,11 +730,17 @@ export class ChatService {
         hasMore: boolean;
         reset: boolean;
       }>('sync', { sinceSeq: this.seq });
-      if (!result.ok || this.me !== me) {
+      if (this.me !== me) {
         return;
+      }
+      if (!result.ok) {
+        return this.noAnswer();
       }
       if (result.reset) {
         await this.reload(result.seq);
+        if (this.connection() === 'online') {
+          void this.refreshOpenChat(); // its messages went with the old state; `onHello` does this too
+        }
         return;
       }
       for (const update of result.updates) {
@@ -727,6 +754,13 @@ export class ChatService {
       if (!result.hasMore) {
         return;
       }
+    }
+  }
+
+  /** Offline, connecting again is the next try. Otherwise the feed tries again after a while. */
+  private noAnswer() {
+    if (this.socket.ioSocket.connected) {
+      throw new Error("The server didn't answer");
     }
   }
 
@@ -744,8 +778,11 @@ export class ChatService {
     const page = await this.socket.request<{ chats: Chat[]; next: ChatCursor | null }>(
       'chats.list',
     );
-    if (!page.ok || this.me !== me) {
+    if (this.me !== me) {
       return;
+    }
+    if (!page.ok) {
+      return this.noAnswer();
     }
     const chats = await this.encryption.revealChats(page.chats);
     if (this.me !== me) {
@@ -756,6 +793,7 @@ export class ChatService {
     if (seq !== undefined) {
       await this.encryption.startedAt(seq);
       this.setSeq(seq);
+      this.synced = true;
     }
   }
 
@@ -785,14 +823,17 @@ export class ChatService {
         const message = update.data.message;
         this.messages.add(message);
         const mine = message.sender?.Id === this.me?.Id;
+        if (mine && message.clientMessageId) {
+          this.outbox.remove(message.clientMessageId); // stored: its acknowledgement is on the way
+        }
         if (!mine) {
           this.queueDelivered(message.chatId, message.id);
         }
         const looking = this.viewingChatId === message.chatId && document.visibilityState === 'visible';
         const known = this.chats.get(message.chatId);
         const waiting = !!known && isRequest(known);
-        // Requests have no unread count: they don't call for attention.
-        if (!this.chats.applyMessage(message, !mine && !looking && !waiting)) {
+        // Requests, and lines like "Maya added Bob", have no unread count: they don't call for attention.
+        if (!this.chats.applyMessage(message, mine ? 'own' : !!message.sender && !looking && !waiting)) {
           void this.fetchChat(message.chatId);
         }
         if (known?.me.archivedAt || waiting) {
@@ -801,6 +842,9 @@ export class ChatService {
         if (looking && !mine) {
           this.markRead(message.chatId);
         }
+        if (mine) {
+          this.read.next(message.chatId);
+        }
         return;
       }
       case 'receipt': {
@@ -808,14 +852,15 @@ export class ChatService {
         this.chats.applyReceipts(chatId, receipts);
         return;
       }
-      case 'message.edited': {
-        this.messages.replace(update.data.message);
-        this.chats.applyChanged(update.data.message);
-        return;
-      }
+      case 'message.edited':
       case 'message.deleted': {
-        this.messages.replace(update.data.message);
-        this.chats.applyChanged(update.data.message);
+        const { message } = update.data;
+        this.messages.replace(message);
+        this.chats.applyChanged(message);
+        const chat = this.chats.get(message.chatId);
+        if (message.deleted && chat?.unreadCount === 0 && !chat.me.markedUnread) {
+          this.read.next(message.chatId);
+        }
         return;
       }
       case 'mls.welcome':
@@ -951,7 +996,7 @@ export class ChatService {
   /** Sends queued messages one at a time, oldest first, so they're stored in order. */
   private async flushOutbox() {
     // Until it's online, `onHello` is still catching up, and does this when it's done.
-    if (this.flushing || this.connection() !== 'online' || !this.socket.ioSocket.connected) {
+    if (this.flushing || this.catchingUp || this.connection() !== 'online' || !this.socket.ioSocket.connected) {
       return;
     }
     this.flushing = true;
@@ -994,7 +1039,7 @@ export class ChatService {
           }
         }
         this.messages.add(message);
-        this.chats.applyMessage(message, false);
+        this.chats.applyMessage(message, 'own');
       }
     } finally {
       this.flushing = false;
