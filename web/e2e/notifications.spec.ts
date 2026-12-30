@@ -147,7 +147,10 @@ test('quiet hours silence every day between two times, on the clock they were se
   await expect(me.page.getByText('These times are in')).toHaveCount(0);
 
   // Leaving a field saves it, so does a pause in it; the same time twice is refused and put back.
-  const [start, end] = [clockIn('Asia/Kolkata', -1), clockIn('Asia/Kolkata', 1)];
+  // At some minutes of the day an hour from now is 22:00 or 07:00, which wouldn't be a change to save.
+  const [start, end] = [1, 2]
+    .map((hours) => [clockIn('Asia/Kolkata', -hours), clockIn('Asia/Kolkata', hours)])
+    .find((times) => !times.includes('22:00') && !times.includes('07:00'))!;
   await from.fill(start);
   await from.blur();
   await expect(me.page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();

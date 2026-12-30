@@ -346,4 +346,47 @@ describe('message requests and blocking', () => {
       ms.events.filter((e) => e.name === 'presenceBatch').flat(2),
     ).not.toContain(troll.id);
   });
+
+  it('keeps a deleted chat deleted, and an archived one read, when a blocked person writes', async () => {
+    const [me, gone, kept] = await Promise.all(
+      ['zia.deletes', 'jay.gone', 'kai.kept'].map((n) => register(t.base, n)),
+    );
+    const [ms, gs, ks] = await Promise.all([me, gone, kept].map(open));
+    const deleted = (await send(ms, gone.id, 'hi')).chatId;
+    const archived = (await send(ms, kept.id, 'hi')).chatId;
+    await ask(gs.socket, 'chat.state', { chatIds: [deleted], accept: true });
+    await ask(ks.socket, 'chat.state', { chatIds: [archived], accept: true });
+    await ask(ms.socket, 'user.block', { userId: gone.id });
+    await ask(ms.socket, 'user.block', { userId: kept.id });
+    await ask(ms.socket, 'chat.state', { chatIds: [deleted], delete: true });
+    await ask(ms.socket, 'chat.state', { chatIds: [archived], archive: true });
+
+    await send(gs, me.id, 'hello?');
+    await send(ks, me.id, 'hello?');
+    expect(ids(await ask(ms.socket, 'chats.list', {}))).toEqual([]);
+    expect((await ask(ms.socket, 'chats.folders')).archived).toEqual({
+      count: 1,
+      unread: 0,
+    });
+    // Unblocked, the next message brings it back.
+    await ask(ms.socket, 'user.unblock', { userId: gone.id });
+    await send(gs, me.id, 'thanks');
+    expect(ids(await ask(ms.socket, 'chats.list', {}))).toEqual([deleted]);
+  });
+
+  it('refuses a new group with someone who blocked its creator', async () => {
+    const [me, pest, extra] = await Promise.all(
+      ['lea.guard', 'max.pest', 'nia.extra'].map((n) => register(t.base, n)),
+    );
+    const [ms, ps] = await Promise.all([me, pest].map(open));
+    const { chatId } = await send(ms, pest.id, 'hi');
+    await ask(ps.socket, 'chat.state', { chatIds: [chatId], accept: true });
+    await openToGroups(t.base, extra);
+    await ask(ms.socket, 'user.block', { userId: pest.id });
+    const refused = await ask(ps.socket, 'group.create', {
+      title: 'Got you',
+      memberIds: [me.id, extra.id],
+    });
+    expect(refused.error).toBe("Some of those people can't be added.");
+  });
 });

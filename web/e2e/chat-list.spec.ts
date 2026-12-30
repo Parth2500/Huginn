@@ -3,6 +3,7 @@ import {
   Account,
   DESKTOP,
   Person,
+  ask,
   backToList,
   bubble,
   chatRow,
@@ -10,6 +11,7 @@ import {
   befriend,
   join,
   longPress,
+  openApp,
   openChatWith,
   register,
   reload,
@@ -244,4 +246,26 @@ test('Notes to self is found by search, pins itself, and has no ticks', async ({
   await reload(me.page);
   await me.page.locator('.room-list .row .room', { hasText: 'Notes to self' }).click();
   await expect(bubble(me.page, 'buy milk')).toBeVisible();
+});
+
+test('older chats can still be loaded after a reload', async ({ browser }) => {
+  const me = await join(browser, 'olaf');
+  const friends = [await join(browser, 'pam', DESKTOP), await join(browser, 'quim', DESKTOP)];
+  const ids: number[] = [];
+  for (const { page } of friends) {
+    const { request } = page.context();
+    expect(await ask(request, 'settings.update', { groupAddPolicy: 'everyone' })).toMatchObject({ ok: true });
+    ids.push((await (await request.get('/api/users/me')).json()).Id);
+  }
+  for (let i = 1; i <= 32; i++) {
+    expect(await ask(me.page.context().request, 'group.create', { title: `Crew ${i}`, memberIds: ids })).toMatchObject({ ok: true });
+  }
+  // A device that signs in now gets the newest 30, and has only those after a reload.
+  const page = await openApp(browser, me.username, DESKTOP);
+  await expect(rows(page)).toHaveCount(30);
+  await reload(page);
+  await expect(rows(page)).toHaveCount(30);
+  await button(page, 'Show older chats').click();
+  await expect(rows(page)).toHaveCount(32);
+  await expect(button(page, 'Show older chats')).toHaveCount(0);
 });

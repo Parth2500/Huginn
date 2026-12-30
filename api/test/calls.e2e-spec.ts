@@ -500,4 +500,17 @@ describe('calls', () => {
       reason: 'missed',
     });
   });
+
+  it('answers more calls at once than it has database connections', async () => {
+    const a = await person('rush_a');
+    const b = await person('rush_b');
+    const { ca } = await befriend(a, b);
+    const started = await Promise.all(
+      Array.from({ length: 12 }, () =>
+        ask(ca.socket, 'call.start', { userId: b.id }),
+      ),
+    );
+    expect(started.filter((s) => s.ok)).toHaveLength(1);
+    expect(started.filter((s) => s.error === 'Busy.')).toHaveLength(11);
+  });
 });

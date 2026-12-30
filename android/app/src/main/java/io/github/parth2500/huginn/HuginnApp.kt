@@ -26,7 +26,10 @@ import io.github.parth2500.huginn.core.SyncEngine
 import io.github.parth2500.huginn.core.personName
 import io.github.parth2500.huginn.data.HuginnDatabase
 import io.github.parth2500.huginn.data.RoomStore
+import io.github.parth2500.huginn.push.cancel
 import io.github.parth2500.huginn.push.cancelAll
+import io.github.parth2500.huginn.push.notice
+import io.github.parth2500.huginn.push.show
 import io.github.parth2500.huginn.ui.Look
 import io.github.parth2500.huginn.ui.TextSize
 import io.github.parth2500.huginn.ui.ThemeChoice
@@ -123,12 +126,15 @@ class HuginnApp : Application(), SingletonImageLoader.Factory {
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
                 foreground = true
+                // Its messages are on screen again, so their notification can go.
+                engine?.view(true)?.let { cancel(this@HuginnApp, it) }
                 engine?.start()
                 callController?.foregroundChanged()
             }
 
             override fun onStop(owner: LifecycleOwner) {
                 foreground = false
+                engine?.view(false)
                 callController?.foregroundChanged()
                 // A call needs the connection for its signals; the controller stops it when the call is over.
                 if (engine?.calls?.value == null) engine?.stop()
@@ -212,7 +218,10 @@ class HuginnApp : Application(), SingletonImageLoader.Factory {
         this.session = session
         this.engine = engine
         callController = CallController(this, engine, running, { foreground }) { if (!foreground) engine.stop() }
+        engine.view(foreground)
         if (foreground) engine.start()
+        // A call keeps the connection in the background, so the server sends no push.
+        running.launch { engine.notices.collect { show(this@HuginnApp, notice(it)) } }
         running.launch { engine.calls.filterNotNull().collect { _ringing.value = null } }
         if (pushAvailable) FirebaseMessaging.getInstance().token.addOnSuccessListener(::registerDevice)
         running.launch {

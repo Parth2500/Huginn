@@ -7,7 +7,10 @@ import { Block } from '../chat/entities/block.entity';
 import { Call } from '../chat/entities/call.entity';
 import { ChatMember } from '../chat/entities/chat-member.entity';
 import { Chat } from '../chat/entities/chat.entity';
+import { GroupInvite } from '../chat/entities/group-invite.entity';
+import { GroupJoinRequest } from '../chat/entities/group-join-request.entity';
 import { MessageHidden } from '../chat/entities/message-hidden.entity';
+import { MessageReaction } from '../chat/entities/message-reaction.entity';
 import { Message } from '../chat/entities/message.entity';
 import { UserUpdate } from '../chat/entities/user-update.entity';
 import { WatermarkLog } from '../chat/entities/watermark-log.entity';
@@ -32,6 +35,8 @@ import { MlsGroup } from '../encryption/mls-group.entity';
 import { MlsWelcome } from '../encryption/mls-welcome.entity';
 import { Device } from '../encryption/device.entity';
 import { KeyPackage } from '../encryption/key-package.entity';
+import { Reactions1798300000000 } from './migrations/1798300000000-Reactions';
+import { GroupInvites1798400000000 } from './migrations/1798400000000-GroupInvites';
 import { DeviceToken } from '../notifications/device-token.entity';
 import { PushSubscription } from '../notifications/push-subscription.entity';
 
@@ -51,6 +56,7 @@ export const dataSourceOptions: DataSourceOptions = {
     ChatMember,
     Message,
     MessageHidden,
+    MessageReaction,
     Block,
     UserUpdate,
     WatermarkLog,
@@ -65,6 +71,8 @@ export const dataSourceOptions: DataSourceOptions = {
     MlsCommit,
     MlsWelcome,
     Call,
+    GroupInvite,
+    GroupJoinRequest,
   ],
   migrations: [
     InitialSchema1792524417068,
@@ -80,6 +88,8 @@ export const dataSourceOptions: DataSourceOptions = {
     TextSize1797500000000,
     EncryptionDevices1798100000000,
     EncryptedChats1798200000000,
+    Reactions1798300000000,
+    GroupInvites1798400000000,
     QuietHours1798500000000,
   ],
   // gen_random_uuid() is built into Postgres 13+, so no extension is needed for UUID keys.

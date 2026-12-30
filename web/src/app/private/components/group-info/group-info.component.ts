@@ -28,6 +28,7 @@ import { personName } from '../../helpers/chat-display';
 import { personMatches } from '../../helpers/local-search';
 import { ChatService } from '../../services/chat.service';
 import { squareAvatar } from '../../services/profile.service';
+import { GroupInvitesComponent } from '../group-invites/group-invites.component';
 import { SelectUsersComponent } from '../select-users/select-users.component';
 import { WatchPresenceDirective } from '../../helpers/watch-presence.directive';
 
@@ -36,7 +37,7 @@ const SEARCHABLE_FROM = 11;
 
 const RANK = { owner: 0, admin: 1, member: 2 };
 
-interface Question {
+export interface Question {
   title: string;
   body: string;
   action: string;
@@ -44,7 +45,7 @@ interface Question {
 }
 
 /**
- * Group info (ux-design.md §4.2–4.5). It shows only what your role allows; the server checks
+ * Group info (ux-design.md §4.2–4.6). It shows only what your role allows; the server checks
  * every action again.
  */
 @Component({
@@ -62,6 +63,7 @@ interface Question {
     InitialsPipe,
     TonePipe,
     SelectUsersComponent,
+    GroupInvitesComponent,
     ConfirmDialogComponent,
   ],
 })
@@ -75,6 +77,8 @@ export class GroupInfoComponent implements AfterViewInit {
   readonly chat = input.required<Chat>();
   readonly me = input<IUser>({});
   readonly onlineIds = input<Set<number>>(new Set());
+  /** Opened from "2 people want to join". */
+  readonly review = input(false);
   readonly close = output<void>();
   readonly openProfile = output<IUser>();
 
@@ -100,7 +104,7 @@ export class GroupInfoComponent implements AfterViewInit {
   readonly active = computed(() => this.chat().me.status === 'active');
   private readonly role = computed(() => this.chat().me.role);
   readonly isOwner = computed(() => this.active() && this.role() === 'owner');
-  private readonly isAdmin = computed(() => this.active() && this.role() !== 'member');
+  readonly isAdmin = computed(() => this.active() && this.role() !== 'member');
   readonly canEdit = computed(
     () => this.isAdmin() || (this.active() && this.chat().policies.editInfo === 'all'),
   );

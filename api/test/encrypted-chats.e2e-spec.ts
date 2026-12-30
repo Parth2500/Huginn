@@ -200,6 +200,12 @@ describe('encrypted chats', () => {
     const edit = (content: object) =>
       ask(cat.socket, 'message.edit', { messageId: message.id, ...content });
     expect(await edit({ text: 'plain' })).toMatchObject({ code: 'encrypt' });
+    expect(
+      await ask(cat.socket, 'message.react', {
+        messageId: message.id,
+        emoji: '👍',
+      }),
+    ).toMatchObject({ ok: false, error: expect.stringMatching(/encrypted/) });
     const newer = bytes();
     expect((await edit({ ciphertext: newer, epoch: 1 })).message).toMatchObject(
       { ciphertext: newer, text: null },
@@ -402,15 +408,17 @@ describe('encrypted chats', () => {
     expect(push.body).toBeUndefined();
     expect(push.ciphertext).toBeUndefined();
 
-    // Past the grace period of the connection that closed.
+    // Past the grace period of the connection that closed: last seen is saved, then announced.
     await vi.waitFor(
-      async () =>
-        expect(
-          await ask(ola.socket, 'presence.get', { userId: pip.id }),
-        ).toMatchObject({ online: false }),
+      () =>
+        expect(ola.events).toContainEqual({
+          name: 'presence',
+          data: expect.objectContaining({ userId: pip.id, online: false }),
+        }),
       { timeout: 5000 },
     );
     const before = await ask(ola.socket, 'presence.get', { userId: pip.id });
+    expect(before.lastSeenAt).toBeTruthy();
     const heard = ola.events.length;
     const quiet = await connect(t.base, pip, { mode: 'quiet' });
     open.push(quiet.socket);
