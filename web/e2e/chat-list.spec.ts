@@ -3,6 +3,7 @@ import {
   Account,
   DESKTOP,
   Person,
+  ask,
   backToList,
   bubble,
   chatRow,
@@ -10,6 +11,7 @@ import {
   befriend,
   join,
   longPress,
+  openApp,
   openChatWith,
   register,
   reload,
@@ -62,6 +64,26 @@ test.describe('the row menu', () => {
 
     await choose(me.page, ann, 'Unpin chat');
     await expect(pinned(me.page)).toHaveText([bob.username]);
+  });
+
+  test('pins can be dragged into another order', async ({ browser }) => {
+    test.skip(test.info().project.name === 'phone', 'Dragging needs a mouse.');
+    const [me, ann, bob] = await withChats(browser, 'dee', ['ann', 'bob']);
+    await choose(me.page, ann, 'Pin chat');
+    await choose(me.page, bob, 'Pin chat');
+    await expect(me.page.locator('.pinned .cdk-drag')).toHaveCount(2);
+    const [first, second] = await pinned(me.page).allInnerTexts();
+
+    const from = (await pinned(me.page).first().boundingBox())!;
+    const to = (await pinned(me.page).last().boundingBox())!;
+    await me.page.mouse.move(from.x + 20, from.y + 5);
+    await me.page.mouse.down();
+    await me.page.mouse.move(from.x + 20, from.y + 25, { steps: 4 });
+    await me.page.mouse.move(to.x + 20, to.y + to.height, { steps: 8 });
+    await me.page.mouse.up();
+    await expect(pinned(me.page)).toHaveText([second, first]);
+    await reload(me.page);
+    await expect(pinned(me.page)).toHaveText([second, first]);
   });
 
   test('an archived chat can be undone, and stays archived when a message arrives', async ({ browser }) => {
@@ -224,4 +246,26 @@ test('Notes to self is found by search, pins itself, and has no ticks', async ({
   await reload(me.page);
   await me.page.locator('.room-list .row .room', { hasText: 'Notes to self' }).click();
   await expect(bubble(me.page, 'buy milk')).toBeVisible();
+});
+
+test('older chats can still be loaded after a reload', async ({ browser }) => {
+  const me = await join(browser, 'olaf');
+  const friends = [await join(browser, 'pam', DESKTOP), await join(browser, 'quim', DESKTOP)];
+  const ids: number[] = [];
+  for (const { page } of friends) {
+    const { request } = page.context();
+    expect(await ask(request, 'settings.update', { groupAddPolicy: 'everyone' })).toMatchObject({ ok: true });
+    ids.push((await (await request.get('/api/users/me')).json()).Id);
+  }
+  for (let i = 1; i <= 32; i++) {
+    expect(await ask(me.page.context().request, 'group.create', { title: `Crew ${i}`, memberIds: ids })).toMatchObject({ ok: true });
+  }
+  // A device that signs in now gets the newest 30, and has only those after a reload.
+  const page = await openApp(browser, me.username, DESKTOP);
+  await expect(rows(page)).toHaveCount(30);
+  await reload(page);
+  await expect(rows(page)).toHaveCount(30);
+  await button(page, 'Show older chats').click();
+  await expect(rows(page)).toHaveCount(32);
+  await expect(button(page, 'Show older chats')).toHaveCount(0);
 });

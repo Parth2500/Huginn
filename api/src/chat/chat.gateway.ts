@@ -14,6 +14,7 @@ import {
   readSessionToken,
 } from 'src/auth/session-cookie';
 import { SessionsService } from 'src/auth/sessions.service';
+import { RateLimitError, RateLimiter } from 'src/rate-limits/rate-limiter';
 import {
   IPublicUser,
   IUser,
@@ -103,8 +104,10 @@ export class ChatGateway
   server: Server;
 
   private readonly logger = new Logger(ChatGateway.name);
-  /** Per-socket send queue, so one sender's messages are stored in the order they were sent. */
-  private readonly sendQueues = new Map<string, Promise<unknown>>();
+  /** The end of each queue that has work in it: see `inOrder`. */
+  private readonly queues = new Map<string, Promise<unknown>>();
+  /** Resolves once a new connection's session has been looked up: requests can come before that. */
+  private readonly arrivals = new WeakMap<Socket, Promise<unknown>>();
   private subscriptions: Subscription[] = [];
 
   constructor(
@@ -121,6 +124,7 @@ export class ChatGateway
     private readonly calls: CallsService,
     private readonly metrics: MetricsService,
     private readonly mls: MlsService,
+    private readonly limiter: RateLimiter,
   ) {}
 
   onModuleInit() {
@@ -169,15 +173,24 @@ export class ChatGateway
       if (isForeignOrigin(headers)) {
         return this.reject(socket, 'it came from another site');
       }
-      const resolved = await this.sessions.resolve(
-        readSessionToken(headers.cookie),
+      const lookup = this.sessions
+        .resolve(readSessionToken(headers.cookie))
+        .then((found) => {
+          if (found) {
+            socket.data.user = found.user;
+            socket.data.sessionId = found.session.id;
+          }
+          return found;
+        });
+      this.arrivals.set(
+        socket,
+        lookup.catch(() => undefined),
       );
+      const resolved = await lookup;
       if (!resolved) {
         return this.reject(socket, 'no valid session');
       }
       const { user, session } = resolved;
-      socket.data.user = user;
-      socket.data.sessionId = session.id;
       await socket.join(sessionChannel(session.id));
       const hello = async () => ({
         protocol: PROTOCOL_VERSION,
@@ -230,7 +243,6 @@ export class ChatGateway
 
   async handleDisconnect(socket: Socket) {
     const user = this.userOf(socket);
-    this.sendQueues.delete(socket.id);
     if (socket.data.quiet) {
       return;
     }
@@ -698,7 +710,8 @@ export class ChatGateway
     } & MessageContent,
   ) {
     return this.handle(socket, (user) =>
-      this.enqueue(socket, async () => {
+      this.inOrder(`send:${socket.id}`, async () => {
+        this.limiter.take('message', user.Id);
         const result = await this.messages.send({
           senderId: user.Id,
           clientMessageId: request?.clientMessageId,
@@ -741,110 +754,119 @@ export class ChatGateway
   /** Your settings (product-spec.md §5.4, §6.2 and §7), the same on every device. */
   @SubscribeMessage('settings.get')
   onSettingsGet(socket: Socket) {
-    return this.handle(socket, async (user) => ({
-      settings: await this.allSettings(user.Id),
-    }));
+    return this.handle(socket, (user) =>
+      this.inOrder(`settings:${user.Id}`, async () => ({
+        settings: await this.allSettings(user.Id),
+      })),
+    );
   }
 
   /** Changes any of the settings that `settings.get` returns. Your other devices follow. */
   @SubscribeMessage('settings.update')
   onSettingsUpdate(socket: Socket, request: Record<string, unknown>) {
-    return this.handle(socket, async (user) => {
-      const {
-        readReceipts,
-        keepArchived,
-        enterToSend,
-        messageRequests,
-        theme,
-        textSize,
+    // In turn, so the last answer any device hears is the newest.
+    return this.handle(socket, (user) =>
+      this.inOrder(`settings:${user.Id}`, () =>
+        this.updateSettings(user, request),
+      ),
+    );
+  }
+
+  private async updateSettings(user: IUser, request: Record<string, unknown>) {
+    const {
+      readReceipts,
+      keepArchived,
+      enterToSend,
+      messageRequests,
+      theme,
+      textSize,
+      lastSeenVisibility,
+      photoVisibility,
+      groupAddPolicy,
+      callPolicy,
+      ...notify
+    } = request ?? {};
+    const privacy = Object.fromEntries(
+      Object.entries({
         lastSeenVisibility,
         photoVisibility,
         groupAddPolicy,
         callPolicy,
-        ...notify
-      } = request ?? {};
-      const privacy = Object.fromEntries(
-        Object.entries({
-          lastSeenVisibility,
-          photoVisibility,
-          groupAddPolicy,
-          callPolicy,
-        }).filter(([, v]) => v !== undefined),
+      }).filter(([, v]) => v !== undefined),
+    );
+    if (readReceipts !== undefined && typeof readReceipts !== 'boolean') {
+      throw new ChatRuleError('Say whether read receipts are on or off.');
+    }
+    const flags = Object.entries({
+      keepArchived,
+      enterToSend,
+      messageRequests,
+    }).filter(([, v]) => v !== undefined) as [
+      'keepArchived' | 'enterToSend' | 'messageRequests',
+      unknown,
+    ][];
+    if (flags.some(([, v]) => typeof v !== 'boolean')) {
+      throw new ChatRuleError('Say whether that setting is on or off.');
+    }
+    if (
+      theme !== undefined &&
+      !['system', 'light', 'dark'].includes(theme as string)
+    ) {
+      throw new ChatRuleError('Choose the system, light or dark theme.');
+    }
+    if (
+      textSize !== undefined &&
+      !['small', 'default', 'large'].includes(textSize as string)
+    ) {
+      throw new ChatRuleError('Choose small, default or large text.');
+    }
+    const before = await this.chats.presenceAudience(user.Id);
+    await this.chats.setPrivacy(user.Id, privacy);
+    if (lastSeenVisibility !== undefined) {
+      await this.refreshPresence(user.Id, before);
+    }
+    if (photoVisibility !== undefined) {
+      await this.onProfileUpdated(
+        toPublicUser(await this.userService.findByIdPromise(user.Id)),
       );
-      if (readReceipts !== undefined && typeof readReceipts !== 'boolean') {
-        throw new ChatRuleError('Say whether read receipts are on or off.');
-      }
-      const flags = Object.entries({
-        keepArchived,
-        enterToSend,
-        messageRequests,
-      }).filter(([, v]) => v !== undefined) as [
-        'keepArchived' | 'enterToSend' | 'messageRequests',
-        unknown,
-      ][];
-      if (flags.some(([, v]) => typeof v !== 'boolean')) {
-        throw new ChatRuleError('Say whether that setting is on or off.');
-      }
-      if (
-        theme !== undefined &&
-        !['system', 'light', 'dark'].includes(theme as string)
-      ) {
-        throw new ChatRuleError('Choose the system, light or dark theme.');
-      }
-      if (
-        textSize !== undefined &&
-        !['small', 'default', 'large'].includes(textSize as string)
-      ) {
-        throw new ChatRuleError('Choose small, default or large text.');
-      }
-      const before = await this.chats.presenceAudience(user.Id);
-      await this.chats.setPrivacy(user.Id, privacy);
-      if (lastSeenVisibility !== undefined) {
-        await this.refreshPresence(user.Id, before);
-      }
-      if (photoVisibility !== undefined) {
-        await this.onProfileUpdated(
-          toPublicUser(await this.userService.findByIdPromise(user.Id)),
-        );
-      }
-      if (theme !== undefined) {
-        await this.chats.setChatFlag(
-          user.Id,
-          'theme',
-          theme as ChatPreferences['theme'],
-        );
-      }
-      if (textSize !== undefined) {
-        await this.chats.setChatFlag(
-          user.Id,
-          'textSize',
-          textSize as ChatPreferences['textSize'],
-        );
-      }
-      for (const [key, on] of flags) {
-        await this.chats.setChatFlag(user.Id, key, on as boolean);
-      }
-      if (Object.keys(notify).length > 0) {
-        try {
-          await this.notifications.update(user.Id, notify);
-        } catch (error) {
-          if (error instanceof NotificationRuleError) {
-            throw new ChatRuleError(error.message);
-          }
-          throw error;
+    }
+    if (theme !== undefined) {
+      await this.chats.setChatFlag(
+        user.Id,
+        'theme',
+        theme as ChatPreferences['theme'],
+      );
+    }
+    if (textSize !== undefined) {
+      await this.chats.setChatFlag(
+        user.Id,
+        'textSize',
+        textSize as ChatPreferences['textSize'],
+      );
+    }
+    for (const [key, on] of flags) {
+      await this.chats.setChatFlag(user.Id, key, on as boolean);
+    }
+    if (Object.keys(notify).length > 0) {
+      try {
+        await this.notifications.update(user.Id, notify);
+      } catch (error) {
+        if (error instanceof NotificationRuleError) {
+          throw new ChatRuleError(error.message);
         }
+        throw error;
       }
-      if (typeof readReceipts === 'boolean') {
-        const { updates } = await this.chats.setReadReceipts(
-          user.Id,
-          readReceipts,
-        );
-        this.publish(updates);
-      }
-      const settings = await this.allSettings(user.Id);
-      this.server.to(userChannel(user.Id)).emit('settings', settings);
-      return { settings };
-    });
+    }
+    if (typeof readReceipts === 'boolean') {
+      const { updates } = await this.chats.setReadReceipts(
+        user.Id,
+        readReceipts,
+      );
+      this.publish(updates);
+    }
+    const settings = await this.allSettings(user.Id);
+    this.server.to(userChannel(user.Id)).emit('settings', settings);
+    return { settings };
   }
 
   /** This device received a chat's messages up to `upTo` (protocol: delivered receipts). */
@@ -889,7 +911,8 @@ export class ChatGateway
   @SubscribeMessage('mls.commit')
   onMlsCommit(socket: Socket, request: Record<string, unknown>) {
     return this.handle(socket, (user) =>
-      this.enqueue(socket, async () => {
+      this.inOrder(`send:${socket.id}`, async () => {
+        this.limiter.take('commit', user.Id);
         const { updates, ...result } = await this.mls.commit(
           user.Id,
           socket.data.sessionId as string,
@@ -933,6 +956,7 @@ export class ChatGateway
     request: { messageId?: unknown } & MessageContent,
   ) {
     return this.handle(socket, async (user) => {
+      this.limiter.take('message', user.Id);
       const { message, updates } = await this.messages.edit(
         user.Id,
         Number(request?.messageId),
@@ -1088,6 +1112,11 @@ export class ChatGateway
     if (!user || !socket.rooms.has(chatChannel(chatId))) {
       return;
     }
+    try {
+      this.limiter.take('typing', user.Id);
+    } catch {
+      return;
+    }
     socket
       .to(chatChannel(chatId))
       .except(userChannel(user.Id))
@@ -1110,16 +1139,10 @@ export class ChatGateway
 
   private async applyGroupChange(change: GroupChange) {
     // People who are out stop hearing the chat before anything else is sent.
-    for (const userId of change.gone) {
-      for (const socket of await this.server
-        .in(userChannel(userId))
-        .fetchSockets()) {
-        for (const room of socket.rooms) {
-          if (room.startsWith('chat:')) {
-            void socket.leave(room);
-          }
-        }
-      }
+    if (change.gone.length) {
+      this.server
+        .in(change.gone.map(userChannel))
+        .socketsLeave(chatChannel(change.chatId));
     }
     this.publish(change.updates);
     if (change.joined.length) {
@@ -1153,13 +1176,19 @@ export class ChatGateway
     socket: Socket,
     run: (user: IUser) => Promise<T>,
   ): Promise<Ack<T>> {
+    await this.arrivals.get(socket);
     const user = this.userOf(socket);
     if (!user) {
       return { ok: false, error: 'Your session has ended. Sign in again.' };
     }
     try {
+      this.limiter.take('request', user.Id);
       return { ok: true, ...(await run(user)) };
     } catch (error) {
+      if (error instanceof RateLimitError) {
+        const { message, retryAfter } = error;
+        return { ok: false, error: message, retryAfter };
+      }
       if (error instanceof ChatRuleError) {
         return {
           ok: false,
@@ -1179,13 +1208,20 @@ export class ChatGateway
     }
   }
 
-  private enqueue<T>(socket: Socket, task: () => Promise<T>): Promise<T> {
-    const previous = this.sendQueues.get(socket.id) ?? Promise.resolve();
-    const next = previous.then(task, task);
-    this.sendQueues.set(
-      socket.id,
-      next.catch(() => undefined),
-    );
+  /**
+   * Runs tasks with the same key one after another: a sender's messages are stored in the order
+   * they were sent, and settings are announced in the order they changed.
+   */
+  private inOrder<T>(key: string, task: () => Promise<T>): Promise<T> {
+    const next = (this.queues.get(key) ?? Promise.resolve()).then(task);
+    const end = next
+      .catch(() => undefined)
+      .then(() => {
+        if (this.queues.get(key) === end) {
+          this.queues.delete(key);
+        }
+      });
+    this.queues.set(key, end);
     return next;
   }
 

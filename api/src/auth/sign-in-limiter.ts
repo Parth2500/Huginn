@@ -1,5 +1,5 @@
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
-import { isIPv6 } from 'net';
+import { addressKey } from 'src/rate-limits/address';
 
 /** Failed sign-ins are counted for this long, from the first one. */
 export const SIGN_IN_WINDOW_MS = 15 * 60 * 1000;
@@ -104,20 +104,3 @@ export class SignInLimiter {
 
 /** The same form the account is looked up by. */
 const emailKey = (email: string) => `email:${email.trim().toLowerCase()}`;
-
-/** An IPv6 customer usually holds a whole /64, so its addresses count as one. */
-function addressKey(address: string): string {
-  const plain = address.replace(/^::ffff:(?=\d+\.)/i, '').split('%')[0];
-  if (!isIPv6(plain)) {
-    return `address:${plain}`;
-  }
-  const [head, tail] = plain.split('::');
-  const start = head ? head.split(':') : [];
-  const end = tail ? tail.split(':') : [];
-  const gap = plain.includes('::') ? 8 - start.length - end.length : 0;
-  const groups = [...start, ...Array<string>(gap).fill('0'), ...end];
-  return `address:${groups
-    .slice(0, 4)
-    .map((group) => parseInt(group, 16).toString(16))
-    .join(':')}`;
-}

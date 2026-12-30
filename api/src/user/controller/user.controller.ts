@@ -21,6 +21,7 @@ import { mkdir, unlink, writeFile } from 'fs/promises';
 import { join } from 'path';
 import { Observable, of } from 'rxjs';
 import { RequestModel } from 'src/middleware/auth.middleware';
+import { RateLimited } from 'src/rate-limits/rate-limit.guard';
 import { UpdateUserDto } from '../dto/update-user.dto';
 import { IUser, toPublicUser } from '../entities/user.interface';
 import { UpdateProfileDto } from '../dto/update-profile.dto';
@@ -54,6 +55,7 @@ export class UserController {
 
   // Declared before ':id' so "search" is not read as an id.
   @Get('search')
+  @RateLimited('search')
   search(@Query('q') q = '', @Req() req: RequestModel): Observable<IUser[]> {
     const query = q.trim();
     if (!query) {
@@ -64,6 +66,7 @@ export class UserController {
 
   /** Live check for the sign-up and profile forms. Public, like any handle lookup. */
   @Get('username-available')
+  @RateLimited('usernameCheck')
   async usernameAvailable(@Query('u') u = '', @Req() req: RequestModel) {
     return this.userService.usernameAvailability(
       String(u).slice(0, 64),
@@ -119,6 +122,7 @@ export class UserController {
 
   /** What anyone may see about a person: never their email. */
   @Get(':id/profile')
+  @RateLimited('search')
   async profile(@Param('id') id: string, @Req() req: RequestModel) {
     const user = await this.userService.findPublicById(+id, req.user.Id);
     if (!user) {
@@ -128,11 +132,13 @@ export class UserController {
   }
 
   @Get(':id')
+  @RateLimited('search')
   findById(@Param('id') id: string) {
     return this.userService.findById(+id);
   }
 
   @Get('username/:username')
+  @RateLimited('search')
   findByUserName(@Param('username') username: string) {
     return this.userService.findByUserName(username);
   }

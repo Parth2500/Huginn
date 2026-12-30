@@ -13,7 +13,10 @@ import { MetricsService } from './metrics.service';
 export class RealtimeMetricsInterceptor implements NestInterceptor {
   constructor(private readonly metrics: MetricsService) {}
 
-  intercept(context: ExecutionContext, next: CallHandler<Ack<object>>) {
+  intercept(
+    context: ExecutionContext,
+    next: CallHandler<Ack<object> | undefined>,
+  ) {
     if (!this.metrics.enabled || context.getType() !== 'ws') {
       return next.handle();
     }
@@ -21,8 +24,13 @@ export class RealtimeMetricsInterceptor implements NestInterceptor {
     const start = performance.now();
     return next.handle().pipe(
       tap((ack) => {
+        // `typing` answers nothing.
         const outcome =
-          ack.ok === true ? 'ok' : ack.code === 'failed' ? 'error' : 'refused';
+          !ack || ack.ok === true
+            ? 'ok'
+            : ack.code === 'failed'
+              ? 'error'
+              : 'refused';
         this.metrics.answered(
           event,
           outcome,

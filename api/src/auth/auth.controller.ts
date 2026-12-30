@@ -17,6 +17,7 @@ import {
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { RequestModel } from 'src/middleware/auth.middleware';
+import { RateLimited } from 'src/rate-limits/rate-limit.guard';
 import { CreateUserDto } from 'src/user/dto/create-user.dto';
 import { LoginUserDto } from 'src/user/dto/login-user.dto';
 import {
@@ -92,6 +93,7 @@ export class AuthController {
 
   /** Local accounts only: with Heimdall, accounts start at Heimdall (see signup below). */
   @Post('register')
+  @RateLimited('signUp')
   register(@Body() dto: CreateUserDto) {
     return this.local.register(dto);
   }
@@ -384,6 +386,7 @@ export class AuthController {
 
   /** Finishes a Heimdall sign-up: creates the account and signs it in. */
   @Post('signup')
+  @RateLimited('signUp')
   async completeSignup(
     @Body() choice: CompleteSignupDto,
     @Req() req: Request,

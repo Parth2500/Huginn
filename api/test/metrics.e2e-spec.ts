@@ -1,5 +1,6 @@
 import { MessagesService } from '../src/chat/messages.service';
 import { MetricsService } from '../src/metrics/metrics.service';
+import { RateLimitError, RateLimiter } from '../src/rate-limits/rate-limiter';
 import {
   Account,
   api,
@@ -95,6 +96,31 @@ describe('metrics', () => {
     // Nothing about who or what.
     expect(text).not.toContain('private sentence');
     expect(text).not.toContain('metrics_ana');
+  });
+
+  it('counts a rate limit as a refusal, and copes with requests that answer nothing', async () => {
+    const { socket } = await connect(t.base, ben);
+    const problems: unknown[] = [];
+    socket.on('exception', (problem) => problems.push(problem));
+    const limited = vi
+      .spyOn(t.app.get(RateLimiter), 'take')
+      .mockImplementationOnce(() => {
+        throw new RateLimitError('Slow down.', 2);
+      });
+    const answer = await ask(socket, 'chats.list', {});
+    limited.mockRestore();
+    expect(answer).toMatchObject({ ok: false, retryAfter: 2 });
+    socket.emit('typing', { chatId: 999_999 });
+    await ask(socket, 'chats.list', {});
+    socket.close();
+
+    expect(problems).toEqual([]);
+    const count = 'huginn_realtime_request_seconds_count';
+    const text = await read();
+    expect(value(text, `${count}{event="chats.list",outcome="refused"}`)).toBe(
+      1,
+    );
+    expect(value(text, `${count}{event="chats.list",outcome="error"}`)).toBe(0);
   });
 
   it('times HTTP requests by route pattern', async () => {

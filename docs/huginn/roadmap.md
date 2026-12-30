@@ -174,7 +174,7 @@ messages, invite links, scheduled quiet hours (✓ done 2026-12-30, [#33](https:
 
 - **Scale:** the Socket.IO Redis adapter, presence in Redis, read replicas, PgBouncer,
   partitioning messages, a fan-out queue.
-- **Safety:** rate limits everywhere, reporting with moderation tools, abuse detection on
+- **Safety:** rate limits everywhere (built: architecture.md §4.4), reporting with moderation tools, abuse detection on
   metadata.
 - **Operations:** metrics, tracing, alerts, load tests to 100,000 sockets, backups with tested
   restores. Metrics and backups are built ([architecture §13](architecture.md#13-operations)).

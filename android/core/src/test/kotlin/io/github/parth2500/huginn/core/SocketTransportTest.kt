@@ -36,6 +36,10 @@ class SocketTransportTest {
                 }
                 if (text.startsWith("420[")) webSocket.send("""430[{"ok":true,"seq":7}]""")
                 if (text.startsWith("421[")) webSocket.send("""431[{"ok":false,"error":"Nope."}]""")
+                // Too fast, then fine; then a wait too long to sit out.
+                if (text.startsWith("422[")) webSocket.send("""432[{"ok":false,"error":"Slow down.","retryAfter":1}]""")
+                if (text.startsWith("423[")) webSocket.send("""433[{"ok":true,"seq":8}]""")
+                if (text.startsWith("424[")) webSocket.send("""434[{"ok":false,"error":"Try again in 3 minutes.","retryAfter":180}]""")
             }
 
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
@@ -51,6 +55,8 @@ class SocketTransportTest {
         val reply = transport.request("sync", buildJsonObject { put("sinceSeq", 1) })
         assertEquals("7", reply.getOrThrow().getValue("seq").jsonPrimitive.content)
         assertEquals("Nope.", transport.request("sync", buildJsonObject {}).exceptionOrNull()?.message)
+        assertEquals("8", transport.request("message.send", buildJsonObject {}).getOrThrow().getValue("seq").jsonPrimitive.content)
+        assertEquals("Try again in 3 minutes.", transport.request("message.send", buildJsonObject {}).exceptionOrNull()?.message)
 
         val handshake = server.takeRequest(5, TimeUnit.SECONDS)!!
         assertTrue(handshake.path!!.startsWith("/socket.io/?"))
