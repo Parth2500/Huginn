@@ -242,6 +242,19 @@ export class MlsService {
     };
   }
 
+  /** Every encrypted chat of this person, so that a device can see which groups it isn't in. */
+  async groups(userId: number) {
+    const groups: { chatId: number; groupId: string; epoch: number }[] =
+      await this.dataSource.query(
+        `SELECT g."chatId", g."groupId", g.epoch FROM mls_group g
+           JOIN chat_member m ON m."chatId" = g."chatId"
+          WHERE m."userId" = $1 AND m.status IN ('active', 'request')
+          ORDER BY g."chatId"`,
+        [userId],
+      );
+    return { groups };
+  }
+
   /** The groups this device was added to and hasn't joined yet, oldest first. */
   async welcomes(sessionId: string) {
     const manager = this.dataSource.manager;

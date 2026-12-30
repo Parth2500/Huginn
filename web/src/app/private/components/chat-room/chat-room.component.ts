@@ -31,9 +31,20 @@ import { IconComponent } from '../../../shared/icon/icon.component';
 import { InitialsPipe, TonePipe } from '../../../shared/pipes/avatar.pipes';
 import { DisplayNamePipe } from '../../../shared/pipes/display-name.pipe';
 import { DevicePrefs } from 'src/app/core/device-prefs.service';
+import { Encryption } from '../../encryption/encryption.service';
 import { keepPresence, watchPresence } from '../../helpers/presence';
 import { IS_MAC } from '../../helpers/shortcuts';
-import { chatPartner, chatTitle, composerNotice, draftTarget, isRequest, personName, systemText } from '../../helpers/chat-display';
+import {
+  chatPartner,
+  chatTitle,
+  composerNotice,
+  draftTarget,
+  isRequest,
+  isUnreadable,
+  messageWords,
+  personName,
+  systemText,
+} from '../../helpers/chat-display';
 import { RequestActionsComponent } from '../request-actions/request-actions.component';
 import { GroupInfoComponent } from '../group-info/group-info.component';
 import { CallsService } from '../../services/calls.service';
@@ -116,6 +127,7 @@ export type StreamRow =
 })
 export class ChatRoomComponent implements AfterViewInit {
   private readonly injector = inject(Injector);
+  private readonly encryption = inject(Encryption);
   private chatService = inject(ChatService);
   readonly calls = inject(CallsService);
   private messagesStore = inject(MessagesStore);
@@ -176,10 +188,10 @@ export class ChatRoomComponent implements AfterViewInit {
   /** There's a composer to reply or edit in. */
   readonly canWrite = computed(() => !this.request() && !this.blocked() && !this.notice());
 
-  /** You can react wherever you're a member, also where only admins write. */
+  /** You can react wherever you're a member, also where only admins write. Not in encrypted chats yet. */
   readonly canReact = computed(() => {
     const chat = this.chat();
-    return chat.id !== undefined && chat.me.status === 'active' && !this.blocked();
+    return chat.id !== undefined && !chat.mls && chat.me.status === 'active' && !this.blocked();
   });
 
   readonly otherMembers = computed(() => this.chat().members.filter((u) => u.Id !== this.me().Id));
@@ -476,6 +488,14 @@ export class ChatRoomComponent implements AfterViewInit {
 
   // ---- Reply, edit and the message menu -------------------------------------------------------
 
+  readonly words = messageWords;
+
+  /** Said only where new chats are encrypted: there, one that isn't may come as a surprise. */
+  readonly unencrypted = computed(() => {
+    const chat = this.chat();
+    return this.encryption.encryptNew() && chat.id !== undefined && !chat.mls;
+  });
+
   /** Your own text message, stored, and under 15 minutes old. */
   canEdit(message: ShownMessage): boolean {
     return (
@@ -483,6 +503,7 @@ export class ChatRoomComponent implements AfterViewInit {
       message.id !== undefined &&
       message.kind !== 'system' &&
       !message.deleted &&
+      message.text !== null &&
       message.sender?.Id === this.me().Id &&
       Date.now() - Date.parse(message.createdAt) <= UNSEND_WINDOW_MS
     );
@@ -507,9 +528,10 @@ export class ChatRoomComponent implements AfterViewInit {
     this.infoReturn?.focus();
   }
 
-  /** Someone else's words, stored: there is something to show the moderators. */
-  canReport({ id, text, sender }: ShownMessage): boolean {
-    return id !== undefined && !!text && !!sender && !sender.deleted && sender.Id !== this.me().Id;
+  /** Someone else's words, stored and readable here: there is something to show the moderators. */
+  canReport(message: ShownMessage): boolean {
+    const { id, text, sender } = message;
+    return id !== undefined && !!text && !isUnreadable(message) && !!sender && !sender.deleted && sender.Id !== this.me().Id;
   }
 
   startReport(message: ShownMessage) {
@@ -756,7 +778,7 @@ export class ChatRoomComponent implements AfterViewInit {
       this.chatMessage.setValue(this.draftKey ? this.drafts.get(this.draftKey) : '');
       setTimeout(() => this.resizeComposer());
       if (text !== editing.text) {
-        void this.chatService.editMessage(editing.id, text).then((error) => error && this.toast.error(error));
+        void this.chatService.editMessage(editing, text).then((error) => error && this.toast.error(error));
       }
       return;
     }

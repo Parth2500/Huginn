@@ -3,6 +3,7 @@ import { Chat, ChatMessage } from 'src/app/models/chat.interface';
 import { IUser } from 'src/app/models/user.interface';
 import { ConfirmDialogComponent } from 'src/app/shared/confirm-dialog/confirm-dialog.component';
 import { ToastService } from 'src/app/shared/toast/toast.service';
+import { isUnreadable } from '../../helpers/chat-display';
 import { ChatService } from '../../services/chat.service';
 import { REPORT_REASONS, ReportReason, ReportsService } from '../../services/reports.service';
 import { ChatsStore } from '../../state/chats.store';
@@ -89,7 +90,7 @@ export class ReportDialogComponent implements OnInit {
     if (chat) {
       await this.histories.restore(chat.id);
       const theirs = (this.histories.history(chat.id)?.messages ?? []).filter(
-        (m) => m.sender?.Id === person!.Id && m.text && !m.deleted,
+        (m) => m.sender?.Id === person!.Id && m.text && !m.deleted && !isUnreadable(m),
       );
       this.recent.set(theirs.slice(-RECENT));
     }
