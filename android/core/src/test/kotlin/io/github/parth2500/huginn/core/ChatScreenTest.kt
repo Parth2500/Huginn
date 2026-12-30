@@ -30,6 +30,20 @@ class ChatScreenTest {
         assertNull(composerNotice(group(role = "admin", send = "admins")))
     }
 
+    @Test fun someoneWhoDeletedTheirAccountIsNoContact() {
+        val gone = User(2, "deleted-2", "Deleted account", deleted = true)
+        fun direct(id: Long, other: User) = Chat(id, "direct", members = listOf(User(1, "me"), other), me = ChatState(), lastActivityAt = "")
+        val chat = direct(5, gone)
+        assertEquals("Deleted account", chatTitle(chat, 1))
+        assertEquals("This person deleted their account.", composerNotice(chat))
+        assertEquals("", statusLine(chat, 1, setOf(2), emptyList(), "2026-12-14T09:30:00Z"))
+        assertNull(handle(gone))
+        assertEquals("@maya", handle(User(3, "maya")))
+        val maya = direct(6, User(3, "maya"))
+        assertNull(composerNotice(maya))
+        assertEquals(listOf(maya), contactChats(listOf(chat, maya, group()), 1))
+    }
+
     @Test fun wordsDeletedMessages() {
         fun deleted(by: Long?) = Message(1, 1, sender = User(7, "p"), kind = "text", createdAt = "", deleted = true, deletedById = by)
         assertEquals("You deleted this message", tombstone(deleted(1), meId = 1))

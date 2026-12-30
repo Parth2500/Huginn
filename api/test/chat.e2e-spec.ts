@@ -1,5 +1,6 @@
 import { io } from 'socket.io-client';
 import { randomUUID } from 'crypto';
+import { DataSource } from 'typeorm';
 import {
   Account,
   accept,
@@ -278,6 +279,21 @@ describe('chats over Socket.IO', () => {
       'Sign in again',
     );
     bad.disconnect();
+  });
+
+  it('stores one set of data under each kind of update it is sent as', async () => {
+    const updates = t.app.get(UpdatesService);
+    const from = await updates.currentSeq(sam.id);
+    const data = { chatId: directId, message: {} } as never;
+    const kinds = ['message.new', 'chat.removed', 'message.new'] as const;
+    await updates.append(
+      t.app.get(DataSource).manager,
+      kinds.map((type) => ({ userId: sam.id, payload: { type, data } })),
+    );
+    const stored = (await updates.since(sam.id, from)).updates.map(
+      ({ type, data }) => ({ type, data }),
+    );
+    expect(stored).toEqual(kinds.map((type) => ({ type, data })));
   });
 
   // Last: pruning empties every test user's log.
