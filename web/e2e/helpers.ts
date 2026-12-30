@@ -68,20 +68,25 @@ export async function ask(request: APIRequestContext, event: string, data: objec
   const opened = JSON.parse((await (await request.get(path)).text()).slice(1)) as { sid: string };
   const url = `${path}&sid=${opened.sid}`;
   const post = (packet: string) => request.post(url, { data: packet, headers: { 'content-type': 'text/plain' } });
-  await post('40');
-  // The server says hello once it knows who this is; a request before that can be refused.
-  while (!(await (await request.get(url)).text()).includes('"hello"'));
-  await post(`420${JSON.stringify([event, data])}`);
-  for (;;) {
-    const response = await request.get(url);
-    expect(response.ok()).toBe(true);
-    // Packets are separated by a record separator; `430[…]` answers request 0.
-    const answer = (await response.text()).split('\x1e').find((packet) => packet.startsWith('430'));
-    if (answer) {
-      await post('1');
-      return JSON.parse(answer.slice(3))[0];
+  // Packets are separated by a record separator.
+  const next = async (start: string): Promise<string> => {
+    for (;;) {
+      const response = await request.get(url);
+      expect(response.ok()).toBe(true);
+      const packet = (await response.text()).split('\x1e').find((p) => p.startsWith(start));
+      if (packet) {
+        return packet;
+      }
     }
-  }
+  };
+  await post('40');
+  // Before the server says hello it may not know who is asking yet, and refuse.
+  await next('42["hello"');
+  await post(`420${JSON.stringify([event, data])}`);
+  // `430[…]` answers request 0.
+  const answer = await next('430');
+  await post('1');
+  return JSON.parse(answer.slice(3))[0];
 }
 
 /** Two people who share a chat: a message, accepted and read. Both end up with the chat open. */

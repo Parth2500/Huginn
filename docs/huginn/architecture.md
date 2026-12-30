@@ -594,6 +594,21 @@ Built for 1.9 ([#9](https://github.com/Parth2500/Huginn/issues/9)) in `api/src/n
   sets the status to `active`. Until then the sender's own state has `awaitingAcceptance: true`; a
   `chat.state` update to the sender clears it.
 
+### 9.1 Export and account deletion (Phase 5)
+
+- `GET /api/account/export` streams one JSON document, reading messages 1,000 at a time. A failure
+  part way breaks the connection, so half a file never looks whole. One export at a time per person.
+- `POST /api/account/delete` takes `{ password }`, or `{ username }` for an account without one.
+  Wrong passwords count towards the sign-in limit. `DeleteAccountService` ends a call in progress,
+  leaves each group in a transaction of its own, then erases the rest in one.
+- The `user` row stays, emptied, with `deleted_at` set, because messages and direct chats point to
+  it. `toPublicUser` turns such a row into `{ displayName: "Deleted account", deleted: true }`.
+  Names kept in system lines are replaced too.
+- The other person in a direct chat gets `chat.new` again, so devices that were away learn of it;
+  open apps also get `userUpdated`. A request nobody accepted sends `chat.removed`.
+- **With encryption:** the person's devices go, and with them their key packages and waiting welcomes.
+  Encrypted messages are marked in the export without a text, which the server doesn't have.
+
 ---
 
 ## 10. Permissions (Phase 1)

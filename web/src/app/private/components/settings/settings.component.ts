@@ -76,6 +76,8 @@ export class SettingsComponent {
   readonly saved = output<IUser>();
   readonly close = output<void>();
   readonly logout = output<void>();
+  /** The account is gone; this device forgets it. */
+  readonly deleted = output<void>();
 
   readonly chatService = inject(ChatService);
   private readonly injector = inject(Injector);

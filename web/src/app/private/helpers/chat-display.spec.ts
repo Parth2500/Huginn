@@ -202,4 +202,12 @@ describe('contacts', () => {
     ];
     expect(contacts(chats, me).map((u) => u.username)).toEqual(['zed', 'sam']);
   });
+
+  it('leaves out someone who deleted their account, and closes the chat with them', () => {
+    const gone = { ...sam, displayName: 'Deleted account', deleted: true as const };
+    const chat = makeChat({ members: [{ ...me, role: 'member' }, { ...gone, role: 'member' }] });
+    expect(contacts([chat], me)).toEqual([]);
+    expect(chatTitle(chat, me)).toBe('Deleted account');
+    expect(composerNotice(chat)).toBe('This person deleted their account.');
+  });
 });

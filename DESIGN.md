@@ -511,6 +511,7 @@ Quiet, solid and compact.
 - A native modal dialog: at most 400px wide, 24px padding, 16px radius, hairline, Float shadow, over the Scrim. It rises 6px and fades in over 200ms.
 - An 18px 650-weight title that names the result ("Delete chat with Sam Rivera?"), one muted sentence of consequence, then Cancel (secondary) and the action (danger) right-aligned, 8px apart. Below 480px wide the buttons stack, action on top, at 44px.
 - Cancel has focus first, Esc and a click on the scrim cancel, and focus goes back to where it was (or to the list, when the row is gone).
+- **With proof (Delete my account):** a labelled field sits between the sentence and the actions and has focus first instead. Enter submits it, a refusal shows as the field's error line, and while the action runs its label reads "Deleting…" and nothing can be pressed.
 
 ### Chips
 - **Style:** 32px pill, raised surface, 1px hairline, 14px 500 text, with an xs avatar leading.

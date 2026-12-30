@@ -415,6 +415,13 @@ export class MessagesService {
         await this.chatsService.recipientIds(chatId, manager)
       ).filter((id) => id !== senderId);
       if (
+        await manager.exists(User, {
+          where: { Id: In(others), deletedAt: Not(IsNull()) },
+        })
+      ) {
+        throw new ChatRuleError('This person deleted their account.');
+      }
+      if (
         others.length > 0 &&
         (await manager.exists(Block, {
           where: { blockerId: senderId, blockedId: In(others) },

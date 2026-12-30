@@ -149,10 +149,7 @@ export class GroupsService {
       if (ids.length === 0 || ids.length > MAX_ADD) {
         throw new ChatRuleError('Choose people who are not in the group yet.');
       }
-      if (
-        (await ctx.manager.count(User, { where: { Id: In(ids) } })) !==
-        ids.length
-      ) {
+      if (!(await this.chats.holdPeople(ctx.manager, ids))) {
         throw new ChatRuleError("Some of those people couldn't be found.");
       }
       if (!(await this.chats.mayAdd(userId, ids, ctx.manager))) {

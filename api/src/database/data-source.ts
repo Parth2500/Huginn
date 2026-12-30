@@ -37,6 +37,7 @@ import { Device } from '../encryption/device.entity';
 import { KeyPackage } from '../encryption/key-package.entity';
 import { Reactions1798300000000 } from './migrations/1798300000000-Reactions';
 import { GroupInvites1798400000000 } from './migrations/1798400000000-GroupInvites';
+import { AccountDeletion1798600000000 } from './migrations/1798600000000-AccountDeletion';
 import { DeviceToken } from '../notifications/device-token.entity';
 import { PushSubscription } from '../notifications/push-subscription.entity';
 
@@ -91,6 +92,7 @@ export const dataSourceOptions: DataSourceOptions = {
     Reactions1798300000000,
     GroupInvites1798400000000,
     QuietHours1798500000000,
+    AccountDeletion1798600000000,
   ],
   // gen_random_uuid() is built into Postgres 13+, so no extension is needed for UUID keys.
   uuidExtension: 'pgcrypto',
