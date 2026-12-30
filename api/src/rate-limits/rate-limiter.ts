@@ -40,6 +40,12 @@ const LIMITS = {
     every: 3 * MINUTE,
     message: "You've started a lot of new chats.",
   },
+  /** Joining by invite link: each join posts a line to everyone, and leaving makes room for another. */
+  join: {
+    burst: 20,
+    every: MINUTE,
+    message: "You've joined a lot of groups.",
+  },
   /** Over the limit, typing is dropped without a word. */
   typing: { burst: 10, every: 1, message: "You're typing too fast." },
   /** Looking people up. Slow enough that copying the whole directory isn't practical. */
