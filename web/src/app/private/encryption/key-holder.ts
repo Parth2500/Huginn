@@ -8,6 +8,9 @@ export interface Keys {
   fresh: boolean;
   keyPackages(count: number): Promise<Uint8Array[]>;
   create(group: string, packages: { device: DeviceRef; bytes: Uint8Array }[], deliver: Deliver): Promise<void>;
+  add(group: string, packages: { device: DeviceRef; bytes: Uint8Array }[], deliver: Deliver): Promise<void>;
+  remove(group: string, devices: DeviceRef[], deliver: Deliver): Promise<void>;
+  wipe(group: string): Promise<void>;
   join(group: string, welcome: Uint8Array): Promise<boolean>;
   rejoin(group: string, groupInfo: Uint8Array, deliver: Deliver): Promise<void>;
   epoch(group: string): Promise<number | null>;
@@ -191,6 +194,9 @@ export class KeyHolder {
       fresh,
       keyPackages: (count) => call('keyPackages', [count]),
       create: (group, packages, deliver) => call('create', [group, packages], deliver),
+      add: (group, packages, deliver) => call('add', [group, packages], deliver),
+      remove: (group, devices, deliver) => call('remove', [group, devices], deliver),
+      wipe: (group) => call('wipe', [group]),
       join: (group, welcome) => call('join', [group, welcome]),
       rejoin: (group, info, deliver) => call('rejoin', [group, info], deliver),
       epoch: (group) => call('epoch', [group]),

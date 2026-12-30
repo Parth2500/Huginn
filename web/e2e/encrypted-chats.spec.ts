@@ -1,5 +1,5 @@
 import { Browser, Page, expect, test } from '@playwright/test';
-import { Account, DESKTOP, Person, ask, bubble, chatRow, composer, join, openApp, openChatWith, reload, requestsRow, say, sendTo, sent } from './helpers';
+import { Account, DESKTOP, PASSWORD, Person, ask, bubble, chatRow, composer, join, openApp, openChatWith, register, reload, requestsRow, say, sendTo, sent } from './helpers';
 
 /**
  * Encrypted one-to-one chats and Notes to self, with real keys in real browsers. The switch is off
@@ -183,4 +183,86 @@ test('someone without keys can still be written to, and the chat says it is plai
   await expect(a.page.getByText('Not encrypted')).toBeVisible();
   await sent(a.page, 'can anyone read this?');
   expect((await onServer(a.page))[0].text).toBe('can anyone read this?');
+});
+
+const members = (page: Page) => page.getByRole('dialog', { name: 'Group info' });
+const pick = async (page: Page, who: Account) => {
+  await page.getByRole('combobox', { name: 'Members' }).fill(who.username);
+  await page.getByRole('option', { name: new RegExp(who.username) }).click();
+};
+const inGroup = (page: Page, title: string) => page.locator('.room-list .row .room', { hasText: title }).click();
+
+test('a group: people join and leave, and only those in it can read', async ({ browser }) => {
+  test.slow(); // four browsers with keys of their own
+  const people = await Promise.all(['ann', 'ben', 'cat', 'dan'].map((name) => newcomer(browser, name)));
+  const [ann, ben, cat, dan] = people;
+  for (const { page } of [ben, cat, dan]) {
+    await ask(page.request, 'settings.update', { groupAddPolicy: 'everyone' });
+  }
+  await ann.page.getByRole('button', { name: 'New group', exact: true }).click();
+  await pick(ann.page, ben);
+  await pick(ann.page, cat);
+  await ann.page.getByRole('button', { name: 'Next', exact: true }).click();
+  await ann.page.getByLabel('Group name').fill('Crew');
+  await ann.page.getByRole('button', { name: 'Create group' }).click();
+  await say(ann.page, 'Crew', 'hello crew');
+  for (const { page } of [ben, cat]) {
+    await inGroup(page, 'Crew');
+    await expect(bubble(page, 'hello crew')).toBeVisible();
+  }
+  await say(ben.page, 'Crew', 'ben is here');
+  await expect(bubble(cat.page, 'ben is here')).toBeVisible();
+  expect((await onServer(ann.page)).map((m) => m.text)).toEqual([null, null]);
+  await expect(ann.page.getByText('Not encrypted')).toHaveCount(0);
+
+  // Dan joins while his browser is closed, and still reads what comes after.
+  await dan.page.goto('about:blank');
+  await ann.page.getByRole('button', { name: 'Group info for Crew' }).click();
+  await members(ann.page).getByRole('button', { name: 'Add members' }).click();
+  await members(ann.page).getByRole('combobox', { name: 'People to add' }).fill(dan.username);
+  await ann.page.getByRole('option', { name: new RegExp(dan.username) }).click();
+  await members(ann.page).getByRole('button', { name: 'Add 1 person' }).click();
+  await expect(ann.page.locator('.system-line', { hasText: `You added ${dan.username}` })).toBeVisible();
+  await ann.page.getByRole('button', { name: 'Close group info' }).click();
+  await say(cat.page, 'Crew', 'welcome dan');
+  await dan.page.goto('/private/dashboard');
+  await inGroup(dan.page, 'Crew');
+  await expect(bubble(dan.page, 'welcome dan')).toBeVisible();
+  await say(dan.page, 'Crew', 'thanks');
+  for (const { page } of [ann, ben, cat]) {
+    await expect(bubble(page, 'thanks')).toBeVisible();
+    await expect(unreadable(page)).toHaveCount(0);
+  }
+
+  // Ben leaves. The next message is made without him, and everyone else goes on.
+  const { chats } = await ask(ben.page.request, 'chats.list', {});
+  const id = chats[0].members.find((m: { username: string }) => m.username === ben.username).Id;
+  expect(await ask(ben.page.request, 'group.leave', { chatId: chats[0].id })).toMatchObject({ ok: true });
+  await expect(ben.page.getByText('You left this group.')).toBeVisible();
+  await say(dan.page, 'Crew', 'without ben');
+  await say(ann.page, 'Crew', 'and on we go');
+  for (const { page } of [ann, cat, dan]) {
+    await expect(bubble(page, 'without ben')).toBeVisible();
+    await expect(bubble(page, 'and on we go')).toBeVisible();
+  }
+  await expect(bubble(ben.page, 'without ben')).toHaveCount(0);
+
+  // He comes back, and reads what comes after that.
+  expect(await ask(ann.page.request, 'group.add', { chatId: chats[0].id, userIds: [id] })).toMatchObject({ ok: true });
+  await say(ann.page, 'Crew', 'ben is back');
+  await expect(bubble(ben.page, 'ben is back')).toBeVisible();
+
+  // Eve signed up a moment ago, for the invite link: her browser gets its keys on the way in.
+  const invited = await ann.page.request.post(`/api/chats/${chats[0].id}/invites`, { data: {} });
+  const { username } = await register(browser, 'eve');
+  const context = await browser.newContext(DESKTOP);
+  await context.request.post('/api/auth/login', { data: { email: `${username}@e2e.test`, password: PASSWORD } });
+  const eve = await context.newPage();
+  await eve.goto(`/join/${(await invited.json()).code}`);
+  await eve.getByRole('button', { name: 'Join group' }).click();
+  await expect(eve.locator('.system-line', { hasText: 'You joined with an invite link' })).toBeVisible();
+  await say(ann.page, 'Crew', 'hello eve');
+  await expect(bubble(eve, 'hello eve')).toBeVisible();
+  await say(eve, 'Crew', 'hello all');
+  await expect(bubble(dan.page, 'hello all')).toBeVisible();
 });

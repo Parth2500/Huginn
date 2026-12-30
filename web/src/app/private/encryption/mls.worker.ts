@@ -42,6 +42,12 @@ function call(id: number, method: string, args: unknown[]): Promise<unknown> {
       return client.keyPackages(args[0] as number);
     case 'create':
       return client.create(group, second, deliver);
+    case 'add':
+      return client.add(group, second, deliver);
+    case 'remove':
+      return client.remove(group, second, deliver);
+    case 'wipe':
+      return client.wipe(group);
     case 'join':
       return client.join(group, second);
     case 'rejoin':

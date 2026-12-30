@@ -1,13 +1,16 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
-import { isUnreachable } from 'src/app/core/auth.service';
+import { AuthService, isUnreachable } from 'src/app/core/auth.service';
 import { GroupInvite, InviteExpiry, InvitePreview, JoinRequest } from 'src/app/models/chat.interface';
+import { Encryption } from '../encryption/encryption.service';
 
 /** Invite links (product-spec.md §4.9), over REST: the join page has no socket. */
 @Injectable({ providedIn: 'root' })
 export class InvitesService {
   private readonly http = inject(HttpClient);
+  private readonly auth = inject(AuthService);
+  private readonly encryption = inject(Encryption);
 
   /** For the group's admins: the links that work, and the people waiting. */
   list(chatId: number) {
@@ -34,8 +37,22 @@ export class InvitesService {
     return firstValueFrom(this.http.get<InvitePreview>(`api/invites/${encodeURIComponent(code)}`));
   }
 
-  join(code: string) {
-    return firstValueFrom(this.http.post<InvitePreview>(`api/invites/${encodeURIComponent(code)}/join`, {}));
+  async join(code: string): Promise<InvitePreview> {
+    const join = () =>
+      firstValueFrom(this.http.post<InvitePreview>(`api/invites/${encodeURIComponent(code)}/join`, {}));
+    try {
+      return await join();
+    } catch (error) {
+      // An encrypted group, and someone so new that none of their devices has keys yet: this one can.
+      const me = this.auth.me()?.Id;
+      if ((error as HttpErrorResponse).error?.code !== 'keys' || !me) {
+        throw error;
+      }
+      if (!(await this.encryption.introduce(me).catch(() => false))) {
+        throw error;
+      }
+      return join();
+    }
   }
 }
 
