@@ -24,6 +24,8 @@ export type SystemEvent = {
   | { type: 'group.photo' }
   | { type: 'group.setting'; setting: 'editInfo' | 'addMember' | 'send'; value: GroupPolicy }
   | { type: 'group.added'; userIds: number[] }
+  /** Came in through an invite link. */
+  | { type: 'group.joined' }
   | { type: 'group.removed'; userId: number }
   | { type: 'group.role'; userId: number; role: MemberRole }
   | { type: 'group.left' }
@@ -166,6 +168,36 @@ export interface Chat {
   /** How far every other member has received and read: the ticks on your messages. */
   receipts: Receipts;
   policies: { editInfo: GroupPolicy; addMember: GroupPolicy; send: GroupPolicy };
+  /** People waiting to join by invite link, if you may let them in. Missing in older copies. */
+  joinRequests?: number;
+}
+
+/** How long an invite link works; null is until it's revoked. */
+export type InviteExpiry = '1d' | '7d' | '30d';
+
+/** A group's invite link, for its admins (product-spec.md §4.9). */
+export interface GroupInvite {
+  id: number;
+  code: string;
+  createdAt: string;
+  expiresAt: string | null;
+  needsApproval: boolean;
+  joins: number;
+}
+
+export interface JoinRequest {
+  user: IUser;
+  createdAt: string;
+}
+
+/** What an invite link leads to, and where you stand. */
+export interface InvitePreview {
+  chatId: number;
+  title: string;
+  avatarUrl: string | null;
+  memberCount: number;
+  needsApproval: boolean;
+  state: 'open' | 'waiting' | 'declined' | 'member' | 'full';
 }
 
 /** A direct chat (or your Notes to self) that doesn't exist yet: the first message creates it. */

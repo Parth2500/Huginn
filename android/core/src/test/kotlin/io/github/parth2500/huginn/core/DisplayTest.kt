@@ -121,6 +121,10 @@ class DisplayTest {
             systemText(SystemEvent("group.added", actorId = 7, userIds = listOf(1)), meId = 1, members = members),
         )
         assertEquals(
+            "Priya Nair joined with an invite link",
+            systemText(SystemEvent("group.joined", actorId = 7), meId = 1, members = members),
+        )
+        assertEquals(
             "Sam changed who can send messages to Only admins",
             systemText(
                 SystemEvent("group.setting", actorId = 9, names = mapOf("9" to "Sam"), setting = "send", value = "admins"),
