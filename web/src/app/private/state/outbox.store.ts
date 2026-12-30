@@ -76,7 +76,11 @@ export class OutboxStore {
     }
   }
 
+  /** Acknowledged, or arrived as an update; whichever is second finds nothing to do. */
   remove(clientMessageId: string) {
+    if (!this.entries().some((e) => e.clientMessageId === clientMessageId)) {
+      return;
+    }
     this.entries.update((list) => list.filter((e) => e.clientMessageId !== clientMessageId));
     this.stalled.update((set) => {
       const copy = new Set(set);

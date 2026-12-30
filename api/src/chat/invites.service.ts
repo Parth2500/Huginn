@@ -254,6 +254,7 @@ export class InvitesService {
       .filter((m) => m.role !== 'member')
       .map((m) => m.userId);
     return {
+      chatId,
       updates: await this.updates.append(
         manager,
         await this.chats.announceNew(manager, chatId, admins),

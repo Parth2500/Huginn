@@ -107,10 +107,29 @@ test('a draft waits in its chat, through a reload, until it is sent', async ({ b
   await expect(composer(me.page, friend)).toHaveValue('half a thought');
   await composer(me.page, friend).press('Enter');
   await expect(bubble(friend.page, 'half a thought')).toBeVisible();
-  await draftsSaved(me.page);
-  await reload(me.page);
+  await reload(me.page); // at once: the sent text mustn't come back as a draft
   await expect(chatRow(me.page, friend)).toContainText('You: half a thought');
   await expect(chatRow(me.page, friend)).not.toContainText('Draft');
+});
+
+test('a sent message never shows twice', async ({ browser }) => {
+  const me = await join(browser, 'lin');
+  const friend = await join(browser, 'moe', DESKTOP);
+  await befriend(me, friend);
+  // Looks after every change of the page: the second copy used to be there for a moment only.
+  await me.page.evaluate(() => {
+    const w = window as unknown as { most: number };
+    w.most = 0;
+    new MutationObserver(() => {
+      const shown = [...document.querySelectorAll('.bubble')].filter((b) => b.textContent?.includes('only once')).length;
+      w.most = Math.max(w.most, shown);
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  for (let i = 0; i < 5; i++) {
+    await say(me.page, friend.username, `only once ${i}`);
+  }
+  await expect(bubble(friend.page, 'only once 4')).toBeVisible();
+  expect(await me.page.evaluate(() => (window as unknown as { most: number }).most)).toBe(5);
 });
 
 test('formatting and links show as such, and markup stays text', async ({ browser }) => {

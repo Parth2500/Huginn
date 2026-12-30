@@ -62,6 +62,7 @@ describe('ChatsStore', () => {
             putChats: async () => undefined,
             replaceChats: async () => undefined,
             setRequestsSeen: async () => undefined,
+            setChatsNext: async () => undefined,
           },
         },
       ],
@@ -96,6 +97,22 @@ describe('ChatsStore', () => {
     store.applyState(10, me, 0);
     expect(store.mainChats().map((c) => c.id)).toEqual([10, 9]);
     expect(store.requestChats()).toEqual([]);
+  });
+
+  it('takes a message deleted before you read it off the unread count', () => {
+    store.applyChanged({ ...message(4, '2026-10-20T09:00:00Z'), deleted: true, text: null });
+    expect(store.get(9)?.unreadCount).toBe(1);
+    expect(store.get(9)?.lastMessage?.id).toBe(5);
+    store.applyState(9, { ...me, lastReadMessageId: 5 }, 0);
+    store.applyMessage(message(6, '2026-10-21T09:00:00Z'), true);
+    store.applyChanged({ ...message(5, '2026-10-20T10:00:00Z'), deleted: true, text: null });
+    expect(store.get(9)?.unreadCount).toBe(1);
+  });
+
+  it('reads the chat when you write in it from another device', () => {
+    store.applyMessage(message(6, '2026-10-21T09:00:00Z'), 'own');
+    expect(store.get(9)?.unreadCount).toBe(0);
+    expect(store.get(9)?.me.lastReadMessageId).toBe(6);
   });
 
   it('counts requests from the server until they are all on the device', () => {

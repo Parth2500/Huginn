@@ -111,7 +111,7 @@ export async function say(page: Page, title: string, text: string) {
   await sent(page, text);
 }
 
-/** Stored by the server, not just waiting in the outbox. For a moment a message can show as both. */
+/** Stored by the server, not just waiting in the outbox. */
 export async function sent(page: Page, text: string) {
   await expect(page.locator('.msg:not(.pending) .bubble', { hasText: text })).toBeVisible();
   await expect(page.locator('.msg.pending')).toHaveCount(0);
@@ -124,7 +124,7 @@ export async function openChatWith(page: Page, to: Account) {
   await page.getByRole('option', { name: new RegExp(to.username) }).first().click();
 }
 
-export const bubble = (page: Page, text: string) => page.locator('.bubble', { hasText: text });
+export const bubble = (page: Page, text: string | RegExp) => page.locator('.bubble', { hasText: text });
 
 /** The row above the chat list. */
 export const requestsRow = (page: Page) => page.getByRole('button', { name: /^Message requests, / });
