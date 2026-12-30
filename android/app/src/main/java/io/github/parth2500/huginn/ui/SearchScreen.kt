@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import com.yogesharc.thinkingorbs.Orb
 import com.yogesharc.thinkingorbs.OrbState
 import io.github.parth2500.huginn.R
+import io.github.parth2500.huginn.core.handle
 import io.github.parth2500.huginn.core.AuthClient
 import io.github.parth2500.huginn.core.Chat
 import io.github.parth2500.huginn.core.ChatStore
@@ -139,7 +140,7 @@ private fun Results(
     val mine = remember(all) { visibleChats(all) + visibleChats(all, archived = true) }
     fun partner(chat: Chat) = chat.members.find { it.id != meId }.takeIf { chat.kind == "direct" }
     val contacts = mine.filter {
-        it.kind != "group" && (chatTitle(it, meId).contains(term, true) || partner(it)?.username.orEmpty().contains(term, true))
+        it.kind != "group" && (chatTitle(it, meId).contains(term, true) || handle(partner(it)).orEmpty().contains(term, true))
     }
     val groups = mine.filter { it.kind == "group" && chatTitle(it, meId).contains(term, true) }
     // Someone whose chat is already listed above isn't listed twice.
@@ -163,7 +164,7 @@ private fun Results(
             val who = partner(chat)
             WatchPresence(engine, listOfNotNull(who?.id))
             Result(
-                chatTitle(chat, meId), who?.username?.let { "@$it" }, who?.id ?: chat.id,
+                chatTitle(chat, meId), handle(who), who?.id ?: chat.id,
                 who?.let { pictureUrl(session.server, it.id, it.avatarUrl) }, who != null && who.id in online,
                 notes = chat.kind == "self",
             ) { onOpen(chat.id) }

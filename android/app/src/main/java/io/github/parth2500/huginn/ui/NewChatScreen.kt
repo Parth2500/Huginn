@@ -46,6 +46,8 @@ import com.yogesharc.thinkingorbs.Orb
 import com.yogesharc.thinkingorbs.OrbState
 import io.github.parth2500.huginn.Drafts
 import io.github.parth2500.huginn.R
+import io.github.parth2500.huginn.core.contactChats
+import io.github.parth2500.huginn.core.partnerOf
 import io.github.parth2500.huginn.core.AuthClient
 import io.github.parth2500.huginn.core.ChatStore
 import io.github.parth2500.huginn.core.Session
@@ -126,8 +128,8 @@ fun NewChatScreen(
             )
             val chats by remember { store.chats() }.collectAsState(emptyList())
             // The people you already talk to, for when nothing is typed yet.
-            val contacts = chats.filter { it.kind == "direct" && it.me.status == "active" }
-                .mapNotNull { chat -> chat.members.find { it.id != session.userId }?.let { chat.id to it } }
+            val contacts = contactChats(chats, session.userId).filter { it.me.status == "active" }
+                .mapNotNull { chat -> partnerOf(chat, session.userId)?.let { chat.id to it } }
             val people = found.orEmpty().filter { it.id != session.userId }
             val note = when {
                 query.isBlank() -> "Type any part of a username to see matches."

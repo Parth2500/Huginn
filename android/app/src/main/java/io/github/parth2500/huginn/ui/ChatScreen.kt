@@ -13,6 +13,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
+import io.github.parth2500.huginn.core.partnerOf
 import io.github.parth2500.huginn.core.groupFallbackUrl
 import io.github.parth2500.huginn.core.groupPictureUrl
 import io.github.parth2500.huginn.core.sameRun
@@ -399,7 +400,7 @@ fun ChatScreen(store: ChatStore, engine: SyncEngine, session: Session, chatId: L
                 Entry("Mute notifications", R.drawable.ic_muted, inset = 24.dp) { options = false; muteMenu = true }
             }
             Entry("Clear chat", R.drawable.ic_close, inset = 24.dp) { options = false; clearing = true }
-            if (current.kind == "direct" && current.me.status != "request") {
+            if (partnerOf(current, meId)?.deleted == false && current.me.status != "request") {
                 Entry(if (current.me.blocked) "Unblock" else "Block", R.drawable.ic_close, danger = !current.me.blocked, inset = 24.dp) {
                     options = false
                     val other = current.members.find { it.id != meId }
@@ -547,6 +548,7 @@ private fun Header(
         if (chat == null) return@Row
         val title = chatTitle(chat, meId)
         val partner = chat.members.find { it.id != meId }
+        val gone = partnerOf(chat, meId)?.deleted == true
         Row(
             Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
                 .clickable(enabled = chat.kind != "self", onClickLabel = "Details") { onInfo(chat) }.padding(vertical = 4.dp, horizontal = 4.dp),
@@ -571,17 +573,17 @@ private fun Header(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (typing) {
                         TypingDots(colors.primary)
-                    } else if (chat.kind != "self") {
+                    } else if (chat.kind != "self" && !gone) {
                         val dot = if (here) OnlineGreen else colors.outline
                         Box(Modifier.padding(end = 2.dp).size(8.dp).background(dot, CircleShape))
                     }
-                    status?.let {
+                    status?.takeIf { it.isNotEmpty() }?.let {
                         Text(it, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
         }
-        if (chat.kind != "self") {
+        if (chat.kind != "self" && !gone) {
             IconButton(onClick = onCall) { Icon(painterResource(R.drawable.ic_call), "Call") }
         }
         IconButton(onClick = onOptions) { Icon(painterResource(R.drawable.ic_more), "Chat options") }
