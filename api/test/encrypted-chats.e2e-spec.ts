@@ -392,14 +392,14 @@ describe('encrypted chats', () => {
   });
 
   it('drops the keys of a deleted account, and of chats that go with it', async () => {
-    const [gus, hal] = [await person('mls.gus'), await person('mls.hal')];
-    const notes = await create(gus, gus, {
+    const [zed, yan] = [await person('mls.zed'), await person('mls.yan')];
+    const notes = await create(zed, zed, {
       deviceIds: [],
       welcome: undefined,
     });
-    const { chat } = await create(gus, hal);
-    await send(gus, chat.id, { ciphertext: bytes(), epoch: 1 });
-    const deleted = await api(t.base, gus.cookie, '/account/delete', {
+    const { chat } = await create(zed, yan);
+    await send(zed, chat.id, { ciphertext: bytes(), epoch: 1 });
+    const deleted = await api(t.base, zed.cookie, '/account/delete', {
       method: 'POST',
       body: JSON.stringify({ password: 'Secret#123' }),
     });
@@ -408,11 +408,11 @@ describe('encrypted chats', () => {
       t.app
         .get(DataSource)
         .query(`SELECT 1 FROM ${table} WHERE "${column}" = ANY($1)`, [ids]);
-    // Hal never accepted, so that chat goes too.
+    // Yan never accepted, so that chat goes too.
     const chats = [notes.chat.id, chat.id];
     expect(await left('mls_group', 'chatId', chats)).toEqual([]);
     expect(await left('mls_welcome', 'chatId', chats)).toEqual([]);
-    expect(await left('device', 'id', [una.deviceId])).toEqual([]);
+    expect(await left('device', 'id', [zed.deviceId])).toEqual([]);
   });
 
   it('tells a phone to decrypt the preview itself, over a connection nobody notices', async () => {
