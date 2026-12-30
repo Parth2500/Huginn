@@ -29,6 +29,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -44,6 +45,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TimeInput
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.TimePickerLayoutType
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
@@ -62,6 +67,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -75,6 +81,7 @@ import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import io.github.parth2500.huginn.core.Privacy
+import io.github.parth2500.huginn.core.Refused
 import io.github.parth2500.huginn.core.SyncEngine
 import io.github.parth2500.huginn.core.dndEnd
 import io.github.parth2500.huginn.core.dndText
@@ -86,8 +93,11 @@ import io.github.parth2500.huginn.core.chatTitle
 import io.github.parth2500.huginn.core.groupFallbackUrl
 import io.github.parth2500.huginn.core.groupPictureUrl
 import io.github.parth2500.huginn.core.pictureUrl
+import io.github.parth2500.huginn.core.quietTime
+import io.github.parth2500.huginn.core.quietZoneElsewhere
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.TextStyle
@@ -272,6 +282,8 @@ internal fun NotificationsPage(engine: SyncEngine, onBack: () -> Unit, onSystem:
     val settings by engine.settings.collectAsState()
     var quiet by remember { mutableStateOf(false) }
     var groups by remember { mutableStateOf(false) }
+    /** The quiet hours time being chosen: `quietStart` or `quietEnd`. */
+    var choosing by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { engine.loadSettings().onFailure { toast(context, "Couldn't load your notification settings.") } }
     val known = settings != null
     val now = settings ?: Privacy()
@@ -279,7 +291,7 @@ internal fun NotificationsPage(engine: SyncEngine, onBack: () -> Unit, onSystem:
         scope.launch { engine.changeSetting(key, on).onFailure { toast(context, NotSaved) } }
     }
     fun save(key: String, value: String?) {
-        scope.launch { engine.changeSetting(key, value).onFailure { toast(context, NotSaved) } }
+        scope.launch { engine.changeSetting(key, value).onFailure { toast(context, (it as? Refused)?.message ?: NotSaved) } }
     }
     val dnd = dndText(now.dndUntil)
     Page("Notifications", onBack) {
@@ -292,11 +304,18 @@ internal fun NotificationsPage(engine: SyncEngine, onBack: () -> Unit, onSystem:
             Heading("All your devices")
             Panel {
                 ValueRow("Do not disturb", value = if (known) dnd ?: "Off" else null) { if (known) quiet = true }
-                SwitchRow("Quiet hours", "Every day, ${now.quietStart} to ${now.quietEnd}. Change the times on the web.", now.quietHours, known) { on ->
+                SwitchRow("Quiet hours", "Do not disturb at the same time every day.", now.quietHours, known) { on ->
                     scope.launch {
                         // The times are on this phone's clock, which the server has to know first.
                         val zone = if (on) engine.changeSetting("quietZone", ZoneId.systemDefault().id) else Result.success(now)
                         zone.mapCatching { engine.changeSetting("quietHours", on).getOrThrow() }.onFailure { toast(context, NotSaved) }
+                    }
+                }
+                if (now.quietHours) {
+                    ValueRow("Quiet from", value = quietTime(now.quietStart)) { choosing = "quietStart" }
+                    ValueRow("Quiet until", value = quietTime(now.quietEnd)) { choosing = "quietEnd" }
+                    quietZoneElsewhere(now)?.let {
+                        ValueRow("Use this phone's time zone", "These times are in $it.", null) { save("quietZone", ZoneId.systemDefault().id) }
                     }
                 }
                 ValueRow(
@@ -315,11 +334,41 @@ internal fun NotificationsPage(engine: SyncEngine, onBack: () -> Unit, onSystem:
             Entry(label, null) { quiet = false; save("dndUntil", dndEnd(choice)) }
         }
     }
+    choosing?.let { key ->
+        val start = key == "quietStart"
+        TimeDialog(if (start) "Quiet from" else "Quiet until", if (start) now.quietStart else now.quietEnd, { choosing = null }) {
+            choosing = null
+            save(key, it)
+        }
+    }
     if (groups) Tray({ groups = false }) {
         listOf("all" to "All messages", "mentions" to "Only replies to you").forEach { (mode, label) ->
             Entry(label, null, if (now.groupNotifyMode == mode) "✓" else null) { groups = false; save("groupNotifyMode", mode) }
         }
     }
+}
+
+/** Chooses a time of day, "HH:MM" in and out. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TimeDialog(title: String, time: String, onDismiss: () -> Unit, onChosen: (String) -> Unit) {
+    val shown = runCatching { LocalTime.parse(time) }.getOrDefault(LocalTime.MIDNIGHT)
+    val state = rememberTimePickerState(shown.hour, shown.minute, is24Hour = false) // as every time in the app
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        // The clock doesn't fit with the phone on its side, so there you type the time.
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (LocalConfiguration.current.screenHeightDp < 520) TimeInput(state)
+                else TimePicker(state, layoutType = TimePickerLayoutType.Vertical)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onChosen("%02d:%02d".format(Locale.ROOT, state.hour, state.minute)) }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 /** docs/mockups/pages/Attach.html. Nothing is sent yet; photos and files arrive in Phase 3. */
