@@ -45,7 +45,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TimeInput
 import androidx.compose.material3.TimePicker
+import androidx.compose.material3.TimePickerLayoutType
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -65,6 +67,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -354,8 +357,13 @@ private fun TimeDialog(title: String, time: String, onDismiss: () -> Unit, onCho
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
-        // Scrolls where the clock doesn't fit, as with the phone on its side.
-        text = { Column(Modifier.verticalScroll(rememberScrollState())) { TimePicker(state) } },
+        // The clock doesn't fit with the phone on its side, so there you type the time.
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (LocalConfiguration.current.screenHeightDp < 520) TimeInput(state)
+                else TimePicker(state, layoutType = TimePickerLayoutType.Vertical)
+            }
+        },
         confirmButton = {
             TextButton(onClick = { onChosen("%02d:%02d".format(Locale.ROOT, state.hour, state.minute)) }) { Text("Save") }
         },
