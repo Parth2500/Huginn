@@ -17,6 +17,7 @@ import {
 } from '@nestjs/common';
 import { BaseExceptionFilter } from '@nestjs/core';
 import type { RequestModel } from 'src/middleware/auth.middleware';
+import { RateLimited } from 'src/rate-limits/rate-limit.guard';
 import { ChatRuleError } from './chats.service';
 import { InviteGoneError, InvitesService } from './invites.service';
 
@@ -100,6 +101,7 @@ export class InvitesController {
 
   @Post('join')
   @HttpCode(200)
+  @RateLimited('join')
   join(@Param('code') code: string, @Req() req: RequestModel) {
     return this.invites.join(req.user.Id, code);
   }

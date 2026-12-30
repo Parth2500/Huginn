@@ -327,13 +327,16 @@ Each of your messages shows one state:
 - Every member's copy becomes read-only with "This group was deleted by Maya", and its history
   is removed from the server.
 
-### 4.9 Invite links (built on the server and web, 2026-12-30)
+### 4.9 Invite links (built, 2026-12-30)
 
 - Admins can create a link that anyone signed in can use to join, and can revoke it, set it to
   expire, or require approval. The link shows a preview card: name, photo and member count.
 - A link works for 1, 7 or 30 days, or until it's revoked. A group has up to 10 at a time, and
   each shows how many people joined with it.
 - Signed out, the link leads to sign-in (or a new account) and then back to the card.
+- **In the Android app** a link to your own server opens as a card over the chats, when tapped in a
+  message or handed over by "Open in the Huginn app" on the link's web page. Opening it never joins
+  by itself. Android can't open the https links directly: every server has its own address.
 - **Approval:** the people waiting are listed in Group info, and the chat shows admins
   "2 people want to join". Someone turned down can't ask again with the same link.
   Someone waiting can still join at once with a link that needs no approval.

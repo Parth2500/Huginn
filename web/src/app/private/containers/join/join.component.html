@@ -38,6 +38,9 @@
         }
         {{ g.needsApproval ? 'Ask to join' : 'Join group' }}
       </button>
+      @if (app(); as link) {
+        <a class="btn btn-secondary btn-block" [href]="link">Open in the Huginn app</a>
+      }
       <a class="btn btn-quiet btn-block" [routerLink]="['/private/dashboard']">Not now</a>
     }
     <p class="who">Signed in as &#64;{{ me()?.username }}</p>

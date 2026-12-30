@@ -390,6 +390,9 @@ Delete message?
   Group info at the list.
 - The link's own page shows the group's photo, name and member count, then **Join group** or
   **Ask to join**.
+- On Android, *Invite links* in Group info ("2 waiting" beside it) opens a page of its own, with the
+  form in a bottom tray. A link opens as a tray too, with the same card.
+- On an Android phone the link's page and the sign-in before it offer **Open in the Huginn app**.
 
 ### 4.6 Leave group (owner)
 

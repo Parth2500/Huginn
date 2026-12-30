@@ -250,6 +250,36 @@ class AuthClient(private val http: OkHttpClient) {
         }
     }
 
+    /** A group's working links and the people asking to join; for its admins. */
+    suspend fun invites(session: Session, chatId: Long): Result<GroupInvites> = read(session, "api/chats/$chatId/invites")
+
+    /** [expiresIn] is `1d`, `7d`, `30d`, or null for no end date. */
+    suspend fun createInvite(session: Session, chatId: Long, expiresIn: String?, needsApproval: Boolean): Result<GroupInvite> =
+        read(session, "api/chats/$chatId/invites") { post(json { put("expiresIn", expiresIn); put("needsApproval", needsApproval) }) }
+
+    /** Returns why not, or null. */
+    suspend fun revokeInvite(session: Session, chatId: Long, inviteId: Long): String? =
+        change(session, "api/chats/$chatId/invites/$inviteId") { delete() }
+
+    /** Lets in someone who asked to join, or turns them down. Returns why not, or null. */
+    suspend fun answerJoinRequest(session: Session, chatId: Long, userId: Long, letIn: Boolean): String? =
+        change(session, "api/chats/$chatId/join-requests/$userId") { if (letIn) post("".toRequestBody()) else delete() }
+
+    /** What an invite link leads to. */
+    suspend fun invitePreview(session: Session, code: String): Result<InvitePreview> = read(session, "api/invites/$code")
+
+    /** Joins, or asks to when an admin has to approve. */
+    suspend fun joinByInvite(session: Session, code: String): Result<InvitePreview> =
+        read(session, "api/invites/$code/join") { post("".toRequestBody()) }
+
+    /** One answer read as [T], or a failure whose message can be shown: [Refused] when asking again won't help. */
+    private suspend inline fun <reified T> read(session: Session, path: String, noinline build: Request.Builder.() -> Unit = {}): Result<T> {
+        val answer = ask(url(session, path), session.cookie, build) ?: return Result.failure(Exception(OFFLINE))
+        if (!answer.ok) return Result.failure(if (answer.code < 500) Refused(refusal(answer)) else Exception(refusal(answer)))
+        return runCatching { HuginnJson.decodeFromString<T>(answer.body) }
+            .recoverCatching { throw Exception("The server's answer couldn't be read. Try again.") }
+    }
+
     /** Null when it couldn't be loaded. */
     suspend fun profile(session: Session, userId: Long): Profile? = withContext(Dispatchers.IO) {
         val url = session.server.toHttpUrlOrNull()?.resolve("api/users/$userId/profile") ?: return@withContext null
