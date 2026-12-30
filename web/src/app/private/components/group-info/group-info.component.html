@@ -35,6 +35,10 @@
     <p>{{ chat().description }}</p>
   }
 
+  @if (isAdmin()) {
+    <app-group-invites [chat]="chat()" [review]="review()" (said)="outcome.set($event)" (ask)="ask($event)" />
+  }
+
   @if (active()) {
     <section aria-labelledby="members-title">
       <h3 id="members-title" tabindex="-1">Members ({{ chat().members.length }})</h3>

@@ -5,6 +5,7 @@ export type GroupAction =
   | 'send'
   | 'editInfo'
   | 'addMember'
+  | 'invite'
   | 'removeMember'
   | 'setRole'
   | 'settings'
@@ -34,6 +35,8 @@ export function can(
       return admin || group.editInfoPolicy === 'all';
     case 'addMember':
       return admin || group.addMemberPolicy === 'all';
+    case 'invite':
+      return admin;
     case 'removeMember':
       return admin && target === 'member';
     default:

@@ -115,6 +115,8 @@ export function systemText(event: SystemEvent | null, me: IUser, members: IUser[
     }
     case 'group.added':
       return `${actor} added ${event.userIds.map(object).join(', ')}`;
+    case 'group.joined':
+      return `${actor} joined with an invite link`;
     case 'group.removed':
       return `${actor} removed ${object(event.userId)}`;
     case 'group.role': {

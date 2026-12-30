@@ -25,6 +25,8 @@ export type SystemEvent = {
       value: GroupPolicy;
     }
   | { type: 'group.added'; userIds: number[] }
+  /** Came in through an invite link. */
+  | { type: 'group.joined' }
   | { type: 'group.removed'; userId: number }
   | { type: 'group.role'; userId: number; role: MemberRole }
   | { type: 'group.left' }
@@ -115,6 +117,37 @@ export interface ChatSummary {
     addMember: GroupPolicy;
     send: GroupPolicy;
   };
+  /** People waiting to join by invite link; 0 for anyone who can't let them in. */
+  joinRequests: number;
+}
+
+/** How long an invite link works; null is until it's revoked. */
+export type InviteExpiry = '1d' | '7d' | '30d';
+
+/** A group's invite link, for its admins. The link is `/join/<code>` on the web app. */
+export interface GroupInviteDto {
+  id: number;
+  code: string;
+  createdAt: Date;
+  expiresAt: Date | null;
+  needsApproval: boolean;
+  joins: number;
+}
+
+export interface JoinRequestDto {
+  user: IPublicUser;
+  createdAt: Date;
+}
+
+/** What someone with an invite link sees before joining, and where they stand. */
+export interface InvitePreview {
+  chatId: number;
+  title: string;
+  avatarUrl: string | null;
+  memberCount: number;
+  /** An admin has to let this person in. */
+  needsApproval: boolean;
+  state: 'open' | 'waiting' | 'declined' | 'member' | 'full';
 }
 
 /**

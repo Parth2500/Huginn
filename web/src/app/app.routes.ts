@@ -1,5 +1,5 @@
 import { Routes } from '@angular/router';
-import { authGuard } from './guards/auth.guard';
+import { authGuard, joinGuard } from './guards/auth.guard';
 
 export const routes: Routes = [
   { path: '', redirectTo: 'public', pathMatch: 'full' },
@@ -11,6 +11,12 @@ export const routes: Routes = [
     path: 'private',
     canActivate: [authGuard],
     loadChildren: () => import('./private/private.routes').then((m) => m.PRIVATE_ROUTES),
+  },
+  {
+    path: 'join/:code',
+    canActivate: [joinGuard],
+    title: 'Group invite · Huginn',
+    loadComponent: () => import('./private/containers/join/join.component').then((m) => m.JoinComponent),
   },
   { path: '**', redirectTo: 'public' },
 ];
