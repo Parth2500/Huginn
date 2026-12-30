@@ -3,6 +3,7 @@ import { ChangeDetectorRef, Component, OnInit, inject, ChangeDetectionStrategy }
 import { FormBuilder, FormControl, FormGroup, Validators, FormsModule, ReactiveFormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AuthService } from 'src/app/core/auth.service';
+import { pendingReturn } from 'src/app/core/return-to';
 import { describeAuthError } from '../../services/sign-on.service';
 import { AuthLayoutComponent } from '../../components/auth-layout/auth-layout.component';
 
@@ -74,6 +75,8 @@ export class LoginComponent implements OnInit {
       // Heimdall couldn't be reached, so its own session may still be there.
       this.notice =
         "You're signed out of Huginn. Heimdall may still remember you, so Continue with Heimdall can sign you straight back in.";
+    } else if (pendingReturn()) {
+      this.notice = 'Sign in or create an account to open your group invite.';
     }
     const email = this.route.snapshot.queryParamMap.get('email');
     if (email) {

@@ -327,10 +327,20 @@ Each of your messages shows one state:
 - Every member's copy becomes read-only with "This group was deleted by Maya", and its history
   is removed from the server.
 
-### 4.9 Invite links (Phase 4)
+### 4.9 Invite links (built on the server and web, 2026-12-30)
 
 - Admins can create a link that anyone signed in can use to join, and can revoke it, set it to
   expire, or require approval. The link shows a preview card: name, photo and member count.
+- A link works for 1, 7 or 30 days, or until it's revoked. A group has up to 10 at a time, and
+  each shows how many people joined with it.
+- Signed out, the link leads to sign-in (or a new account) and then back to the card.
+- **Approval:** the people waiting are listed in Group info, and the chat shows admins
+  "2 people want to join". Someone turned down can't ask again with the same link.
+  Someone waiting can still join at once with a link that needs no approval.
+- **Someone an admin removed** always needs approval to come back, whatever the link says.
+  Someone who left can rejoin.
+- Joining posts "Sam joined with an invite link". Like anyone added, they see messages from then on.
+- "Who can add me to groups" doesn't apply: following a link is the person's own choice.
 
 ### 4.10 Size
 
@@ -495,6 +505,13 @@ What people experience. The mechanism is in [architecture.md](architecture.md#7-
 
 - **Reactions:** six quick reactions plus a picker. One reaction per person per message, shown
   under the bubble with counts; click to see who reacted.
+  - Choosing another emoji replaces yours; choosing the same one, or *Remove* in the list, takes it
+    away. A message deleted for everyone loses its reactions.
+  - Any member can react, also where only admins send messages. Message requests have to be accepted
+    first, and system lines can't be reacted to.
+  - In a direct chat with someone who blocked you, your reaction shows only to you. Someone you
+    blocked has to be unblocked before you can react.
+  - Reactions don't notify anyone or count as unread.
 - **Forward:** to up to 5 chats at once. Marked "Forwarded", or "Forwarded many times" after
   5 hops, as WhatsApp does.
 - **Saved messages:** star any message to save it, then find it in *Saved* in the menu.

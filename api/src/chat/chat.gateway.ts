@@ -38,6 +38,7 @@ import { ChatPreferences, ChatRuleError, ChatsService } from './chats.service';
 import { GroupChange, GroupsService } from './groups.service';
 import { MessageContent, MessagesService } from './messages.service';
 import { encryptionEnabled, MlsService } from './mls.service';
+import { ReactionsService } from './reactions.service';
 import {
   mayDisturb,
   Notice,
@@ -122,6 +123,7 @@ export class ChatGateway
     private readonly devices: DeviceSender,
     private readonly groups: GroupsService,
     private readonly calls: CallsService,
+    private readonly reactions: ReactionsService,
     private readonly metrics: MetricsService,
     private readonly mls: MlsService,
     private readonly limiter: RateLimiter,
@@ -969,6 +971,23 @@ export class ChatGateway
       );
       this.publish(updates);
       return { message };
+    });
+  }
+
+  /** Your reaction to a message: one emoji, or `null` to take it away. */
+  @SubscribeMessage('message.react')
+  onMessageReact(
+    socket: Socket,
+    request: { messageId?: unknown; emoji?: unknown },
+  ) {
+    return this.handle(socket, async (user) => {
+      const { updates } = await this.reactions.react(
+        user.Id,
+        Number(request?.messageId),
+        request?.emoji,
+      );
+      this.publish(updates);
+      return {};
     });
   }
 

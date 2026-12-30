@@ -189,7 +189,15 @@ message         id PK (bigint, monotonic per shard), chat_id FK, sender_id FK, s
                 UNIQUE (sender_id, client_message_id)       -- idempotent sends
                 INDEX (chat_id, id DESC)
 
+group_invite    id PK, chat_id FK, code UNIQUE (128 random bits), created_by FK, created_at, expires_at,
+                needs_approval BOOL, revoked_at, joins             -- invite links
+
+group_join_request (chat_id, user_id) PK, invite_id FK, created_at, declined_at
+                -- waiting for an admin; the row goes when they get in
+
 message_hidden  (user_id, message_id) PK                     -- "delete for me"
+
+message_reaction (message_id, user_id) PK, emoji, private BOOL, created_at   -- private: only its author sees it
 
 block           (blocker_id, blocked_id) PK, created_at
 
@@ -254,6 +262,7 @@ Built in 0.4:
 | `chat.read` | `{ chatId, upTo: messageId }`, capped at the chat's newest; also delivers | `{}`, plus `receipt` updates for the senders (1.5) |
 | `message.info` | `{ messageId }`: your own | `{ entries[]: { user, delivered, deliveredAt, read, readAt }, readCount }` (1.4) |
 | `message.edit` | `{ messageId, text }`: your own, within 15 minutes | `{ message }`, plus `message.edited` to every member (1.4) |
+| `message.react` | `{ messageId, emoji }`: one emoji, or `null` to take yours away | `{}`, plus `message.reactions` to every member who can see the message (4, [#26](https://github.com/Parth2500/Huginn/issues/26)) |
 | `chat.delivered` | `{ chatId, upTo: messageId }`, capped likewise | `{}`, plus `receipt` updates (1.5) |
 | `settings.get` / `settings.update` | `{ readReceipts }` for now; the rest with Settings (1.11) | `{ settings }`; your other tabs get a `settings` event |
 | `group.create` | `{ title, description?, memberIds[] }` | `{ chat }` |
@@ -272,6 +281,20 @@ Group management (`group.update`, `group.members.add`/`remove`, `group.role`, `g
 `group.delete`) and blocks go over **REST**, because they're rare, need clear errors, and are
 easy to audit. Their effects reach other people as updates.
 
+**Invite links** are REST too, since the join page has no socket. A broken rule is a 400 and a
+link that is unknown, revoked or expired a 404, always with the same sentence.
+
+| Request | Who | Result |
+|---|---|---|
+| `GET /api/chats/:id/invites` | admins | `{ invites[], requests[] }` |
+| `POST /api/chats/:id/invites` | admins | `{ expiresIn: '1d' \| '7d' \| '30d' \| null, needsApproval }` → the link |
+| `DELETE /api/chats/:id/invites/:inviteId` | admins | revokes it |
+| `POST` / `DELETE /api/chats/:id/join-requests/:userId` | admins | lets someone in / turns them down |
+| `GET /api/invites/:code` | anyone signed in | the preview, with `state`: `open`, `waiting`, `declined`, `member` or `full` |
+| `POST /api/invites/:code/join` | anyone signed in | joins or asks to; the preview again. Safe to repeat |
+
+When the number of people waiting changes, each admin gets `chat.new` with the new `joinRequests`.
+
 ### 4.3 Server → client
 
 - `update { seq, type, data }`: the only push channel for state changes. Built so far:
@@ -280,6 +303,8 @@ easy to audit. Their effects reach other people as updates.
   `system: { type, … }` with no text and worded by each client (built: `group.created`),
   `message.edited` (to every member: the message with its new text and `editedAt`),
   `message.deleted` (to every member: the message again as a tombstone, with `deletedById`)
+  `message.reactions` (`{ chatId, messageId, reactions[]: { emoji, userIds[] } }`, the whole set each
+  time, so a device never has to add them up)
   and `message.hidden` (to your own devices: `{ chatId, messageIds }` deleted for you). Coming
   with their features: `message.edited`, `chat.updated`, `chat.member`, `receipt`,
   `user.updated` and `block`.
@@ -481,7 +506,8 @@ WebAssembly run in a web worker.
   `{ kind, text, replyTo: { id, senderId, excerpt }, entities, linkPreview, media: { key, digest, … } }`.
 - **Edit** is a new application message `{ editOf, text }`. **Delete for everyone** is
   `{ deleteOf }`, and the server also wipes the target's ciphertext. Reactions (Phase 4) follow
-  the same pattern.
+  the same pattern. Until chats are encrypted they are plain rows in `message_reaction`, and an
+  encrypted chat refuses `message.react`, or the server would learn them.
 - **Receipts and typing stay plaintext metadata.** The server needs them to route and store
   watermarks, and they carry no content.
 - **Membership changes** (add, remove, leave) are MLS commits made by an authorised member's
@@ -600,6 +626,7 @@ system line. Someone who leaves or is removed keeps history up to that line
 | Send message | ✓ | ✓ | ✓ unless `send_policy = admins` |
 | Edit info | ✓ | ✓ | if `edit_info_policy = all` |
 | Add members | ✓ | ✓ | if `add_member_policy = all` |
+| Invite links, and who joins by them | ✓ | ✓ | – |
 | Remove member | ✓ | ✓ (not admins or the owner) | – |
 | Promote / demote | ✓ | – | – |
 | Change group settings | ✓ | – | – |

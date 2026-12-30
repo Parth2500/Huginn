@@ -68,6 +68,10 @@ test('two people talk, and the server never sees a word', async ({ browser }) =>
     expect(message.ciphertext).toBeTruthy();
   }
   await expect(a.page.getByText('Not encrypted')).toHaveCount(0);
+  // Reactions can't travel encrypted yet, so they aren't offered.
+  await bubble(a.page, 'and an answer').hover();
+  await expect(a.page.getByRole('button', { name: 'More actions' }).last()).toBeVisible();
+  await expect(a.page.getByRole('button', { name: 'React' })).toHaveCount(0);
 
   // A message can be decrypted only once, so what it said has to be on the device.
   for (const [me, other] of [[a, b], [b, a]] as const) {

@@ -4,6 +4,7 @@ import { Subject } from 'rxjs';
 import { User } from 'src/user/entities/user.entity';
 import { ChatMember, MemberRole } from './entities/chat-member.entity';
 import { Chat } from './entities/chat.entity';
+import { GroupJoinRequest } from './entities/group-join-request.entity';
 import { Message } from './entities/message.entity';
 import { ChatRuleError, ChatsService } from './chats.service';
 import { toMessageDtos } from './chat.mappers';
@@ -14,6 +15,8 @@ import { Addressed, UpdatesService } from './updates.service';
 const MAX_NAME = 60;
 const MAX_DESCRIPTION = 500;
 const MAX_ADD = 100;
+/** product-spec.md §4.10. */
+export const MAX_MEMBERS = 256;
 
 export interface GroupChange {
   chatId: number;
@@ -155,31 +158,7 @@ export class GroupsService {
       if (!(await this.chats.mayAdd(userId, ids, ctx.manager))) {
         throw new ChatRuleError("Some of those people can't be added.");
       }
-      // New (and returning) members see history from here on.
-      const from = ctx.chat.lastMessageId ?? 0;
-      for (const id of ids) {
-        const fresh = {
-          status: 'active' as const,
-          role: 'member' as const,
-          joinedAt: new Date(),
-          joinedAfterMessageId: from,
-          lastReadMessageId: from,
-          lastDeliveredMessageId: from,
-          leftAt: null,
-          leftAfterMessageId: null,
-          hiddenAt: null,
-          archivedAt: null,
-          pinnedAt: null,
-          pinOrder: null,
-          markedUnread: false,
-        };
-        const where = { chatId, userId: id };
-        if (await ctx.manager.exists(ChatMember, { where })) {
-          await ctx.manager.update(ChatMember, where, fresh);
-        } else {
-          await ctx.manager.insert(ChatMember, { ...where, ...fresh });
-        }
-      }
+      await this.admit(ctx.manager, ctx.chat, ctx.members, ids);
       return {
         events: [{ type: 'group.added', actorId: userId, userIds: ids }],
         joined: ids,
@@ -276,6 +255,120 @@ export class GroupsService {
     });
   }
 
+  // ---- Shared with InvitesService ----
+
+  /** Puts people in the group as members, whoever let them in: an admin or an invite link. */
+  async admit(
+    manager: EntityManager,
+    chat: Chat,
+    members: ChatMember[],
+    ids: number[],
+  ) {
+    if (members.length + ids.length > MAX_MEMBERS) {
+      throw new ChatRuleError(`A group can have up to ${MAX_MEMBERS} members.`);
+    }
+    // New (and returning) members see history from here on.
+    const from = chat.lastMessageId ?? 0;
+    for (const id of ids) {
+      const fresh = {
+        status: 'active' as const,
+        role: 'member' as const,
+        joinedAt: new Date(),
+        joinedAfterMessageId: from,
+        lastReadMessageId: from,
+        lastDeliveredMessageId: from,
+        leftAt: null,
+        leftAfterMessageId: null,
+        hiddenAt: null,
+        archivedAt: null,
+        pinnedAt: null,
+        pinOrder: null,
+        markedUnread: false,
+      };
+      const where = { chatId: chat.id, userId: id };
+      if (await manager.exists(ChatMember, { where })) {
+        await manager.update(ChatMember, where, fresh);
+      } else {
+        await manager.insert(ChatMember, { ...where, ...fresh });
+      }
+    }
+    // Whatever they had asked for is settled.
+    await manager.delete(GroupJoinRequest, {
+      chatId: chat.id,
+      userId: In(ids),
+    });
+  }
+
+  /** The group and its members, locked, if `userId` may do `action` in it. */
+  async contextFor(
+    manager: EntityManager,
+    userId: number,
+    chatId: number,
+    action: GroupAction,
+  ): Promise<Context> {
+    const ctx = await this.context(manager, userId, chatId);
+    this.require(ctx, action);
+    return ctx;
+  }
+
+  /** Posts the system lines and gives each person their new view of the group. */
+  async record(
+    manager: EntityManager,
+    chatId: number,
+    { events = [], joined = [], gone = [] }: Outcome,
+  ): Promise<GroupChange> {
+    const memberIds = await this.chats.activeMemberIds(chatId, manager);
+    if (events.length === 0) {
+      return { chatId, updates: [], joined, gone, memberIds };
+    }
+    // Someone who is out gets these lines and nothing after them.
+    const audience = [...new Set([...memberIds, ...gone])];
+    const names = await this.names(manager, events);
+    const lines: Message[] = [];
+    for (const event of events) {
+      lines.push(
+        await manager.save(
+          manager.create(Message, {
+            chatId,
+            senderId: null,
+            kind: 'system',
+            body: JSON.stringify({ ...event, names }),
+          }),
+        ),
+      );
+    }
+    const last = lines.at(-1);
+    await manager.update(
+      Chat,
+      { id: chatId },
+      { lastMessageId: last.id, lastActivityAt: last.createdAt },
+    );
+    if (gone.length) {
+      await manager.update(
+        ChatMember,
+        { chatId, userId: In(gone) },
+        { leftAfterMessageId: last.id },
+      );
+    }
+    const entries: { userId: number; payload: UpdatePayload }[] = [];
+    for (const message of await toMessageDtos(manager, lines)) {
+      for (const id of audience) {
+        entries.push({
+          userId: id,
+          payload: { type: 'message.new', data: { message } },
+        });
+      }
+    }
+    entries.push(...(await this.chats.announceNew(manager, chatId, audience)));
+    return {
+      chatId,
+      updates: await this.updates.append(manager, entries),
+      joined,
+      gone,
+      memberIds,
+    };
+  }
+
   // ----
 
   private async run(
@@ -285,59 +378,7 @@ export class GroupsService {
   ): Promise<GroupChange> {
     return this.dataSource.transaction(async (manager) => {
       const ctx = await this.context(manager, userId, chatId);
-      const { events = [], joined = [], gone = [] } = await change(ctx);
-      const memberIds = await this.chats.activeMemberIds(chatId, manager);
-      if (events.length === 0) {
-        return { chatId, updates: [], joined, gone, memberIds };
-      }
-      // Someone who is out gets these lines and nothing after them.
-      const audience = [...new Set([...memberIds, ...gone])];
-      const names = await this.names(manager, events);
-      const lines: Message[] = [];
-      for (const event of events) {
-        lines.push(
-          await manager.save(
-            manager.create(Message, {
-              chatId,
-              senderId: null,
-              kind: 'system',
-              body: JSON.stringify({ ...event, names }),
-            }),
-          ),
-        );
-      }
-      const last = lines.at(-1);
-      await manager.update(
-        Chat,
-        { id: chatId },
-        { lastMessageId: last.id, lastActivityAt: last.createdAt },
-      );
-      if (gone.length) {
-        await manager.update(
-          ChatMember,
-          { chatId, userId: In(gone) },
-          { leftAfterMessageId: last.id },
-        );
-      }
-      const entries: { userId: number; payload: UpdatePayload }[] = [];
-      for (const message of await toMessageDtos(manager, lines)) {
-        for (const id of audience) {
-          entries.push({
-            userId: id,
-            payload: { type: 'message.new', data: { message } },
-          });
-        }
-      }
-      entries.push(
-        ...(await this.chats.announceNew(manager, chatId, audience)),
-      );
-      return {
-        chatId,
-        updates: await this.updates.append(manager, entries),
-        joined,
-        gone,
-        memberIds,
-      };
+      return this.record(manager, chatId, await change(ctx));
     });
   }
 

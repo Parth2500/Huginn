@@ -449,9 +449,14 @@ Quiet, solid and compact.
 - A right drawer like the profile drawer (360px, Float shadow over the Scrim): your message as an own bubble with its full date, then "Read by N of M" (avatar, name, time), "Delivered to" and "Waiting". Readers who don't share receipts are counted in a muted line, never named. A direct chat shows just Delivered and Read with their times. Esc or the scrim closes it and focus returns.
 
 ### Message Actions
-- **Hover pill (pointer devices):** beside the bubble, two 28px surface circles with the Rest lift: Reply and ⋯. ⋯ opens a floating menu (180px, Float shadow, 36px rows with 16px icons): Reply, Copy text, Edit (yours, within 15 minutes), Select, then Delete… in danger ink under a divider. On touch screens the pill is hidden; a long-press selects, and the bar offers Reply and Edit for one message.
+- **Hover pill (pointer devices):** beside the bubble, 28px surface circles with the Rest lift: React, Reply and ⋯. ⋯ opens a floating menu (180px, Float shadow, 36px rows with 16px icons): Reply, Copy text, Edit (yours, within 15 minutes), Select, then Delete… in danger ink under a divider. On touch screens the pill is hidden; a long-press selects, and the bar offers Reply and Edit for one message.
 - **Quote:** inside the bubble above the text, a 3px bar in the quoted person's tone (on own bubbles, on-accent-2) over an 8% current-colour wash: their name (12px 700) and one line of their words (13px). Tapping it scrolls to the original, loading older pages if needed, and rings that bubble in 35% indigo that fades over 600ms.
 - **Composer strip:** "Replying to Maya · …" or "Editing message · Esc to cancel", on the raised surface with a 3px indigo bar and a dismiss button. While editing, the send button shows a check. "edited" sits in italics before the time.
+
+### Reactions
+- **Quick bar:** a pill (surface, hairline, Float shadow) 4px above the row, on the bubble's side: six 36px emoji and a plus. Yours has an indigo ring on Indigo Wash, and choosing it again takes it away. It opens from the smile button that leads the hover pill. On touch screens it sits above the selection bar while one message is selected, with 44px targets.
+- **Chips:** 26px pills under the bubble (32px on touch), an emoji and, from two up, a count. Yours has an indigo border on Indigo Wash. A chip opens the list of who reacted (you first, with Remove), in a 360px modal.
+- **Picker:** a 360px modal, or a bottom sheet on phones, with a search field over named groups in 40px cells. The search has focus, except on touch screens, where the keyboard would cover the emoji.
 
 ### System Lines
 - "You created the group “Launch crew”": centred, 12.5px muted text on a pill of 70% surface, never a bubble, no avatar or tick. They break bubble runs, never count as unread and can't be selected, replied to or deleted.
@@ -481,8 +486,13 @@ Quiet, solid and compact.
 - Past ten members, a search input sits above the list, with a muted "3 of 24 members" line (or "No members match …") under it.
 - Adding members uses the People Search under a "People to add" label. People already in the group stay in the results, disabled.
 - Outcomes are said inside the dialog, since a modal hides toasts from screen readers: a success is a visually hidden status line, a failure a danger-wash block under the title. Focus returns to the control that was used, or to the Members title when that control has gone.
+- **Invite links (admins):** hairline-separated rows, the link in full (one click selects it), a muted line ("Works until 5 Jan, 22:57 · Admins approve · 3 joined"), then Copy link (secondary, "Copied" with a check afterwards) and Revoke… (quiet, danger ink). People asking to join come first, with Decline (quiet) and Let in (secondary).
+- **Join bar:** under the room header, a 44px indigo-wash row with the users icon, "2 people want to join" and a bold "Review".
 - A settings row may end in a select instead of a switch.
 - A group with a photo shows it wherever its initials avatar would be.
+
+### Join Page
+- An invite link's page uses the sign-in layout: "You're invited to a group", the lg group photo beside a 20px name and muted member count, one muted sentence, then the primary Join group or Ask to join and a quiet "Not now". A dead link shows a danger-wash alert and "Go to your chats".
 
 ### Closed Composer
 - When you can't write (left, removed, admins only), one centred muted line replaces the composer.

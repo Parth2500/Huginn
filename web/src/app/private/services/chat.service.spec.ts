@@ -142,6 +142,17 @@ describe('ChatService: keeping up with the server', () => {
     expect(TestBed.inject(ChatsStore).get(9)?.unreadCount).toBe(1);
   });
 
+  it('lets go of unsent messages to a group that was deleted', async () => {
+    service.send({ chatId: 9 }, 'too late');
+    await settled();
+    socket.requests('message.send')[0].answer({ ok: false, error: "You're not a member of that chat.", code: 'refused' });
+    await settled();
+    expect(TestBed.inject(OutboxStore).entries().length).toBe(1);
+    socket.hear('update', { seq: 11, type: 'chat.removed', data: { chatId: 9 } });
+    await settled();
+    expect(TestBed.inject(OutboxStore).entries()).toEqual([]);
+  });
+
   it('takes the text of a deleted message out of the replies that quote it', async () => {
     const messages = TestBed.inject(MessagesStore);
     const quote = { id: 51, senderId: 2, excerpt: 'message 51' };

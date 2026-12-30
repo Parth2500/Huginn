@@ -48,6 +48,7 @@ fun systemText(event: SystemEvent?, meId: Long, members: List<User>): String {
             "$actor changed $what to ${if (event.value == "all") "All members" else "Only admins"}"
         }
         "group.added" -> "$actor added ${event.userIds.orEmpty().joinToString { person(it) }}"
+        "group.joined" -> "$actor joined with an invite link"
         "group.removed" -> "$actor removed ${person(event.userId)}"
         "group.role" -> {
             val role = when (event.role) {

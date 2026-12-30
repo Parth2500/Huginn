@@ -160,6 +160,18 @@ export class LocalDb {
     return this.get<ChatMessage>('messages', id);
   }
 
+  /** Changes one message, if this device holds it. */
+  updateMessage(id: number, change: Partial<ChatMessage>) {
+    return this.write('messages', (store) => {
+      const request = store.get(id);
+      request.onsuccess = () => {
+        if (request.result) {
+          store.put({ ...request.result, ...change });
+        }
+      };
+    });
+  }
+
   /**
    * A message changed: this device's copy of it, if it has one, and the replies that quote it. A
    * message it doesn't have isn't added: alone among newer ones, it would hide the gap between.

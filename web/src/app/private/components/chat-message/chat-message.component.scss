@@ -268,3 +268,22 @@ mark {
   .divider { height: 1px; margin: 4px; background: var(--line); }
 }
 @media (hover: none) { .actions { display: none; } }
+
+/* Reactions: the quick bar floats over the row, the chips sit under the bubble. */
+.react-pop {
+  position: absolute;
+  z-index: 20;
+  bottom: calc(100% + 4px);
+  left: 0;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  background: var(--surface);
+  box-shadow: var(--shadow-2);
+  .msg.own & { left: auto; right: 0; }
+}
+app-reaction-chips.own { justify-content: flex-end; }
+app-reaction-chips.indent { padding-left: 40px; }
+/* Past the checkbox, so they stay under their bubble. */
+app-reaction-chips.picking { padding-left: 36px; }
+app-reaction-chips.indent.picking { padding-left: 76px; }
