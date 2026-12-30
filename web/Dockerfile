@@ -9,6 +9,8 @@ EXPOSE 4200
 
 FROM development AS build
 RUN pnpm run build
+# For nginx's gzip_static.
+RUN find dist/huginn/browser -type f \( -name '*.js' -o -name '*.css' -o -name '*.html' -o -name '*.svg' -o -name '*.webmanifest' \) -exec gzip -9 -k {} +
 
 # Static files only; serve them from any web server or CDN behind the API's reverse proxy.
 FROM docker.io/library/nginx:alpine AS production
