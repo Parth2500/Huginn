@@ -1,6 +1,6 @@
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { catchError, from, map, Observable, of, switchMap } from 'rxjs';
+import { catchError, from, map, Observable, switchMap } from 'rxjs';
 import { Repository } from 'typeorm';
 import { User } from '../entities/user.entity';
 import { IPublicUser, IUser, toPublicUser } from '../entities/user.interface';
@@ -301,22 +301,6 @@ export class UserService implements IUserService {
           return from(
             this.userRepository.update(foundUser.Id, updateUser),
           ).pipe(switchMap(() => this.findById(foundUser.Id)));
-        } else {
-          throw new HttpException('No User Found!', HttpStatus.NOT_FOUND);
-        }
-      }),
-    );
-  }
-  //#endregion
-
-  //#region delete
-  removeById(id: number): Observable<IUser> {
-    return this.findById(id).pipe(
-      switchMap((foundUser: IUser) => {
-        if (foundUser) {
-          return from(this.userRepository.delete(foundUser)).pipe(
-            switchMap(() => of(foundUser)),
-          );
         } else {
           throw new HttpException('No User Found!', HttpStatus.NOT_FOUND);
         }

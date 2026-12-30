@@ -175,7 +175,7 @@ storage quotas, and thumbnails made on the device.
 Reactions, forwarding (with "forwarded many times"), saved messages, @mentions, polls, pinned
 messages, invite links (✓ done on the server, web and Android 2026-12-30, [#32](https://github.com/Parth2500/Huginn/issues/32)), scheduled quiet hours (✓ done 2026-12-30, [#33](https://github.com/Parth2500/Huginn/issues/33)).
 
-- **Reactions** ✓ on the server and the web (2026-12-30, [#26](https://github.com/Parth2500/Huginn/issues/26)); Android follows in [#101](https://github.com/Parth2500/Huginn/issues/101).
+- **Reactions** ✓ on the server, the web and Android (2026-12-30, [#26](https://github.com/Parth2500/Huginn/issues/26), [#101](https://github.com/Parth2500/Huginn/issues/101)).
 
 ## Phase 5: Production
 
@@ -185,8 +185,10 @@ messages, invite links (✓ done on the server, web and Android 2026-12-30, [#32
   metadata.
 - **Operations:** metrics, tracing, alerts, load tests to 100,000 sockets, backups with tested
   restores. Metrics and backups are built ([architecture §13](architecture.md#13-operations)).
-- **Compliance:** export my data, delete my account (with key destruction), and a privacy
-  policy written from the real data flows.
+- **Compliance** ([#37](https://github.com/Parth2500/Huginn/issues/37)): export my data and delete
+  my account (server and web done 2026-12-30), a privacy policy written from the real data flows
+  ([draft](privacy-policy-draft.md), to be finished by the server's owner), and destroying the
+  encrypted backup, once 2.6 adds it.
 
 ## Phase 6: Calls (future)
 
