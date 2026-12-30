@@ -1,6 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, In, Not, Repository } from 'typeorm';
+import {
+  DataSource,
+  EntityManager,
+  In,
+  IsNull,
+  Not,
+  Repository,
+} from 'typeorm';
+import { RateLimiter } from 'src/rate-limits/rate-limiter';
 import { User } from 'src/user/entities/user.entity';
 import { ChatMember } from './entities/chat-member.entity';
 import { Chat } from './entities/chat.entity';
@@ -63,6 +71,7 @@ export class MessagesService {
     private readonly chatsService: ChatsService,
     private readonly updatesService: UpdatesService,
     private readonly encryption: EncryptionService,
+    private readonly limiter: RateLimiter,
     @InjectRepository(Message) private readonly messages: Repository<Message>,
   ) {}
 
@@ -76,24 +85,9 @@ export class MessagesService {
       throw new ChatRuleError('Each message needs a clientMessageId (a UUID).');
     }
 
-    const existing = await this.messages.findOne({
-      where: {
-        senderId: input.senderId,
-        clientMessageId: input.clientMessageId,
-      },
-      relations: { sender: true, replyTo: true },
-    });
-    if (existing) {
-      const [message] = await toMessageDtos(this.dataSource.manager, [
-        existing,
-      ]);
-      return {
-        message,
-        chatId: existing.chatId,
-        createdChat: false,
-        duplicate: true,
-        updates: [],
-      };
+    const earlier = await this.sentBefore(this.dataSource.manager, input);
+    if (earlier) {
+      return earlier;
     }
 
     return this.dataSource.transaction(async (manager) => {
@@ -124,6 +118,9 @@ export class MessagesService {
             input.senderId,
             other.Id,
           );
+          if (direct.created) {
+            this.limiter.take('newChat', input.senderId);
+          }
           chatId = direct.chat.id;
           createdChat = direct.created;
         }
@@ -132,6 +129,11 @@ export class MessagesService {
         throw new ChatRuleError("You're not a member of that chat.");
       }
       await this.chatsService.lockChats(manager, [chatId]);
+      // A retry on a new connection can overtake the first try: only one gets past the lock.
+      const first = await this.sentBefore(manager, input);
+      if (first) {
+        return first;
+      }
       const memberIds = await this.chatsService.recipientIds(chatId, manager);
       if (!memberIds.includes(input.senderId)) {
         throw new ChatRuleError("You're not a member of that chat.");
@@ -215,6 +217,12 @@ export class MessagesService {
           MessageHidden,
           [...blockers].map((userId) => ({ userId, messageId: saved.id })),
         );
+        // A chat they deleted stays deleted: this isn't activity for them.
+        await manager.update(
+          ChatMember,
+          { chatId, userId: In([...blockers]), hiddenAt: Not(IsNull()) },
+          { hiddenAt: saved.createdAt },
+        );
       }
       // Replying to a message request accepts it.
       const accepted = await manager.update(
@@ -286,6 +294,47 @@ export class MessagesService {
         updates,
       };
     });
+  }
+
+  /** The outcome of a send this clientMessageId already had, or null. */
+  private async sentBefore(
+    manager: EntityManager,
+    { senderId, clientMessageId }: SendInput,
+  ): Promise<SendResult | null> {
+    const existing = await manager.findOne(Message, {
+      where: { senderId, clientMessageId },
+      relations: { sender: true, replyTo: true },
+    });
+    if (!existing) {
+      return null;
+    }
+    const [message] = await toMessageDtos(manager, [existing]);
+    return {
+      message,
+      chatId: existing.chatId,
+      createdChat: false,
+      duplicate: true,
+      updates: [],
+    };
+  }
+
+  /**
+   * Who has each of these messages: members, and people with a request waiting, but nobody who
+   * deleted or cleared it, joined after it, or had blocked its sender.
+   */
+  private async holders(
+    manager: EntityManager,
+    messageIds: number[],
+  ): Promise<{ messageId: number; userId: number }[]> {
+    return manager.query(
+      `SELECT msg.id AS "messageId", m."userId"
+         FROM message msg JOIN chat_member m ON m."chatId" = msg."chatId"
+        WHERE msg.id = ANY($1) AND m.status IN ('active', 'request')
+          AND msg.id > GREATEST(m."joinedAfterMessageId", m."clearedBeforeMessageId")
+          AND NOT EXISTS (SELECT 1 FROM message_hidden h
+                           WHERE h."messageId" = msg.id AND h."userId" = m."userId")`,
+      [messageIds],
+    );
   }
 
   /**
@@ -519,18 +568,21 @@ export class MessagesService {
       const changed = content.ciphertext
         ? !current.ciphertext?.equals(content.ciphertext)
         : content.text !== current.body;
-      const encrypted =
-        changed && (await this.checkContent(manager, message.chatId, content));
       if (changed) {
-        await manager.update(
+        await this.checkContent(manager, message.chatId, content);
+        const { affected } = await manager.update(
           Message,
-          { id: messageId },
+          // Not if it was deleted a moment ago: its text is gone for good.
+          { id: messageId, deletedForAllAt: IsNull() },
           {
             body: content.text,
             ciphertext: content.ciphertext,
             editedAt: new Date(),
           },
         );
+        if (!affected) {
+          throw new ChatRuleError("That message can't be edited.");
+        }
       }
       const [edited] = await toMessageDtos(manager, [
         await manager.findOneOrFail(Message, {
@@ -538,39 +590,38 @@ export class MessagesService {
           relations: { sender: true, replyTo: true },
         }),
       ]);
-      // Encrypted edits also go out while the chat is a request: they have to be decrypted in turn
-      // and can't be loaded later.
-      const everyone = encrypted
-        ? await this.chatsService.recipientIds(message.chatId, manager)
-        : await this.chatsService.activeMemberIds(message.chatId, manager);
-      // Like sending: in a direct chat, someone who blocked the sender never gets the new words.
-      const blockers =
-        changed &&
-        (await manager.existsBy(Chat, { id: message.chatId, kind: 'direct' }))
-          ? await this.chatsService.blockersOf(manager, userId, everyone)
-          : new Set<number>();
-      if (blockers.size > 0) {
-        await manager
-          .createQueryBuilder()
-          .insert()
-          .into(MessageHidden)
-          .values([...blockers].map((id) => ({ userId: id, messageId })))
-          .orIgnore()
-          .execute();
+      if (!changed) {
+        return { message: edited, updates: [] };
       }
-      const memberIds = everyone.filter((id) => !blockers.has(id));
-      const updates = !changed
-        ? []
-        : await this.updatesService.append(
-            manager,
-            memberIds.map((id) => ({
-              userId: id,
-              payload: {
-                type: 'message.edited' as const,
-                data: { message: edited },
-              },
-            })),
-          );
+      // Like sending: in a direct chat, someone who blocked the sender never gets the new words.
+      if (
+        await manager.existsBy(Chat, { id: message.chatId, kind: 'direct' })
+      ) {
+        const blockers = await this.chatsService.blockersOf(
+          manager,
+          userId,
+          await this.chatsService.recipientIds(message.chatId, manager),
+        );
+        if (blockers.size > 0) {
+          await manager
+            .createQueryBuilder()
+            .insert()
+            .into(MessageHidden)
+            .values([...blockers].map((id) => ({ userId: id, messageId })))
+            .orIgnore()
+            .execute();
+        }
+      }
+      const updates = await this.updatesService.append(
+        manager,
+        (await this.holders(manager, [messageId])).map((holder) => ({
+          userId: holder.userId,
+          payload: {
+            type: 'message.edited' as const,
+            data: { message: edited },
+          },
+        })),
+      );
       return { message: edited, updates };
     });
   }
@@ -678,24 +729,15 @@ export class MessagesService {
           relations: { sender: true, replyTo: true },
         }),
       );
-      const entries: { userId: number; payload: UpdatePayload }[] = [];
-      for (const chatId of chatIds) {
-        const memberIds = await this.chatsService.activeMemberIds(
-          chatId,
-          manager,
-        );
-        for (const message of deleted.filter((m) => m.chatId === chatId)) {
-          for (const memberId of memberIds) {
-            entries.push({
-              userId: memberId,
-              payload: {
-                type: 'message.deleted',
-                data: { message },
-              },
-            });
-          }
-        }
-      }
+      const byId = new Map(deleted.map((m) => [m.id, m]));
+      const holders = await this.holders(manager, [...byId.keys()]);
+      const entries = holders.map(({ messageId, userId: holder }) => ({
+        userId: holder,
+        payload: {
+          type: 'message.deleted' as const,
+          data: { message: byId.get(messageId) },
+        },
+      }));
       return { updates: await this.updatesService.append(manager, entries) };
     });
   }

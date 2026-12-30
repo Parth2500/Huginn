@@ -1,7 +1,7 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { ChatMessage, Reaction } from 'src/app/models/chat.interface';
 import { IUser } from 'src/app/models/user.interface';
-import { withUpdatedSender } from '../helpers/chat-display';
+import { requoted, withUpdatedSender } from '../helpers/chat-display';
 import { LocalDb } from './local-db';
 
 export interface ChatHistory {
@@ -83,22 +83,16 @@ export class MessagesStore {
     }
   }
 
-  /**
-   * Edited, or deleted for everyone (it stays in place as a tombstone). This version goes to
-   * everyone alike, so what only you may see, such as a reaction someone who blocked you doesn't
-   * know of, comes from the copy held here.
-   */
+  /** Edited, or deleted for everyone (it stays as a tombstone). Replies that quote it follow. */
   replace(message: ChatMessage) {
-    const { reactions, ...shared } = message;
-    const change = message.deleted ? message : shared;
     const current = this.history(message.chatId);
     if (current) {
       this.set(message.chatId, {
         ...current,
-        messages: current.messages.map((m) => (m.id === message.id ? { ...m, ...change } : m)),
+        messages: current.messages.map((m) => requoted(m, message)),
       });
     }
-    void this.db.updateMessage(message.id, change);
+    void this.db.replaceMessage(message);
   }
 
   /** Someone reacted, or took it back. A message this device doesn't hold stays unknown. */

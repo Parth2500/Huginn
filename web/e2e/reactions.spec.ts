@@ -52,6 +52,11 @@ test('a reaction shows for both people, can be changed, and can be taken back', 
   await who.getByRole('button', { name: 'Remove' }).click();
   await expect(who).toHaveCount(0);
   await expect(row(friend.page, 'we got the flat!').locator('app-reaction-chips')).toHaveCount(0);
+
+  // The list stays closed when the message gets a reaction again.
+  await (await openBar(friend.page, 'we got the flat!')).getByRole('button', { name: 'thumbs up' }).click();
+  await expect(chip(me.page, 'we got the flat!', /^thumbs up, 1\./)).toBeVisible();
+  await expect(who).toHaveCount(0);
 });
 
 test('two people with the same reaction count as two, and the list says who', async ({ browser }) => {

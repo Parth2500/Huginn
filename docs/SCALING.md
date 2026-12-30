@@ -45,8 +45,8 @@ After the change each lookup is a short index read.
 
 **Next, in order:**
 
-1. **Rate-limit search per user** (for example 10 requests per second) and the unauthenticated
-   username check per IP. That stops scraping and username enumeration.
+1. ~~Rate-limit search per user and the unauthenticated username check per address~~ (done:
+   architecture.md §4.4). That slows down scraping and username enumeration.
 2. **Send search to a read replica,** so it never competes with message writes.
 3. **Move search to a dedicated engine** (OpenSearch, Typesense or Meilisearch) once you have
    tens of millions of users, or want typo tolerance ("myaa" finding "maya") or relevance by
@@ -142,7 +142,8 @@ second on average. Peaks could reach 5–10 times that.
 - **Pool connections** with PgBouncer in front of Postgres. Many API servers multiplied by pool
   size quickly exceeds Postgres's connection limit.
 - **Serve profile and search reads from read replicas.**
-- **Back up continuously** with point-in-time recovery, and test restores.
+- **Back up continuously** with point-in-time recovery, and test restores. (Today:
+  `scripts/backup.sh`, a full dump each time, with a restore that CI tests.)
 
 ## 6. Profile photos
 
@@ -169,7 +170,8 @@ second on average. Peaks could reach 5–10 times that.
   - No runs of separators, so `a..b` can't impersonate `a.b`.
   - Reserved names are checked with separators removed, so `ad.min` is caught.
   - Uniqueness is case-insensitive, by the canonical key.
-- **Rate limits** on sign-up, search, the username check, sending and typing.
+- **Rate limits** on sign-up, search, the username check, sending and typing (done:
+  architecture.md §4.4).
 - **Block and report users**, and let people control who can message them (for example,
   contacts only).
 - **OIDC:** when the separate sign-in service connects, use its subject id as the user's
@@ -179,7 +181,8 @@ second on average. Peaks could reach 5–10 times that.
 ## 8. Knowing it works
 
 - **Metrics:** connected sockets per server, event-loop lag, time from sending to delivery,
-  database query time (p95/p99), Redis latency.
+  database query time (p95/p99), Redis latency. All but Redis are built
+  ([architecture §13](huginn/architecture.md#13-operations)).
 - **Load testing** with k6 or Artillery's Socket.IO engine: a ramp to 100,000 sockets plus a
   realistic message mix, before every major change.
 - **Trace a message end to end** (HTTP or socket → database → fan-out), so slow paths show up

@@ -21,7 +21,7 @@ private const val FEW_PACKAGES = 20
 private const val PACKAGES = 50
 private const val TRIES = 3
 /** As the server cuts them in plain chats. */
-private const val EXCERPT_LENGTH = 140
+internal const val EXCERPT_LENGTH = 140
 
 /** This phone as the server knows it, and how many of its key packages are left there. */
 @Serializable

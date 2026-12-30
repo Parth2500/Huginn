@@ -43,6 +43,7 @@ import { ConfirmDialogComponent } from 'src/app/shared/confirm-dialog/confirm-di
 import { EmojiPickerComponent } from '../emoji-picker/emoji-picker.component';
 import { ReactionBarComponent } from '../reaction-bar/reaction-bar.component';
 import { ReactionsDialogComponent } from '../reactions-dialog/reactions-dialog.component';
+import { LoadFailedComponent } from 'src/app/shared/load-failed/load-failed.component';
 import { MessageInfoComponent } from '../message-info/message-info.component';
 import { MessageSearchBarComponent } from '../message-search-bar/message-search-bar.component';
 import { MessageSearchResultsComponent } from '../message-search-results/message-search-results.component';
@@ -93,6 +94,7 @@ export type StreamRow =
     EmojiPickerComponent,
     ReactionBarComponent,
     ReactionsDialogComponent,
+    LoadFailedComponent,
     MessageInfoComponent,
     MessageSearchBarComponent,
     MessageSearchResultsComponent,
@@ -390,6 +392,13 @@ export class ChatRoomComponent implements AfterViewInit {
       const messages = this.history()?.messages ?? [];
       const pendingCount = this.pending().length;
       untracked(() => this.onStreamChanged(messages, pendingCount));
+    });
+
+    // The last reaction went: closed for good, or the next one would open the list again.
+    effect(() => {
+      if (this.reactionsId() !== undefined && !this.reactionsShown()) {
+        untracked(() => this.closeReactions());
+      }
     });
 
     // Show the match being looked at, once older pages have settled above it.

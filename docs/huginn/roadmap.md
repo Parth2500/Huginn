@@ -168,7 +168,7 @@ storage quotas, and thumbnails made on the device.
 ## Phase 4: Expression (nice to have)
 
 Reactions, forwarding (with "forwarded many times"), saved messages, @mentions, polls, pinned
-messages, invite links, scheduled quiet hours.
+messages, invite links, scheduled quiet hours (✓ done 2026-12-30, [#33](https://github.com/Parth2500/Huginn/issues/33); setting the times on Android is left).
 
 - **Reactions** ✓ on the server and the web (2026-12-30, [#26](https://github.com/Parth2500/Huginn/issues/26)); Android follows in [#101](https://github.com/Parth2500/Huginn/issues/101).
 
@@ -176,10 +176,10 @@ messages, invite links, scheduled quiet hours.
 
 - **Scale:** the Socket.IO Redis adapter, presence in Redis, read replicas, PgBouncer,
   partitioning messages, a fan-out queue.
-- **Safety:** rate limits everywhere, reporting with moderation tools, abuse detection on
+- **Safety:** rate limits everywhere (built: architecture.md §4.4), reporting with moderation tools, abuse detection on
   metadata.
 - **Operations:** metrics, tracing, alerts, load tests to 100,000 sockets, backups with tested
-  restores.
+  restores. Metrics and backups are built ([architecture §13](architecture.md#13-operations)).
 - **Compliance:** export my data, delete my account (with key destruction), and a privacy
   policy written from the real data flows.
 

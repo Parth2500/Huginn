@@ -14,7 +14,7 @@ describe('MessagesStore: a changed message', () => {
     const nothing = async () => undefined;
     TestBed.configureTestingModule({
       providers: [
-        { provide: LocalDb, useValue: { putMessages: nothing, setHasMore: nothing, updateMessage: nothing } },
+        { provide: LocalDb, useValue: { putMessages: nothing, setHasMore: nothing, replaceMessage: nothing } },
       ],
     });
     store = TestBed.inject(MessagesStore);

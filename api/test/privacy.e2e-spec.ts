@@ -333,4 +333,30 @@ describe('privacy and last seen', () => {
       expect((await watch(w, ids[1])).ok).toBe(true);
     });
   });
+
+  it('ends every device on the last of several settings changed at once', async () => {
+    const me = await register(t.base, 'quin.settings');
+    const [desk, phone] = [await open(me), await open(me)];
+    for (let round = 0; round < 10; round++) {
+      const on = round % 2 === 1;
+      await Promise.all([
+        ask(desk.socket, 'settings.update', { readReceipts: on }),
+        ask(desk.socket, 'settings.update', { theme: on ? 'dark' : 'light' }),
+        ask(phone.socket, 'settings.update', { notifyPreviews: on }),
+        ask(phone.socket, 'settings.update', { notifySounds: on }),
+      ]);
+      await pause(50);
+      const wanted = {
+        readReceipts: on,
+        theme: on ? 'dark' : 'light',
+        notifyPreviews: on,
+        notifySounds: on,
+      };
+      for (const device of [desk, phone]) {
+        expect(
+          device.events.filter((e) => e.name === 'settings').at(-1).data,
+        ).toMatchObject(wanted);
+      }
+    }
+  });
 });

@@ -10,6 +10,7 @@ import {
   accept,
   api,
   ask,
+  clockIn,
   connect,
   pause,
   register,
@@ -277,6 +278,15 @@ describe('calls', () => {
       dndUntil: new Date(Date.now() + 60_000).toISOString(),
     });
     expect(quiet.pushes).toEqual([]);
+    const scheduled = await ring({
+      dndUntil: null,
+      quietHours: true,
+      quietStart: clockIn('Asia/Kolkata', -1),
+      quietEnd: clockIn('Asia/Kolkata', 1),
+      quietZone: 'Asia/Kolkata',
+    });
+    expect(scheduled.pushes).toEqual([]);
+    expect((await ring({ quietHours: false })).pushes).toHaveLength(1);
   });
 
   it('a phone that lost its connection can ask how its call stands, and nobody else can', async () => {
@@ -489,5 +499,18 @@ describe('calls', () => {
       callId: call.id,
       reason: 'missed',
     });
+  });
+
+  it('answers more calls at once than it has database connections', async () => {
+    const a = await person('rush_a');
+    const b = await person('rush_b');
+    const { ca } = await befriend(a, b);
+    const started = await Promise.all(
+      Array.from({ length: 12 }, () =>
+        ask(ca.socket, 'call.start', { userId: b.id }),
+      ),
+    );
+    expect(started.filter((s) => s.ok)).toHaveLength(1);
+    expect(started.filter((s) => s.error === 'Busy.')).toHaveLength(11);
   });
 });
