@@ -179,7 +179,7 @@ export class DeleteAccountService {
     // What stays of those memberships says nothing about them: no pins, mutes or read positions.
     await manager.query(
       `UPDATE chat_member SET status = 'active', "pinnedAt" = NULL, "pinOrder" = NULL,
-              "archivedAt" = NULL, "mutedUntil" = NULL, "hiddenAt" = NULL, "markedUnread" = false
+              "archivedAt" = NULL, "mutedUntil" = NULL, "hiddenAt" = NULL, "activityAt" = NULL, "markedUnread" = false
         WHERE "userId" = $1`,
       [userId],
     );

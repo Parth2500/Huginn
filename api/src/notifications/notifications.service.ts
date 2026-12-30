@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { MessageDto } from 'src/chat/chat.types';
+import { ACTIVITY } from 'src/chat/chats.service';
 import { PushSubscription } from './push-subscription.entity';
 import {
   inQuietHours,
@@ -281,7 +282,7 @@ export class NotificationsService {
           WHERE m."userId" = ANY($1) AND m.status = 'active' AND c."deletedAt" IS NULL
             AND m."archivedAt" IS NULL
             AND (m."mutedUntil" IS NULL OR m."mutedUntil" <= now())
-            AND (m."hiddenAt" IS NULL OR c."lastActivityAt" > m."hiddenAt")
+            AND (m."hiddenAt" IS NULL OR ${ACTIVITY} > m."hiddenAt")
             AND msg."senderId" IS NOT NULL AND msg."senderId" <> m."userId"
             AND msg."deletedForAllAt" IS NULL
             AND NOT EXISTS (SELECT 1 FROM message_hidden h
