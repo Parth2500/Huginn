@@ -141,6 +141,7 @@ describe('saved messages', () => {
     expect(await texts(b)).toEqual(['x', 'w']);
     await ask(b.socket, 'group.leave', { chatId });
     expect(await texts(b)).toEqual(['x', 'w']);
+    expect((await list(b)).chats.map((c: any) => c.id)).toEqual([chatId]);
     await ask(b.socket, 'chat.state', { chatIds: [chatId], clear: true });
     expect(await texts(b)).toEqual([]);
   });
